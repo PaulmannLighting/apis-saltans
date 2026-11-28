@@ -455,8 +455,11 @@ otherwise, including Chrono-compatible signed/extended years. Chrono's
 `core-error` keeps parse errors usable as error sources. `libm` provides safe
 no_std floating-point math for illuminance conversions.
 
-Scene extension codecs remain existing TODOs. This migration changes their
-container representation only and does not claim to implement those codecs.
+Scene commands share an extension codec that writes one length-delimited field set per cluster.
+Construction and Serde deserialization require the supplied attributes to form a prefix of each
+cluster's ZCL field order. Wire decoding validates each declared length, preserves each complete
+known attribute value, and skips unknown clusters and future trailing attributes. In the bounded
+build, extension capacity counts decoded attributes.
 Validation covers both wire formats, capacity boundaries, malformed input,
 maximum OTA blocks, custom analog overflow, public allocating types, feature
 unification with APS, and isolated bare-metal dependency graphs.

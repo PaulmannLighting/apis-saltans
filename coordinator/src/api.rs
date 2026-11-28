@@ -10,7 +10,7 @@ pub use self::backup::{
 pub use self::binding::{Binding, BindingResult};
 pub use self::clusters::{
     Attributes, CancellableOtaUpdate, ColorControl, Groups, Level, OnOff, Ota, ReadAttributeResult,
-    WriteAttributeResult,
+    Scenes, WriteAttributeResult,
 };
 pub use self::endpoints::{Endpoints, SimpleDescriptor};
 pub use self::joining::Joining;

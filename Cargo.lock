@@ -89,6 +89,7 @@ dependencies = [
  "num_enum",
  "repr-discriminant",
  "serde",
+ "serde_json",
  "strum",
  "thiserror",
 ]

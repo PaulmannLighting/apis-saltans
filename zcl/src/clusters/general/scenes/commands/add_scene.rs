@@ -1,9 +1,9 @@
-use zb_core::types::{String, Uint8, Uint16};
+use zb_core::types::{Uint8, Uint16};
 use zb_core::{Cluster, Direction};
 
 use super::AddSceneResponse;
-use crate::clusters::general::scenes::types::ExtensionFieldSets;
 use crate::macros::zcl_command;
+use crate::scenes::SceneData;
 
 zcl_command! {
     /// Represents an `Add Scene` command.
@@ -15,9 +15,15 @@ zcl_command! {
         fields {
             group_id: Uint16,
             scene_id: Uint8,
-            transition_time: Uint16,
-            scene_name: String<16>,
-            extension_field_sets: ExtensionFieldSets,
+            scene: SceneData,
+        }
+
+        getters {
+            /// Returns the scene data. The transition time is measured in seconds.
+            #[must_use]
+            pub const fn scene(&self) -> &SceneData {
+                &self.scene
+            }
         }
     }
 }

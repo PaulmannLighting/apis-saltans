@@ -28,6 +28,9 @@ thiserror.workspace = true
 zb-aps.workspace = true
 zb-core.workspace = true
 
+[dev-dependencies]
+serde_json = { version = "1", default-features = false, features = ["alloc"] }
+
 [features]
 default = []
 alloc = ["dep:bytes", "le-stream/alloc", "le-stream/bytes", "zb-aps/alloc", "chrono/alloc", "serde?/alloc"]

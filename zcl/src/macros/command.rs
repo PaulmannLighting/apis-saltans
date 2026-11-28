@@ -685,8 +685,8 @@ macro_rules! zcl_command {
         $to_le_stream:tt
         [$($custom:item)*]
     ) => {
-        $(#[$attr])*
         #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+        $(#[$attr])*
         #[derive(
             Clone,
             Debug,

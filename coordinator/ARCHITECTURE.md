@@ -55,6 +55,12 @@ serializes the resulting regular frame, and preserves all APS fields. The ZCL ac
 handle; callers choose its source endpoint. ZDP server operations query endpoint descriptors
 through the hardware handle when answering discovery requests.
 
+The `Scenes` trait sends scene-table operations through `Zcl::communicate_command` with an
+individual network destination. The returned future awaits APS delivery and the typed command
+reply, then checks the device status. Recall uses `Zcl::transmit` with ZCL Default Responses
+disabled. The application supplies the local endpoint, scene ID, scene data, and any group
+membership needed by the target endpoints.
+
 ## APS Actor
 
 The APS transceiver stores a concrete `zb_hw::NcpHandle`; it is the only coordinator actor that

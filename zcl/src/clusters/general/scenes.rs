@@ -3,10 +3,20 @@
 pub use self::attributes::{
     CurrentGroup, Id, LastConfiguredBy, Readable, Reportable, SendReport, Writable,
 };
-pub use self::commands::Command;
-pub use self::scene_table::{SceneTable, SceneTableExtension};
+pub use self::commands::{
+    AddScene, AddSceneResponse, Command, CopyScene, CopySceneResponse, EnhancedAddScene,
+    EnhancedAddSceneResponse, EnhancedViewScene, EnhancedViewSceneResponse, GetSceneMembership,
+    GetSceneMembershipResponse, RecallScene, RemoveAllScenes, RemoveAllScenesResponse, RemoveScene,
+    RemoveSceneResponse, StoreScene, StoreSceneResponse, ViewScene, ViewSceneResponse,
+};
+pub use self::scene_table::{
+    ExtensionFieldSets, ExtensionFieldSetsError, SceneTable, SceneTableExtension,
+};
+pub use self::types::{SceneData, SceneList};
 
 mod attributes;
 mod commands;
 mod scene_table;
+#[cfg(test)]
+mod tests;
 mod types;

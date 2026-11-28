@@ -41,7 +41,7 @@ pub use self::api::{
     NETWORK_KEY_LENGTH, NetworkBackup, NetworkDescriptor, NetworkKey, NetworkKeyState,
     NetworkParameters, Node, OnOff, Ota, ReadAttributeResult, Restore, RestoreFailureState,
     RestoreNetworkState, RestoreOptions, RestoreReport, Routing, ScanDuration, ScannedChannel,
-    Scanning, SimpleDescriptor, WriteAttributeResult, Zcl, ZclRequest, ZclResponse,
+    Scanning, Scenes, SimpleDescriptor, WriteAttributeResult, Zcl, ZclRequest, ZclResponse,
     ZclResponseType, Zdp, ZdpResponse,
 };
 pub use self::config::CoordinatorConfig;

@@ -42,6 +42,8 @@ Public API exports:
   - `OnOff`
   - `ColorControl`
   - `Level`
+  - `Groups`
+  - `Scenes`
   - `Attributes`
 - joining control:
   - `Joining`
@@ -871,6 +873,82 @@ Use `Zdp::communicate(...)` for ZDP requests implementing `ExpectResponse<zb_zdp
 returns the equivalent `ZdpResponse<T::Response>`. The composed traits above are thin wrappers over
 these raw transports; most of them await the protocol response internally.
 
+## Scenes
+
+Import `Scenes` from the crate root. The example programs the Focus preset on one endpoint,
+checks the scene data returned by that endpoint, and sends one group-addressed recall. Supply
+the white point as raw ZCL XY coordinates for an endpoint that supports XY Color Control
+scenes. Devices without scene-name support return an empty name. Before calling the example,
+allocate the scene ID and ensure the endpoint is a member of the chosen group. Provision the
+same scene on each endpoint that should respond to the recall.
+
+```rust
+use apis_saltans_coordinator::{Coordinator, Scenes};
+use zb_aps::apsde::{BroadcastAddress, IndividualEndpoint, NetworkDestination, RequestDestination};
+use zb_core::GroupId;
+use zb_core::short_id::Broadcast;
+use zb_core::types::{Bool, String, Uint8, Uint16};
+use zb_zcl::scenes::{ExtensionFieldSets, SceneData, SceneTableExtension};
+
+const FOCUS_NAME: &str = "Focus";
+const FOCUS_LEVEL: Uint8 = Uint8::new(180);
+const FOCUS_TRANSITION: Uint16 = Uint16::new(2);
+
+async fn provision_and_recall_focus(
+    coordinator: &Coordinator,
+    target: NetworkDestination,
+    source_endpoint: IndividualEndpoint,
+    group: GroupId,
+    scene_id: u8,
+    focus_xy: (u16, u16),
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let (x, y) = focus_xy;
+    let expected_attributes = [
+        SceneTableExtension::OnOff(Bool::TRUE),
+        SceneTableExtension::CurrentLevel(FOCUS_LEVEL),
+        SceneTableExtension::CurrentX(Uint16::new(x)),
+        SceneTableExtension::CurrentY(Uint16::new(y)),
+    ];
+    let attributes = ExtensionFieldSets::try_from_iter(expected_attributes)?;
+    let name = String::try_from(FOCUS_NAME).expect("scene name fits in 16 bytes");
+    let scene = SceneData::new(FOCUS_TRANSITION, name, attributes);
+
+    coordinator
+        .add_scene(target, source_endpoint, Some(group), scene_id, scene)
+        .await?;
+    let response = coordinator
+        .view_scene(target, source_endpoint, Some(group), scene_id)
+        .await?;
+    let stored = response.scene().ok_or("View Scene omitted the scene data")?;
+    let name = stored.scene_name().try_as_str()?;
+    if stored.transition_time() != FOCUS_TRANSITION
+        || (!name.is_empty() && name != FOCUS_NAME)
+        || !expected_attributes
+            .into_iter()
+            .all(|attribute| stored.extension_field_sets().contains(&attribute))
+    {
+        return Err("Scene readback differs from the Focus preset".into());
+    }
+
+    let group_destination = RequestDestination::Group {
+        address: group,
+        broadcast_address: BroadcastAddress::new(Broadcast::AllDevices.as_u16())
+            .expect("valid NWK broadcast selector"),
+    };
+    coordinator
+        .recall_scene(group_destination, source_endpoint, Some(group), scene_id, None)
+        .await?;
+    Ok(())
+}
+```
+
+Standard add and view commands use seconds. Use enhanced add and view for deciseconds. Recall
+accepts `Some(Deciseconds)` to override the transition, or `None` to use the stored value.
+A scene group ID of `None` selects ungrouped scenes and requires unicast. Membership reports
+the device's remaining capacity and scene IDs for the selected group. Recall success reports
+transmission completion. Group recall disables ZCL Default Responses and completes when the
+backend accepts the transmission.
+
 ## Error Model
 
 Most APIs return `apis_saltans_coordinator::Error`:
@@ -883,6 +961,7 @@ Most APIs return `apis_saltans_coordinator::Error`:
 - `UnknownDevice(IeeeAddress)`
 - `InvalidApplicationEndpoint(u8)`
 - `InvalidZclCommunicationDestination(RequestDestination)`
+- `InvalidSceneRecallDestination(RequestDestination)`
 - `ZclDefaultResponseEnabled`
 - `DurationOutOfBounds(Duration)`
 - `Zcl(Result<zb_zcl::Status, u8>)`

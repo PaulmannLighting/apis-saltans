@@ -1,0 +1,385 @@
+use le_stream::{FromLeStream, ToLeStream};
+#[cfg(not(feature = "serde"))]
+use serde_json as _;
+use zb_core::types::{Bool, String, Uint8, Uint16};
+
+use super::{
+    AddScene, EnhancedAddScene, EnhancedViewSceneResponse, ExtensionFieldSets,
+    ExtensionFieldSetsError, GetSceneMembershipResponse, RecallScene, SceneData, SceneTable,
+    SceneTableExtension, ViewSceneResponse,
+};
+use crate::Status;
+
+const GROUP: Uint16 = Uint16::new(0x1234);
+const SCENE_ID: Uint8 = Uint8::new(7);
+const ON: SceneTableExtension = SceneTableExtension::OnOff(Bool::TRUE);
+const FOCUS: [SceneTableExtension; 4] = [
+    ON,
+    SceneTableExtension::CurrentLevel(Uint8::new(180)),
+    SceneTableExtension::CurrentX(Uint16::new(0x616b)),
+    SceneTableExtension::CurrentY(Uint16::new(0x607d)),
+];
+const FOCUS_FIELDS: [u8; 15] = [
+    0x06, 0x00, 0x01, 0x01, 0x08, 0x00, 0x01, 0xb4, 0x00, 0x03, 0x04, 0x6b, 0x61, 0x7d, 0x60,
+];
+const TEMPERATURE: SceneTableExtension =
+    SceneTableExtension::ColorTemperatureMireds(Uint16::new(250));
+const COLOR_FIELDS: [SceneTableExtension; 8] = [
+    SceneTableExtension::CurrentX(Uint16::new(0x616b)),
+    SceneTableExtension::CurrentY(Uint16::new(0x607d)),
+    SceneTableExtension::EnhancedCurrentHue(Uint16::new(u16::MAX)),
+    SceneTableExtension::CurrentSaturation(Uint8::new(0x40)),
+    SceneTableExtension::ColorLoopActive(Uint8::MIN),
+    SceneTableExtension::ColorLoopDirection(Uint8::new(1)),
+    SceneTableExtension::ColorLoopTime(Uint16::new(u16::MAX)),
+    TEMPERATURE,
+];
+const COLOR_FIELD_SET: [u8; 16] = [
+    0x00, 0x03, 0x0d, 0x6b, 0x61, 0x7d, 0x60, 0xff, 0xff, 0x40, 0x00, 0x01, 0xff, 0xff, 0xfa, 0x00,
+];
+const ON_OFF_FIELD_SET: [u8; 4] = [0x06, 0x00, 0x01, 0x01];
+
+#[test]
+fn focus_scene_has_one_wire_field_set_per_cluster() {
+    #[cfg(not(feature = "alloc"))]
+    if crate::storage::EXTENSIONS_CAPACITY < FOCUS.len() {
+        assert!(matches!(
+            ExtensionFieldSets::try_from_iter(FOCUS),
+            Err(ExtensionFieldSetsError::Capacity(_))
+        ));
+        return;
+    }
+
+    let fields = ExtensionFieldSets::try_from_iter(FOCUS).expect("four extension attributes fit");
+    let name = String::try_from("Focus").expect("short scene name");
+    let scene = SceneData::new(Uint16::new(2), name.clone(), fields.clone());
+    let add = AddScene::new(GROUP, SCENE_ID, scene.clone());
+    let add_bytes = [
+        0x34, 0x12, 0x07, 0x02, 0x00, 0x05, b'F', b'o', b'c', b'u', b's',
+    ]
+    .into_iter()
+    .chain(FOCUS_FIELDS);
+    assert!(add.clone().to_le_stream().eq(add_bytes.clone()));
+    assert_eq!(AddScene::from_le_stream(add_bytes), Some(add));
+
+    let view_bytes = [0x00, 0x34, 0x12, 0x07, 0x02, 0x00, 0xff]
+        .into_iter()
+        .chain(FOCUS_FIELDS);
+    let view =
+        ViewSceneResponse::from_le_stream(view_bytes).expect("successful view without a name");
+    let stored = view.scene().expect("scene data");
+    assert!(stored.scene_name().is_empty());
+    assert_eq!(stored.transition_time(), scene.transition_time());
+    assert_eq!(stored.extension_field_sets(), FOCUS);
+
+    let enhanced = SceneData::new(Uint16::new(25), name, fields);
+    let add = EnhancedAddScene::new(GROUP, SCENE_ID, enhanced.clone());
+    let add_bytes = [
+        0x34, 0x12, 0x07, 0x19, 0x00, 0x05, b'F', b'o', b'c', b'u', b's',
+    ]
+    .into_iter()
+    .chain(FOCUS_FIELDS);
+    assert!(add.clone().to_le_stream().eq(add_bytes.clone()));
+    assert_eq!(
+        EnhancedAddScene::from_le_stream(add_bytes.clone()),
+        Some(add)
+    );
+
+    let view_bytes = core::iter::once(0x00).chain(add_bytes);
+    let view = EnhancedViewSceneResponse::from_le_stream(view_bytes.clone())
+        .expect("successful enhanced view");
+    assert_eq!(view.scene(), Some(&enhanced));
+    assert!(view.to_le_stream().eq(view_bytes));
+}
+
+#[test]
+fn rejects_gaps_before_supplied_scene_fields() {
+    for (field, cluster_id) in [
+        (TEMPERATURE, 0x0300),
+        (
+            SceneTableExtension::CurrentPositionTiltPercentage(Uint8::new(50)),
+            0x0102,
+        ),
+        (
+            SceneTableExtension::OccupiedHeatingSetpoint(Uint16::new(2000)),
+            0x0201,
+        ),
+    ] {
+        assert_eq!(
+            ExtensionFieldSets::try_from_iter([field]),
+            Err(ExtensionFieldSetsError::MissingField {
+                cluster_id,
+                index: 0
+            }),
+        );
+    }
+
+    #[cfg(not(feature = "alloc"))]
+    if crate::storage::EXTENSIONS_CAPACITY == 1 {
+        return;
+    }
+
+    let fields = [
+        COLOR_FIELDS[0],
+        SceneTableExtension::EnhancedCurrentHue(Uint16::new(0x1234)),
+    ];
+    #[cfg(feature = "alloc")]
+    let fields = fields.into_iter().collect::<crate::storage::Extensions>();
+    #[cfg(not(feature = "alloc"))]
+    let fields = crate::storage::Extensions::try_from_iter(fields).expect("two fields fit");
+    assert_eq!(
+        ExtensionFieldSets::try_from(fields),
+        Err(ExtensionFieldSetsError::MissingField {
+            cluster_id: 0x0300,
+            index: 1
+        }),
+    );
+}
+
+#[test]
+fn color_readback_preserves_full_range_values_and_temperature() {
+    let wire = [0x00, 0x34, 0x12, 0x07, 0x02, 0x00, 0x00]
+        .into_iter()
+        .chain(COLOR_FIELD_SET);
+    let view = ViewSceneResponse::from_le_stream(wire.clone());
+    #[cfg(not(feature = "alloc"))]
+    if crate::storage::EXTENSIONS_CAPACITY < COLOR_FIELDS.len() {
+        assert!(view.is_none());
+        return;
+    }
+
+    let view = view.expect("full Color Control field set");
+    assert_eq!(
+        view.scene().expect("scene data").extension_field_sets(),
+        COLOR_FIELDS
+    );
+    assert!(view.to_le_stream().eq(wire));
+
+    let fields =
+        ExtensionFieldSets::try_from_iter(COLOR_FIELDS).expect("full Color Control prefix");
+    assert!(fields.to_le_stream().eq(COLOR_FIELD_SET));
+}
+
+#[test]
+fn color_coordinates_share_one_field_set_in_zcl_order() {
+    let x = SceneTableExtension::CurrentX(Uint16::new(0x1234));
+    let y = SceneTableExtension::CurrentY(Uint16::new(0x5678));
+    let wire = [0x00, 0x03, 0x04, 0x34, 0x12, 0x78, 0x56];
+    let decoded = ExtensionFieldSets::from_le_stream(wire.into_iter());
+    #[cfg(not(feature = "alloc"))]
+    if crate::storage::EXTENSIONS_CAPACITY == 1 {
+        assert!(decoded.is_none());
+        return;
+    }
+
+    let fields = ExtensionFieldSets::try_from_iter([y, x]).expect("two color attributes fit");
+    assert!(fields.to_le_stream().eq(wire));
+    assert_eq!(decoded.expect("valid color fields").as_slice(), [x, y]);
+}
+
+#[test]
+fn scene_table_reads_transition_fraction_after_extensions() {
+    let wire = [0x34, 0x12, 0x07, 0x00, 0x02, 0x00]
+        .into_iter()
+        .chain(ON_OFF_FIELD_SET)
+        .chain([5]);
+    let entry = SceneTable::from_le_stream(wire.clone()).expect("scene table entry");
+    assert_eq!(entry.extension_field_sets(), [ON]);
+    assert_eq!(
+        entry.transition_time100ms(),
+        Some(chrono::Duration::milliseconds(500)),
+    );
+    assert!(entry.to_le_stream().eq(wire));
+}
+
+#[test]
+fn extensions_skip_unknown_clusters_and_future_fields() {
+    let bytes = [
+        0x00, 0xff, 0x02, 0xaa, 0xbb, // Unknown cluster.
+        0x06, 0x00, 0x02, 0x01, 0xcc, // On/Off and a future trailing attribute.
+    ];
+    let fields = ExtensionFieldSets::from_le_stream(bytes.into_iter()).expect("valid field sets");
+    assert_eq!(fields.as_slice(), [SceneTableExtension::OnOff(Bool::TRUE)]);
+}
+
+#[test]
+fn malformed_extension_lengths_cannot_cross_cluster_boundaries() {
+    for bytes in [
+        &[0x06, 0x00][..],
+        &[0x06, 0x00, 0x02, 0x01],
+        &[0x00, 0xff, 0x02, 0x01],
+        &[0x00, 0x03, 0x01, 0xff, 0x06, 0x00, 0x01, 0x01],
+        &COLOR_FIELD_SET[..COLOR_FIELD_SET.len() - 1],
+        &[0x06, 0x00, 0x01, 0x01, 0x06, 0x00, 0x01, 0x00],
+    ] {
+        assert!(ExtensionFieldSets::from_le_stream(bytes.iter().copied()).is_none());
+    }
+}
+
+#[test]
+fn view_failures_omit_scene_data() {
+    let bytes = [0x8b, 0x34, 0x12, 0x07];
+    let view = ViewSceneResponse::from_le_stream(bytes.into_iter()).expect("short failure");
+    assert_eq!(view.status(), Ok(Status::NotFound));
+    assert_eq!(view.group_id(), GROUP);
+    assert_eq!(view.scene_id(), SCENE_ID);
+    assert_eq!(view.scene(), None);
+    assert!(view.to_le_stream().eq(bytes));
+
+    let view = EnhancedViewSceneResponse::from_le_stream(bytes.into_iter())
+        .expect("short enhanced failure");
+    assert_eq!(view.status(), Ok(Status::NotFound));
+    assert_eq!(view.scene(), None);
+    assert!(view.to_le_stream().eq(bytes));
+
+    assert!(ViewSceneResponse::from_le_stream([0x00, 0x34, 0x12, 0x07].into_iter()).is_none());
+    assert!(
+        EnhancedViewSceneResponse::from_le_stream([0x00, 0x34, 0x12, 0x07].into_iter()).is_none()
+    );
+}
+
+#[test]
+fn membership_reports_capacity_and_only_includes_scene_ids_on_success() {
+    let bytes = [0x85, 0xff, 0x34, 0x12];
+    let reply =
+        GetSceneMembershipResponse::from_le_stream(bytes.into_iter()).expect("short failure");
+    assert_eq!(reply.status(), Ok(Status::InvalidField));
+    assert_eq!(reply.capacity(), 0xff);
+    assert_eq!(reply.group_id(), GROUP);
+    assert_eq!(reply.scene_list(), None);
+    assert!(reply.to_le_stream().eq(bytes));
+
+    let bytes = [0x00, 0xfe, 0x34, 0x12, 0x02, 0x07, 0x08];
+    let reply = GetSceneMembershipResponse::from_le_stream(bytes.into_iter()).expect("success");
+    assert_eq!(reply.capacity(), 0xfe);
+    assert_eq!(
+        reply.scene_list(),
+        Some([SCENE_ID, Uint8::new(8)].as_slice())
+    );
+    assert!(reply.to_le_stream().eq(bytes));
+
+    for bytes in [
+        &[0x00, 0xff, 0x34, 0x12][..],
+        &[0x00, 0xff, 0x34, 0x12, 0x02, 0x07],
+        &[0x00, 0xff, 0x34, 0x12, 0x00, 0x07],
+    ] {
+        assert!(GetSceneMembershipResponse::from_le_stream(bytes.iter().copied()).is_none());
+    }
+}
+
+#[test]
+fn recall_supports_omitted_transition_and_decisecond_override() {
+    let stored_bytes = [0x34, 0x12, 0x07];
+    let stored = RecallScene::from_le_stream(stored_bytes.into_iter()).expect("stored transition");
+    assert_eq!(stored.transition_time(), None);
+    assert!(stored.to_le_stream().eq(stored_bytes));
+
+    let override_bytes = [0x34, 0x12, 0x07, 0x19, 0x00];
+    let overridden = RecallScene::new(GROUP, SCENE_ID, Some(Uint16::new(25)));
+    assert!(overridden.clone().to_le_stream().eq(override_bytes));
+    assert_eq!(
+        RecallScene::from_le_stream(override_bytes.into_iter()),
+        Some(overridden)
+    );
+    assert_eq!(
+        RecallScene::from_le_stream([0x34, 0x12, 0x07, 0xff, 0xff].into_iter())
+            .expect("explicit stored transition sentinel")
+            .transition_time(),
+        Some(Uint16::NONE),
+    );
+    assert!(RecallScene::from_le_stream([0x34, 0x12, 0x07, 0x19].into_iter()).is_none());
+    assert!(
+        RecallScene::from_le_stream([0x34, 0x12, 0x07, 0x19, 0x00, 0x00].into_iter()).is_none()
+    );
+}
+
+#[cfg(feature = "serde")]
+mod serde_tests {
+    use core::fmt::Debug;
+
+    use serde::Serialize;
+    use serde::de::DeserializeOwned;
+
+    use super::{
+        EnhancedViewSceneResponse, ExtensionFieldSets, GROUP, GetSceneMembershipResponse, SCENE_ID,
+        SceneData, Status, String, Uint16, ViewSceneResponse,
+    };
+    use crate::scenes::SceneList;
+
+    const CAPACITY: u8 = 3;
+    const TRANSITION_TIME: Uint16 = Uint16::new(2);
+    const UNKNOWN_STATUS: u8 = 0x7f;
+
+    #[test]
+    fn serde_view_scene_reply_validates_status_and_scene_data() {
+        let success = ViewSceneResponse::new(GROUP, SCENE_ID, scene());
+        let failure = ViewSceneResponse::failure(Status::NotFound.into(), GROUP, SCENE_ID)
+            .expect("a non-success status");
+
+        assert_response_payload(&success, &failure, "scene");
+    }
+
+    #[test]
+    fn serde_enhanced_view_scene_reply_validates_status_and_scene_data() {
+        let success = EnhancedViewSceneResponse::new(GROUP, SCENE_ID, scene());
+        let failure = EnhancedViewSceneResponse::failure(UNKNOWN_STATUS, GROUP, SCENE_ID)
+            .expect("a non-success status");
+
+        assert_response_payload(&success, &failure, "scene");
+    }
+
+    #[test]
+    fn serde_membership_reply_accepts_an_empty_list_on_success() {
+        let success = GetSceneMembershipResponse::new(CAPACITY, GROUP, SceneList::new());
+        let failure =
+            GetSceneMembershipResponse::failure(Status::InvalidField.into(), CAPACITY, GROUP)
+                .expect("a non-success status");
+
+        assert_response_payload(&success, &failure, "scene_list");
+    }
+
+    fn scene() -> SceneData {
+        SceneData::new(
+            TRANSITION_TIME,
+            String::default(),
+            ExtensionFieldSets::default(),
+        )
+    }
+
+    fn assert_response_payload<T>(success: &T, failure: &T, payload_field: &str)
+    where
+        T: Debug + DeserializeOwned + PartialEq + Serialize,
+    {
+        let mut success_json = serde_json::to_value(success).expect("serialize successful reply");
+        let mut failure_json = serde_json::to_value(failure).expect("serialize failed reply");
+        assert_eq!(
+            &serde_json::from_value::<T>(success_json.clone()).expect("read valid success"),
+            success,
+        );
+        assert_eq!(
+            &serde_json::from_value::<T>(failure_json.clone()).expect("read valid failure"),
+            failure,
+        );
+
+        let payload = success_json[payload_field].take();
+        assert!(!payload.is_null(), "success includes the payload");
+        assert!(
+            serde_json::from_value::<T>(success_json.clone()).is_err(),
+            "success rejects a null payload",
+        );
+        success_json
+            .as_object_mut()
+            .expect("reply object")
+            .remove(payload_field);
+        assert!(
+            serde_json::from_value::<T>(success_json).is_err(),
+            "success rejects an absent payload",
+        );
+
+        failure_json[payload_field] = payload;
+        assert!(
+            serde_json::from_value::<T>(failure_json).is_err(),
+            "failure rejects a payload",
+        );
+    }
+}

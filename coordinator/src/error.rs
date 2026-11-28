@@ -59,6 +59,10 @@ pub enum Error {
     #[error("Invalid ZCL communication destination: {0:?}")]
     InvalidZclCommunicationDestination(RequestDestination),
 
+    /// A scene recall used a destination incompatible with its scene group.
+    #[error("Invalid scene recall destination: {0:?}")]
+    InvalidSceneRecallDestination(RequestDestination),
+
     /// A response-free ZCL unicast left default responses enabled.
     #[error("ZCL transmit requires default responses to be disabled for individual unicasts")]
     ZclDefaultResponseEnabled,

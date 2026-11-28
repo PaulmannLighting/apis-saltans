@@ -321,8 +321,11 @@ Overflow returns the rejected element or a `CapacityError`; parsing oversized
 or truncated lists returns `None`. Lists retain their original **unprefixed**
 encoding. Existing protocol-sized heapless strings and lists remain unchanged.
 Boxed command/error values are stored inline, increasing enum sizes and stack
-usage. Existing scene-extension serialization/deserialization placeholders
-remain unimplemented in both modes.
+usage. `scenes::ExtensionFieldSets::try_from_iter` builds scene attributes
+for either storage mode. The codec emits a length-delimited field set per
+cluster. Supply every preceding attribute in the cluster's ZCL field order
+when including a later attribute such as Color Control's color temperature.
+Only trailing attributes can be omitted within a field set.
 
 ### Fallible bounded APIs
 
