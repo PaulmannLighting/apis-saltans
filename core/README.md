@@ -16,8 +16,7 @@ This crate is an actively developed core layer and should be treated as work in 
 ## Crate Characteristics
 
 - `#![no_std]`
-- no runtime `alloc` dependency in the library itself
-- `alloc` is currently used in tests only
+- optional `alloc` for long ZCL values, with bounded storage by default
 - little-endian serialization/deserialization via [`le-stream`](https://crates.io/crates/le-stream)
 - optional `serde` support via the `serde` feature
 
@@ -243,6 +242,9 @@ status namespace for interpretation.
 
 Core declares `no_std`, uses fixed-capacity `heapless` collections, and disables unnecessary
 Chrono and Serde defaults and `le-stream/alloc`. Host unit tests may use `alloc`.
+
+Without `alloc`, long ZCL string payloads use up to `ZCL_VALUE_CAPACITY` bytes.
+With `alloc`, long strings can use the full 16-bit ZCL length range.
 
 Core supports bare-metal targets with and without Serde. `le-stream` 10.2.1 disables macaddr's
 default features, so `IeeeAddress` retains its derived byte-stream implementations without pulling

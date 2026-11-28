@@ -11,7 +11,7 @@ pub use self::analog::{
 };
 pub use self::channel_list::{ChannelList, Pages};
 pub use self::channels_field::ChannelsField;
-pub use self::composite::{OctStr, String};
+pub use self::composite::{LongOctStr, LongString, OctStr, String};
 pub use self::configuration_bitmask::ConfigurationBitmask;
 pub use self::discrete::{
     Bool, Data8, Data16, Data24, Data32, Data40, Data48, Data56, Data64, Date, TimeOfDay,
@@ -314,6 +314,12 @@ pub enum Type {
     /// String type.
     String(String) = 0x42,
 
+    /// Octet string with a 16-bit length.
+    LongOctetString(LongOctStr) = 0x43,
+
+    /// Character string with a 16-bit length.
+    LongString(LongString) = 0x44,
+
     /// Time of day.
     TimeOfDay(TimeOfDay) = 0xe0,
 
@@ -402,6 +408,8 @@ impl<const CAPACITY: usize> TypeId for String<CAPACITY> {
     const ID: u8 = 0x42;
 }
 
+impl_zigbee_type!(0x43 => LongOctStr);
+impl_zigbee_type!(0x44 => LongString);
 impl_zigbee_type!(0xe0 => TimeOfDay);
 impl_zigbee_type!(0xe1 => Date);
 impl_zigbee_type!(0xe2 => UtcTime);
@@ -467,6 +475,31 @@ mod tests {
             assert!(value.to_le_stream().eq(wire.iter().copied()));
         }
         assert!(!SemiPrecision::new(0x7c00).is_non_value());
+    }
+
+    #[test]
+    fn long_strings_use_little_endian_lengths_and_distinct_non_values() {
+        let wire = [0x43, 0, 1]
+            .into_iter()
+            .chain(core::iter::repeat_n(0x45, 256));
+        let mut bytes = wire.clone().chain([0xaa]);
+        let value = Type::from_le_stream(&mut bytes).unwrap();
+        let Type::LongOctetString(octets) = &value else {
+            panic!("expected long octet string");
+        };
+        assert_eq!(octets.as_bytes().unwrap().len(), 256);
+        assert_eq!(bytes.next(), Some(0xaa));
+        assert!(value.to_le_stream().eq(wire));
+
+        for (wire, expected) in [([0x44, 0, 0], Some("")), ([0x44, 0xff, 0xff], None)] {
+            let value = Type::from_le_stream(wire.into_iter()).unwrap();
+            let Type::LongString(string) = &value else {
+                panic!("expected long character string");
+            };
+            assert_eq!(string.try_as_str().unwrap(), expected);
+            assert!(value.to_le_stream().eq(wire));
+        }
+        assert!(Type::from_le_stream([0x43, 2, 0, 1].into_iter()).is_none());
     }
 
     #[test]

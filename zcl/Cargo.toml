@@ -33,7 +33,7 @@ serde_json = { version = "1", default-features = false, features = ["alloc"] }
 
 [features]
 default = []
-alloc = ["dep:bytes", "le-stream/alloc", "le-stream/bytes", "zb-aps/alloc", "chrono/alloc", "serde?/alloc"]
+alloc = ["dep:bytes", "le-stream/alloc", "le-stream/bytes", "zb-aps/alloc", "zb-core/alloc", "chrono/alloc", "serde?/alloc"]
 serde = ["dep:serde", "serde/derive", "bytes?/serde", "chrono/serde", "heapless/serde", "zb-core/serde"]
 
 [lints]

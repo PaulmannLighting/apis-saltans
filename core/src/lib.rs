@@ -13,6 +13,9 @@
 
 #![no_std]
 
+#[cfg(feature = "alloc")]
+extern crate alloc;
+
 pub use self::byte_sized_vec::ByteSizedVec;
 pub use self::cluster::{Cluster, ClusterSpecific, ParseClusterError};
 pub use self::device::{Device, ParseDeviceError};

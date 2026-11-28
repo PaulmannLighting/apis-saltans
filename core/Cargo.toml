@@ -28,6 +28,7 @@ strum.workspace = true
 thiserror.workspace = true
 
 [features]
+alloc = ["serde?/alloc"]
 serde = ["dep:serde", "dep:serde_with", "dep:cfg_eval", "serde/derive", "chrono/serde", "heapless/serde", "macaddr/serde"]
 
 [lints]
