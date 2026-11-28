@@ -501,7 +501,7 @@ analog_integers! {
         Uint24(U24, U24::from_ne_bytes([0xff, 0xff, 0xff]), u32);
 
         /// The `32-bit unsigned integer` type, short `uint32`.
-        Uint32(u32, 0xffff);
+        Uint32(u32, 0xffff_ffff);
 
         /// The `40-bit unsigned integer` type, short `uint40`.
         Uint40(U40, U40::from_ne_bytes([0xff, 0xff, 0xff, 0xff, 0xff]), u64);
@@ -534,7 +534,7 @@ mod tests {
 
     use intx::U24;
 
-    use super::{Int16, Uint24};
+    use super::{Int16, Uint24, Uint32};
 
     const SIGNED_INNER: i16 = -42;
     const UNSIGNED_INNER_BYTES: [u8; 3] = [0x12, 0x34, 0x56];
@@ -547,6 +547,29 @@ mod tests {
         assert_eq!(format!("{wrapper:+08}"), format!("{inner:+08}"));
         assert_eq!(format!("{wrapper:#010x}"), format!("{inner:#010x}"));
         assert_eq!(format!("{wrapper:#010X}"), format!("{inner:#010X}"));
+    }
+
+    #[test]
+    fn uint32_uses_the_full_width_for_its_non_value() {
+        use le_stream::{FromLeStream, ToLeStream};
+
+        assert_eq!(Uint32::MAX.into_inner(), 0xffff_fffe);
+        assert_eq!(
+            Uint32::NONE.to_le_stream().collect::<alloc::vec::Vec<_>>(),
+            [0xff; 4]
+        );
+        assert_eq!(
+            Uint32::from_le_stream([0xff; 4].into_iter())
+                .unwrap()
+                .as_option(),
+            None
+        );
+        assert_eq!(
+            Uint32::from_le_stream([0xff, 0xff, 0x00, 0x00].into_iter())
+                .unwrap()
+                .as_option(),
+            Some(0x0000_ffff),
+        );
     }
 
     #[test]
