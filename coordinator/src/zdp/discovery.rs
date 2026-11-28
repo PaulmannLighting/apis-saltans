@@ -9,8 +9,9 @@ use zb_zdp::{SimpleDescriptor, Status};
 /// Coordinator network address.
 pub(super) const LOCAL_NWK_ADDRESS: u16 = ShortId::Coordinator.as_u16();
 
-// Sequence number, status, IEEE address, network address, and count.
-pub(super) const EMPTY_ADDRESS_RESPONSE_LENGTH: usize = 1 + 1 + 8 + 2 + 1;
+// Transaction sequence, status, IEEE address, and network address.
+const ADDRESS_RESPONSE_LENGTH: usize = 1 + 1 + 8 + 2;
+const EMPTY_ADDRESS_RESPONSE_LENGTH: usize = ADDRESS_RESPONSE_LENGTH + 1;
 const START_INDEX_LENGTH: usize = 1;
 const SHORT_ADDRESS_LENGTH: usize = 2;
 
@@ -25,6 +26,16 @@ pub(super) enum DescriptorTarget {
 
     /// The request contains a reserved or broadcast address.
     Invalid,
+}
+
+/// Check the minimum space needed for the selected address response.
+pub(super) const fn address_response_fits(discovery: &AddressDiscovery, extended: bool) -> bool {
+    let minimum = if extended {
+        EMPTY_ADDRESS_RESPONSE_LENGTH
+    } else {
+        ADDRESS_RESPONSE_LENGTH
+    };
+    discovery.max_asdu_length.get() >= minimum
 }
 
 /// Select complete End Device entries that fit in a single extended address response.

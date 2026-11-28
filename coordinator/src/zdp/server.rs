@@ -22,7 +22,7 @@ use zb_zdp::{
 
 use super::Message;
 use super::discovery::{
-    DescriptorTarget, EMPTY_ADDRESS_RESPONSE_LENGTH, LOCAL_NWK_ADDRESS, active_endpoints,
+    DescriptorTarget, LOCAL_NWK_ADDRESS, active_endpoints, address_response_fits,
     associated_device_page, descriptor_target, matching_server_mask, simple_descriptor,
 };
 use super::match_desc::{
@@ -274,33 +274,33 @@ impl Server {
 
     async fn handle_address_discovery(&self, request: AddressDiscoveryRequest) {
         match self.ncp.address_discovery(request.source).await {
-            Ok(discovery) if discovery.max_asdu_length.get() >= EMPTY_ADDRESS_RESPONSE_LENGTH => {
-                match request.command {
+            Ok(discovery) => {
+                let handled = match &request.command {
                     AddressDiscoveryCommand::Network(command) => {
-                        self.handle_nwk_addr_req(
+                        self.try_handle_nwk_addr_req(
                             request.source,
                             request.broadcast,
                             request.sequence,
                             command,
                             &discovery,
                         )
-                        .await;
+                        .await
                     }
                     AddressDiscoveryCommand::Ieee(command) => {
-                        self.handle_ieee_addr_req(
+                        self.try_handle_ieee_addr_req(
                             request.source,
                             request.sequence,
                             command,
                             &discovery,
                         )
-                        .await;
+                        .await
                     }
+                };
+                if handled {
+                    return;
                 }
-                return;
-            }
-            Ok(discovery) => {
                 warn!(
-                    "NCP address discovery ASDU budget of {} bytes is too small",
+                    "NCP address discovery ASDU budget of {} bytes is too small for the selected reply",
                     discovery.max_asdu_length
                 );
             }
@@ -317,14 +317,15 @@ impl Server {
         }
     }
 
-    async fn handle_nwk_addr_req(
+    /// Handle the request or return false when the reply needs a larger ASDU.
+    async fn try_handle_nwk_addr_req(
         &self,
         source: NetworkAddress,
         broadcast: bool,
         seq: u8,
-        request: NwkAddrReq,
+        request: &NwkAddrReq,
         discovery: &AddressDiscovery,
-    ) {
+    ) -> bool {
         let ieee_addr_remote_dev = request.ieee_addr();
         let address = if ieee_addr_remote_dev == discovery.local_ieee_address {
             Some(LOCAL_NWK_ADDRESS)
@@ -336,7 +337,7 @@ impl Server {
                 .map(|device| device.short_id.as_u16())
         };
         let response = match (address, request.request_type()) {
-            (None, _) | (_, Err(_)) if broadcast => return,
+            (None, _) | (_, Err(_)) if broadcast => return true,
             (None, _) => Err(AddressResponseFailure {
                 status: Status::DeviceNotFound,
                 ieee_addr_remote_dev,
@@ -364,17 +365,23 @@ impl Server {
             }
         };
 
-        self.respond_to_source(source, seq, NwkAddrRsp::new(response), NwkAddrRsp::NAME)
+        let response = NwkAddrRsp::new(response);
+        if !address_response_fits(discovery, response.associated_devices().is_some()) {
+            return false;
+        }
+        self.respond_to_source(source, seq, response, NwkAddrRsp::NAME)
             .await;
+        true
     }
 
-    async fn handle_ieee_addr_req(
+    /// Handle the request or return false when the reply needs a larger ASDU.
+    async fn try_handle_ieee_addr_req(
         &self,
         source: NetworkAddress,
         seq: u8,
-        request: IeeeAddrReq,
+        request: &IeeeAddrReq,
         discovery: &AddressDiscovery,
-    ) {
+    ) -> bool {
         let nwk_addr_remote_dev = request.nwk_addr_of_interest();
         let address = if nwk_addr_remote_dev == LOCAL_NWK_ADDRESS {
             Some(discovery.local_ieee_address)
@@ -413,8 +420,13 @@ impl Server {
             }
         };
 
-        self.respond_to_source(source, seq, IeeeAddrRsp::new(response), IeeeAddrRsp::NAME)
+        let response = IeeeAddrRsp::new(response);
+        if !address_response_fits(discovery, response.associated_devices().is_some()) {
+            return false;
+        }
+        self.respond_to_source(source, seq, response, IeeeAddrRsp::NAME)
             .await;
+        true
     }
 
     async fn handle_power_desc_req(&self, source: NetworkAddress, seq: u8, request: PowerDescReq) {

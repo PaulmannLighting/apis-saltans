@@ -586,6 +586,92 @@ fn address_discovery_uses_the_required_failure_status_and_addresses() {
 }
 
 #[test]
+fn fixed_address_replies_fit_a_twelve_byte_asdu_budget() {
+    let unknown = IeeeAddress::new(0, 0, 0, 0, 0, 0, 0, 9);
+    for (cluster, query, request_type, status, response_ieee, response_nwk) in [
+        (
+            0,
+            TEST_CHILD_IEEE.to_le_stream().collect::<Vec<_>>(),
+            0,
+            0,
+            TEST_CHILD_IEEE,
+            0x1234_u16,
+        ),
+        (
+            1,
+            0x1234_u16.to_le_bytes().to_vec(),
+            0,
+            0,
+            TEST_CHILD_IEEE,
+            0x1234_u16,
+        ),
+        (
+            0,
+            unknown.to_le_stream().collect(),
+            1,
+            0x81,
+            unknown,
+            u16::MAX,
+        ),
+        (
+            1,
+            0xabcd_u16.to_le_bytes().to_vec(),
+            1,
+            0x81,
+            zb_zdp::AddressResponseFailure::UNKNOWN_IEEE_ADDRESS,
+            0xabcd,
+        ),
+    ] {
+        let bytes = [SEQUENCE]
+            .into_iter()
+            .chain(query)
+            .chain([request_type, 0])
+            .collect::<Vec<_>>();
+        let expected = [SEQUENCE, status]
+            .into_iter()
+            .chain(response_ieee.to_le_stream())
+            .chain(response_nwk.to_le_bytes())
+            .collect::<Vec<_>>();
+        assert_eq!(expected.len(), 12);
+        assert_eq!(
+            server_request_response(cluster, &bytes, false, true, address_discovery_driver(12)),
+            Some((cluster | 0x8000, expected))
+        );
+
+        let (sender, native) = std::sync::mpsc::channel();
+        let driver = DelayedEndpointDriver {
+            native_discovery: Some(sender),
+            ..address_discovery_driver(11)
+        };
+        assert_eq!(
+            server_request_response(cluster, &bytes, false, true, driver),
+            None
+        );
+        assert!(native.try_recv().is_ok());
+        assert!(native.try_recv().is_err());
+    }
+}
+
+#[test]
+fn a_broadcast_network_address_miss_does_not_need_a_reply_budget() {
+    let bytes = [SEQUENCE]
+        .into_iter()
+        .chain(IeeeAddress::new(0, 0, 0, 0, 0, 0, 0, 9).to_le_stream())
+        .chain([1, 0])
+        .collect::<Vec<_>>();
+    let (sender, native) = std::sync::mpsc::channel();
+    let driver = DelayedEndpointDriver {
+        native_discovery: Some(sender),
+        ..address_discovery_driver(1)
+    };
+    assert_eq!(
+        server_request_response(NwkAddrReq::ID, &bytes, true, true, driver),
+        None
+    );
+    assert!(native.try_recv().is_err());
+}
+
+#[test]
 fn delegated_address_requests_use_explicit_native_fallback_once() {
     let nwk: Vec<_> = [SEQUENCE]
         .into_iter()
