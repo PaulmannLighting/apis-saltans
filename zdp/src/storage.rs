@@ -22,11 +22,12 @@ pub(crate) const PREFIX_CAPACITY: usize = 16;
 
 /// Maximum TLVs per command without allocation.
 ///
-/// Set a larger value if applications need to retain more TLVs. Unknown tags
-/// are skipped before applying the capacity limit.
+/// The default holds every minimal TLV envelope that fits in a single
+/// 127-octet IEEE 802.15.4 frame. Increase it when fragmented commands need
+/// to retain more TLVs. Unknown tags do not count toward the limit.
 #[cfg(not(feature = "alloc"))]
 #[env_item("ZIGBEE_ZDP_TLV_CAPACITY")]
-pub const TLV_CAPACITY: usize = 4;
+pub const TLV_CAPACITY: usize = 42;
 /// Capacity for associated addresses without allocation; must accommodate a full byte-sized list.
 #[cfg(not(feature = "alloc"))]
 #[env_item("ZIGBEE_ZDP_ADDRESS_CAPACITY")]

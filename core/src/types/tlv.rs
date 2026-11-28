@@ -10,7 +10,7 @@ pub use self::global::{
     ManufacturerSpecific, NextChannelChange, NextPanIdChange, PanIdConflictReport,
     PreSharedSecrets, RouterInformation, SupportedKeyNegotiation, SymmetricPassphrase,
 };
-pub use self::local::{ClearAllBindingsReqEui64, Local};
+pub use self::local::{ClearAllBindingsAddresses, ClearAllBindingsReqEui64, Local};
 pub use self::tag::Tag;
 
 mod encapsulated_global;

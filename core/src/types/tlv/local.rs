@@ -1,6 +1,8 @@
 use le_stream::{FromLeStream, ToLeStream};
 
-pub use self::clear_all_bindings_req_eui64::ClearAllBindingsReqEui64;
+pub use self::clear_all_bindings_req_eui64::{
+    Addresses as ClearAllBindingsAddresses, ClearAllBindingsReqEui64,
+};
 use crate::types::tlv::{General, Tag};
 
 mod clear_all_bindings_req_eui64;

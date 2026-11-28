@@ -200,7 +200,7 @@ Configure capacities using build-time environment variables consumed by
 
 | Environment variable | Default | Constraint and purpose |
 | --- | ---: | --- |
-| `ZIGBEE_ZDP_TLV_CAPACITY` | 4 | Positive; TLVs per command |
+| `ZIGBEE_ZDP_TLV_CAPACITY` | 42 | Positive; TLVs per command |
 | `ZIGBEE_ZDP_ADDRESS_CAPACITY` | 255 | At least 255; associated-address storage |
 | `ZIGBEE_ZDP_CLUSTER_CAPACITY` | 255 | At least 255; cluster lists returned by `SimpleDescriptor::into_parts()` |
 
@@ -216,12 +216,13 @@ of complete entries and rejects pages that exceed that capacity. The raw-byte pa
 by the response constructors also hold up to 255 bytes in both modes.
 
 ```sh
-ZIGBEE_ZDP_TLV_CAPACITY=6 cargo build -p apis-saltans-zdp --no-default-features
+ZIGBEE_ZDP_TLV_CAPACITY=48 cargo build -p apis-saltans-zdp --no-default-features
 ```
 
-Bounded commands and iterators own their storage inline. A core `Tlv` is roughly
-2 KiB, so even the default four-element TLV list occupies roughly 8 KiB.
-Unified command enums are sized for their largest variant, and moves and parsing
+Bounded commands and iterators own their storage inline. The default TLV
+capacity covers unfragmented 127-octet IEEE 802.15.4 frames. Increase it for
+fragmented commands that contain more supported TLVs. Unified command enums
+are sized for their largest variant, and moves and parsing
 can require additional stack space, especially in unoptimized builds. Budget
 stack memory for the selected capacities; use concrete command types when the
 unified enum is unnecessary. Increasing the TLV limit increases these costs.
