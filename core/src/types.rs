@@ -11,7 +11,7 @@ pub use self::analog::{
 };
 pub use self::channel_list::{ChannelList, Pages};
 pub use self::channels_field::ChannelsField;
-pub use self::composite::{LongOctStr, LongString, OctStr, String};
+pub use self::composite::{Array, Bag, LongOctStr, LongString, OctStr, Set, String, Structure};
 pub use self::configuration_bitmask::ConfigurationBitmask;
 pub use self::discrete::{
     Bool, Data8, Data16, Data24, Data32, Data40, Data48, Data56, Data64, Date, TimeOfDay,
@@ -320,6 +320,18 @@ pub enum Type {
     /// Character string with a 16-bit length.
     LongString(LongString) = 0x44,
 
+    /// Homogeneous ordered array.
+    Array(Array) = 0x48,
+
+    /// Heterogeneous ordered structure.
+    Structure(Structure) = 0x4c,
+
+    /// Homogeneous unordered set.
+    Set(Set) = 0x50,
+
+    /// Homogeneous unordered bag.
+    Bag(Bag) = 0x51,
+
     /// Time of day.
     TimeOfDay(TimeOfDay) = 0xe0,
 
@@ -410,6 +422,10 @@ impl<const CAPACITY: usize> TypeId for String<CAPACITY> {
 
 impl_zigbee_type!(0x43 => LongOctStr);
 impl_zigbee_type!(0x44 => LongString);
+impl_zigbee_type!(0x48 => Array);
+impl_zigbee_type!(0x4c => Structure);
+impl_zigbee_type!(0x50 => Set);
+impl_zigbee_type!(0x51 => Bag);
 impl_zigbee_type!(0xe0 => TimeOfDay);
 impl_zigbee_type!(0xe1 => Date);
 impl_zigbee_type!(0xe2 => UtcTime);

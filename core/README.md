@@ -243,7 +243,11 @@ status namespace for interpretation.
 Core declares `no_std`, uses fixed-capacity `heapless` collections, and disables unnecessary
 Chrono and Serde defaults and `le-stream/alloc`. Host unit tests may use `alloc`.
 
-Without `alloc`, long ZCL string payloads use up to `ZCL_VALUE_CAPACITY` bytes.
+ZCL arrays, structures, sets, and bags expose their validated encoded payload through
+`as_bytes()`. Construct them from one complete payload using `try_from(&[u8])`.
+The decoder supports up to 15 nested collections.
+
+Without `alloc`, long strings and collections use up to `ZCL_VALUE_CAPACITY` bytes.
 With `alloc`, long strings can use the full 16-bit ZCL length range.
 
 Core supports bare-metal targets with and without Serde. `le-stream` 10.2.1 disables macaddr's
