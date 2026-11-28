@@ -11,12 +11,32 @@ use crate::storage::Addresses;
 
 const NO_ASSOCIATED_DEVICES: u8 = 0;
 
+/// A failed address lookup, including the mandatory remote addresses.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub struct AddressResponseFailure {
+    /// Non-success status of the lookup.
+    pub status: Status,
+    /// IEEE address reported for the lookup.
+    pub ieee_addr_remote_dev: IeeeAddress,
+    /// Network address reported for the lookup.
+    pub nwk_addr_remote_dev: u16,
+}
+
+impl AddressResponseFailure {
+    /// IEEE address used when an IEEE address lookup finds no entry.
+    pub const UNKNOWN_IEEE_ADDRESS: IeeeAddress =
+        IeeeAddress::new(0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff);
+
+    /// Network address used when a network address lookup finds no entry.
+    pub const UNKNOWN_NETWORK_ADDRESS: u16 = u16::MAX;
+}
+
 /// Address-response fields shared by the two discovery commands.
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub(super) struct AddressResponse {
     status: u8,
-    ieee_addr_remote_dev: Option<IeeeAddress>,
-    nwk_addr_remote_dev: Option<u16>,
+    ieee_addr_remote_dev: IeeeAddress,
+    nwk_addr_remote_dev: u16,
     num_assoc_dev: Option<u8>,
     start_index: Option<u8>,
     nwk_addr_assoc_dev_list: Addresses,
@@ -27,8 +47,8 @@ impl AddressResponse {
     pub(super) fn single(ieee_addr_remote_dev: IeeeAddress, nwk_addr_remote_dev: u16) -> Self {
         Self {
             status: Status::Success.into(),
-            ieee_addr_remote_dev: Some(ieee_addr_remote_dev),
-            nwk_addr_remote_dev: Some(nwk_addr_remote_dev),
+            ieee_addr_remote_dev,
+            nwk_addr_remote_dev,
             num_assoc_dev: None,
             start_index: None,
             nwk_addr_assoc_dev_list: Addresses::default(),
@@ -54,16 +74,17 @@ impl AddressResponse {
         }
     }
 
-    /// Create a status-only response.
-    pub(super) fn failure(status: Status) -> Self {
+    /// Create an error response with no associated-device fields.
+    pub(super) fn failure(failure: AddressResponseFailure) -> Self {
         Self {
-            status: status.into(),
-            ieee_addr_remote_dev: None,
-            nwk_addr_remote_dev: None,
-            num_assoc_dev: None,
-            start_index: None,
-            nwk_addr_assoc_dev_list: Addresses::default(),
+            status: failure.status.into(),
+            ..Self::single(failure.ieee_addr_remote_dev, failure.nwk_addr_remote_dev)
         }
+    }
+
+    /// Return the mandatory address fields.
+    pub(super) const fn addresses(&self) -> (IeeeAddress, u16) {
+        (self.ieee_addr_remote_dev, self.nwk_addr_remote_dev)
     }
 
     /// Decode the status, preserving unknown values as errors.
@@ -78,14 +99,16 @@ impl FromLeStream for AddressResponse {
         T: Iterator<Item = u8>,
     {
         let status = <u8 as FromLeStream>::from_le_stream(&mut bytes)?;
-        let ieee_addr_remote_dev =
-            <Option<IeeeAddress> as FromLeStream>::from_le_stream(&mut bytes)?;
-        let nwk_addr_remote_dev = if ieee_addr_remote_dev.is_some() {
-            Some(<u16 as FromLeStream>::from_le_stream(&mut bytes)?)
+        let ieee_addr_remote_dev = IeeeAddress::from_le_stream(&mut bytes)?;
+        let nwk_addr_remote_dev = u16::from_le_stream(&mut bytes)?;
+        let num_assoc_dev = if status == u8::from(Status::Success) {
+            bytes.next()
         } else {
+            if bytes.next().is_some() {
+                return None;
+            }
             None
         };
-        let num_assoc_dev = <Option<u8> as FromLeStream>::from_le_stream(&mut bytes)?;
         let start_index =
             if num_assoc_dev.is_some_and(|num_assoc_dev| num_assoc_dev > NO_ASSOCIATED_DEVICES) {
                 Some(<u8 as FromLeStream>::from_le_stream(&mut bytes)?)
@@ -129,12 +152,8 @@ impl ToLeStream for AddressResponse {
         let mut bytes = Vec::new();
 
         bytes.extend(<u8 as ToLeStream>::to_le_stream(self.status));
-        bytes.extend(<Option<IeeeAddress> as ToLeStream>::to_le_stream(
-            self.ieee_addr_remote_dev,
-        ));
-        bytes.extend(<Option<u16> as ToLeStream>::to_le_stream(
-            self.nwk_addr_remote_dev,
-        ));
+        bytes.extend(self.ieee_addr_remote_dev.to_le_stream());
+        bytes.extend(self.nwk_addr_remote_dev.to_le_stream());
 
         if let Some(num_assoc_dev) = self.num_assoc_dev {
             bytes.extend(<u8 as ToLeStream>::to_le_stream(num_assoc_dev));

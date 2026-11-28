@@ -9,11 +9,11 @@ use zb_core::short_id::Device;
 use zb_core::{ClusterSpecific, Endpoint, IeeeAddress, Profile};
 use zb_hw::NcpHandle;
 use zb_zdp::{
-    ActiveEpReq, ActiveEpRsp, Command, DeviceAndServiceDiscovery, Frame, IeeeAddrReq, IeeeAddrRsp,
-    IeeeAddrRspResponse, MatchDescReq, MatchDescRsp, MgmtPermitJoiningRsp, NetworkManagement,
-    NodeDescReq, NodeDescRsp, NwkAddrReq, NwkAddrRsp, NwkAddrRspResponse, PowerDescReq,
-    PowerDescRsp, RequestType, SimpleDescReq, SimpleDescRsp, Status, SystemServerDiscoveryReq,
-    SystemServerDiscoveryRsp,
+    ActiveEpReq, ActiveEpRsp, AddressResponseFailure, Command, DeviceAndServiceDiscovery, Frame,
+    IeeeAddrReq, IeeeAddrRsp, IeeeAddrRspResponse, MatchDescReq, MatchDescRsp,
+    MgmtPermitJoiningRsp, NetworkManagement, NodeDescReq, NodeDescRsp, NwkAddrReq, NwkAddrRsp,
+    NwkAddrRspResponse, PowerDescReq, PowerDescRsp, RequestType, SimpleDescReq, SimpleDescRsp,
+    Status, SystemServerDiscoveryReq, SystemServerDiscoveryRsp,
 };
 
 use super::Message;
@@ -121,16 +121,25 @@ impl Server {
     }
 
     async fn handle_nwk_addr_req(&self, source: NetworkAddress, seq: u8, request: NwkAddrReq) {
-        let response = match request.request_type() {
-            Ok(RequestType::SingleDeviceResponse) => self
-                .resolve_nwk_address(request.ieee_addr())
-                .await
-                .map(|nwk_addr_remote_dev| NwkAddrRspResponse::Single {
-                    ieee_addr_remote_dev: request.ieee_addr(),
+        let ieee_addr_remote_dev = request.ieee_addr();
+        let address = self.resolve_nwk_address(ieee_addr_remote_dev).await;
+        let response = match (address, request.request_type()) {
+            (Ok(nwk_addr_remote_dev), Ok(RequestType::SingleDeviceResponse)) => {
+                Ok(NwkAddrRspResponse::Single {
+                    ieee_addr_remote_dev,
                     nwk_addr_remote_dev,
-                }),
-            Ok(RequestType::ExtendedResponse) => Err(Status::NotSupported),
-            Err(_) => Err(Status::InvalidRequestType),
+                })
+            }
+            (address, request_type) => Err(AddressResponseFailure {
+                status: match (address, request_type) {
+                    (Err(status), _) => status,
+                    (_, Ok(RequestType::ExtendedResponse)) => Status::NotSupported,
+                    _ => Status::InvalidRequestType,
+                },
+                ieee_addr_remote_dev,
+                nwk_addr_remote_dev: address
+                    .unwrap_or(AddressResponseFailure::UNKNOWN_NETWORK_ADDRESS),
+            }),
         };
 
         self.respond_to_source(source, seq, NwkAddrRsp::new(response), "NWK_addr_rsp")
@@ -138,16 +147,30 @@ impl Server {
     }
 
     async fn handle_ieee_addr_req(&self, source: NetworkAddress, seq: u8, request: IeeeAddrReq) {
-        let response = match RequestType::try_from(request.request_type()) {
-            Ok(RequestType::SingleDeviceResponse) => self
-                .resolve_ieee_address(request.nwk_addr_of_interest())
-                .await
-                .map(|ieee_addr_remote_dev| IeeeAddrRspResponse::Single {
+        let nwk_addr_remote_dev = request.nwk_addr_of_interest();
+        let address = self.resolve_ieee_address(nwk_addr_remote_dev).await;
+        let response = match (address, RequestType::try_from(request.request_type())) {
+            (Ok(ieee_addr_remote_dev), Ok(RequestType::SingleDeviceResponse)) => {
+                Ok(IeeeAddrRspResponse::Single {
                     ieee_addr_remote_dev,
-                    nwk_addr_remote_dev: request.nwk_addr_of_interest(),
-                }),
-            Ok(RequestType::ExtendedResponse) => Err(Status::NotSupported),
-            Err(_) => Err(Status::InvalidRequestType),
+                    nwk_addr_remote_dev,
+                })
+            }
+            (Ok(_), Err(_)) => Err(AddressResponseFailure {
+                status: Status::InvalidRequestType,
+                ieee_addr_remote_dev: self
+                    .ncp
+                    .get_ieee_address()
+                    .await
+                    .unwrap_or(AddressResponseFailure::UNKNOWN_IEEE_ADDRESS),
+                nwk_addr_remote_dev: LOCAL_NWK_ADDRESS,
+            }),
+            (address, _) => Err(AddressResponseFailure {
+                status: address.err().unwrap_or(Status::NotSupported),
+                ieee_addr_remote_dev: address
+                    .unwrap_or(AddressResponseFailure::UNKNOWN_IEEE_ADDRESS),
+                nwk_addr_remote_dev,
+            }),
         };
 
         self.respond_to_source(source, seq, IeeeAddrRsp::new(response), "IEEE_addr_rsp")

@@ -1,5 +1,7 @@
+use zb_core::IeeeAddress;
+
 pub use self::response::IeeeAddrRspResponse;
-use super::address_response::AddressResponse;
+use super::address_response::{AddressResponse, AddressResponseFailure};
 use crate::Status;
 #[cfg(not(feature = "alloc"))]
 use crate::storage::Addresses;
@@ -18,7 +20,7 @@ crate::zdp_command! {
     constructor {
         /// Creates a new IEEE Address Response.
         #[must_use]
-        pub fn new(response: Result<IeeeAddrRspResponse, Status>) -> Self {
+        pub fn new(response: Result<IeeeAddrRspResponse, AddressResponseFailure>) -> Self {
             let payload = match response {
                 Ok(IeeeAddrRspResponse::Single { ieee_addr_remote_dev, nwk_addr_remote_dev }) =>
                     AddressResponse::single(ieee_addr_remote_dev, nwk_addr_remote_dev),
@@ -33,6 +35,13 @@ crate::zdp_command! {
         }
     }
     getters {
+        /// Return the IEEE and network addresses included in the response.
+        #[must_use]
+        pub const fn addresses(&self) -> (IeeeAddress, u16) {
+            self.payload.addresses()
+        }
+
+
         /// Return the status of the response.
         ///
         /// # Errors

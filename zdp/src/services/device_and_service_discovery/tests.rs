@@ -4,7 +4,7 @@ use le_stream::{FromLeStream, ToLeStream};
 use zb_core::{ByteSizedVec, IeeeAddress};
 
 use super::{IeeeAddrRsp, IeeeAddrRspResponse, NwkAddrRsp, NwkAddrRspResponse};
-use crate::Status;
+use crate::{AddressResponseFailure, Status};
 
 const IEEE_ADDRESS: IeeeAddress = IeeeAddress::new(1, 1, 1, 1, 1, 1, 1, 1);
 const NETWORK_ADDRESS: u16 = 0x1234;
@@ -15,15 +15,20 @@ const EMPTY_EXTENDED: &[u8] = &[0, 1, 1, 1, 1, 1, 1, 1, 1, 0x34, 0x12, 0];
 const EXTENDED: &[u8] = &[0, 1, 1, 1, 1, 1, 1, 1, 1, 0x34, 0x12, 1, 3, 0x78, 0x56];
 const MISSING_BYTES: usize = 1;
 const UNKNOWN_STATUS: u8 = 0xff;
+const NWK_FAILURE: &[u8] = &[0x81, 1, 1, 1, 1, 1, 1, 1, 1, 0xff, 0xff];
+const IEEE_FAILURE: &[u8] = &[
+    0x81, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x34, 0x12,
+];
+const UNKNOWN_FAILURE: &[u8] = &[UNKNOWN_STATUS, 1, 1, 1, 1, 1, 1, 1, 1, 0x34, 0x12];
 
 #[test]
 fn address_response_codecs_preserve_wire_examples() {
-    for bytes in [SINGLE, EMPTY_EXTENDED, EXTENDED, &[UNKNOWN_STATUS]] {
+    for bytes in [SINGLE, EMPTY_EXTENDED, EXTENDED, UNKNOWN_FAILURE] {
         let nwk = NwkAddrRsp::from_le_stream(bytes.iter().copied()).expect("valid response");
         let ieee = IeeeAddrRsp::from_le_stream(bytes.iter().copied()).expect("valid response");
         assert_eq!(nwk.clone().to_le_stream().collect::<Vec<_>>(), bytes);
         assert_eq!(ieee.clone().to_le_stream().collect::<Vec<_>>(), bytes);
-        if bytes == [UNKNOWN_STATUS] {
+        if bytes == UNKNOWN_FAILURE {
             assert_eq!(nwk.status(), Err(UNKNOWN_STATUS));
             assert_eq!(ieee.status(), Err(UNKNOWN_STATUS));
         } else {
@@ -37,6 +42,8 @@ fn address_response_codecs_preserve_wire_examples() {
 fn address_response_codecs_reject_incomplete_required_fields() {
     for bytes in [
         &[][..],
+        &[0],
+        &[0x81],
         &SINGLE[..SINGLE.len() - MISSING_BYTES],
         &EXTENDED[..EXTENDED.len() - MISSING_BYTES],
     ] {
@@ -58,19 +65,50 @@ fn single_and_error_constructors_preserve_wire_format() {
     assert_eq!(nwk.to_le_stream().collect::<Vec<_>>(), SINGLE);
     assert_eq!(ieee.to_le_stream().collect::<Vec<_>>(), SINGLE);
 
-    let status = Status::InvalidRequestType;
+    let status = Status::DeviceNotFound;
+    let nwk_failure = AddressResponseFailure {
+        status,
+        ieee_addr_remote_dev: IEEE_ADDRESS,
+        nwk_addr_remote_dev: AddressResponseFailure::UNKNOWN_NETWORK_ADDRESS,
+    };
+    let ieee_failure = AddressResponseFailure {
+        status,
+        ieee_addr_remote_dev: AddressResponseFailure::UNKNOWN_IEEE_ADDRESS,
+        nwk_addr_remote_dev: NETWORK_ADDRESS,
+    };
     assert_eq!(
-        NwkAddrRsp::new(Err(status))
+        NwkAddrRsp::new(Err(nwk_failure))
             .to_le_stream()
             .collect::<Vec<_>>(),
-        [u8::from(status)]
+        NWK_FAILURE
     );
     assert_eq!(
-        IeeeAddrRsp::new(Err(status))
+        IeeeAddrRsp::new(Err(ieee_failure))
             .to_le_stream()
             .collect::<Vec<_>>(),
-        [u8::from(status)]
+        IEEE_FAILURE
     );
+
+    let nwk =
+        NwkAddrRsp::from_le_stream(NWK_FAILURE.iter().copied()).expect("valid error response");
+    let ieee =
+        IeeeAddrRsp::from_le_stream(IEEE_FAILURE.iter().copied()).expect("valid error response");
+    assert_eq!(
+        nwk.addresses(),
+        (
+            IEEE_ADDRESS,
+            AddressResponseFailure::UNKNOWN_NETWORK_ADDRESS
+        )
+    );
+    assert_eq!(
+        ieee.addresses(),
+        (
+            AddressResponseFailure::UNKNOWN_IEEE_ADDRESS,
+            NETWORK_ADDRESS
+        )
+    );
+    assert_eq!(nwk.status(), Ok(status));
+    assert_eq!(ieee.status(), Ok(status));
 }
 
 #[test]
@@ -95,4 +133,10 @@ fn extended_constructors_preserve_empty_and_nonempty_lists() {
         assert_eq!(nwk.to_le_stream().collect::<Vec<_>>(), expected);
         assert_eq!(ieee.to_le_stream().collect::<Vec<_>>(), expected);
     }
+}
+
+#[test]
+fn address_failures_reject_associated_device_fields() {
+    assert!(NwkAddrRsp::from_le_stream(NWK_FAILURE.iter().copied().chain([0])).is_none());
+    assert!(IeeeAddrRsp::from_le_stream(IEEE_FAILURE.iter().copied().chain([0])).is_none());
 }

@@ -8,10 +8,11 @@ pub use self::bind_management::{
     UnbindReq, UnbindRsp,
 };
 pub use self::device_and_service_discovery::{
-    ActiveEpReq, ActiveEpRsp, DeviceAndServiceDiscovery, DeviceAnnce, IeeeAddrReq, IeeeAddrRsp,
-    IeeeAddrRspResponse, MatchDescReq, MatchDescRsp, NodeDescReq, NodeDescRsp, NwkAddrReq,
-    NwkAddrRsp, NwkAddrRspResponse, ParentAnnce, ParentAnnceRsp, PowerDescReq, PowerDescRsp,
-    RequestType, SimpleDescReq, SimpleDescRsp, SystemServerDiscoveryReq, SystemServerDiscoveryRsp,
+    ActiveEpReq, ActiveEpRsp, AddressResponseFailure, DeviceAndServiceDiscovery, DeviceAnnce,
+    IeeeAddrReq, IeeeAddrRsp, IeeeAddrRspResponse, MatchDescReq, MatchDescRsp, NodeDescReq,
+    NodeDescRsp, NwkAddrReq, NwkAddrRsp, NwkAddrRspResponse, ParentAnnce, ParentAnnceRsp,
+    PowerDescReq, PowerDescRsp, RequestType, SimpleDescReq, SimpleDescRsp,
+    SystemServerDiscoveryReq, SystemServerDiscoveryRsp,
 };
 pub use self::network_management::{
     EnhancedNwkUpdateParameters, JoiningPolicy, LeaveReqFlags, MgmtBindReq, MgmtBindRsp,

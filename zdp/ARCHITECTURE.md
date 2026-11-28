@@ -263,8 +263,8 @@ payload parsing to that group. If no group recognizes the cluster ID, parsing re
 
 Network Address and IEEE Address responses retain distinct public commands, response enums,
 service names, and cluster IDs. Both delegate to the private `address_response::AddressResponse`
-payload for construction and wire encoding. Tests cover status-only, single-device, and empty
-or nonempty extended responses, unknown statuses, and incomplete required fields.
+payload for construction and wire encoding. The IEEE and network addresses are mandatory on every response. The status controls whether
+associated-device fields can follow those addresses.
 
 
 ## Storage modes and feature propagation
