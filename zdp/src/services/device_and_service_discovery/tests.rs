@@ -218,16 +218,28 @@ fn simple_descriptor_follows_status_and_respects_the_wire_length() {
         .is_none()
     );
 
-    let clusters = ByteSizedVec::from_slice(&[0x0006; 124]).unwrap();
-    let oversized = SimpleDescriptor::new(
-        Endpoint::default(),
-        Profile::ZigbeeHomeAutomation,
-        0,
-        AppFlags::empty(),
-        clusters,
-        ByteSizedVec::new(),
-    );
-    assert!(SimpleDescRsp::new(NETWORK_ADDRESS, Ok(oversized)).is_none());
+    let descriptor = |cluster_count| {
+        SimpleDescriptor::new(
+            Endpoint::default(),
+            Profile::ZigbeeHomeAutomation,
+            0,
+            AppFlags::empty(),
+            [0x0006].into_iter().cycle().take(cluster_count).collect(),
+            ByteSizedVec::new(),
+        )
+    };
+    let max_size = SimpleDescRsp::new(NETWORK_ADDRESS, Ok(descriptor(28))).unwrap();
+    assert_eq!(max_size.descriptor().len(), 64);
+
+    for count in [29, 124] {
+        assert!(SimpleDescRsp::new(NETWORK_ADDRESS, Ok(descriptor(count))).is_none());
+    }
+
+    let legacy = [0, 0x34, 0x12, 66]
+        .into_iter()
+        .chain(descriptor(29).to_le_stream());
+    let received = SimpleDescRsp::from_le_stream(legacy).expect("long peer descriptor is readable");
+    assert_eq!(received.descriptor().len(), 66);
 }
 
 #[test]

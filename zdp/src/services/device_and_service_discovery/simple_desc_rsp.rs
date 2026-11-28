@@ -5,6 +5,9 @@ use zb_core::ByteSizedVec;
 
 use crate::{SimpleDescriptor, Status};
 
+// apscMaxDescriptorSize, Zigbee R23.2 Table 2-23.
+const MAX_DESCRIPTOR_SIZE: usize = 64;
+
 crate::zdp_command! {
     /// Simple Descriptor Response.
     SimpleDescRsp => Simple_Desc_rsp;
@@ -18,7 +21,7 @@ crate::zdp_command! {
     constructor {
         /// Create a response with an optional simple descriptor.
         ///
-        /// Returns `None` if the descriptor exceeds the wire length field or
+        /// Returns `None` if the descriptor exceeds the 64-byte on-air limit or
         /// if success is supplied as an error status.
         #[must_use]
         pub fn new(
@@ -27,9 +30,10 @@ crate::zdp_command! {
         ) -> Option<Self> {
             let (status, descriptor) = match descriptor {
                 Ok(descriptor) => {
-                    let mut bytes = ByteSizedVec::new();
-                    for byte in descriptor.to_le_stream() {
-                        bytes.push(byte).ok()?;
+                    let bytes: ByteSizedVec<_> =
+                        descriptor.to_le_stream().take(MAX_DESCRIPTOR_SIZE + 1).collect();
+                    if bytes.len() > MAX_DESCRIPTOR_SIZE {
+                        return None;
                     }
                     (Status::Success, bytes)
                 },

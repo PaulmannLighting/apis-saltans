@@ -351,7 +351,7 @@ impl Server {
             DescriptorTarget::Invalid => Err(Status::InvalidRequestType),
         };
         let Some(response) = SimpleDescRsp::new(nwk_addr_of_interest, descriptor)
-            .or_else(|| SimpleDescRsp::new(nwk_addr_of_interest, Err(Status::FrameTooLarge)))
+            .or_else(|| SimpleDescRsp::new(nwk_addr_of_interest, Err(Status::NoDescriptor)))
         else {
             return;
         };

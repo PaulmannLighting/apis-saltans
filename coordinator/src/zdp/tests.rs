@@ -23,7 +23,10 @@ use zb_hw::{
     AddressDiscovery, AssociatedDevice, ChannelMask, Driver, Error as HardwareError, FoundNetwork,
     Operation, ScanDuration, ScannedChannel, TransmissionError,
 };
-use zb_zdp::{ActiveEpReq, Command, DeviceAndServiceDiscovery, Frame, SimpleDescriptor, Status};
+use zb_zdp::{
+    ActiveEpReq, AppFlags, Clusters, Command, DeviceAndServiceDiscovery, Frame, SimpleDescriptor,
+    Status,
+};
 
 use super::server::{permit_joining_response, track_reply_completion};
 use super::{Message, Transceiver};
@@ -45,11 +48,12 @@ const TEST_TIMEOUT: Duration = Duration::from_millis(100);
 const COORDINATOR_IEEE: IeeeAddress = IeeeAddress::new(1, 2, 3, 4, 5, 6, 7, 8);
 const TEST_CHILD_IEEE: IeeeAddress = IeeeAddress::new(0, 0, 0, 0, 0, 0, 0, 1);
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct DelayedEndpointDriver {
     started: Mutex<Option<Sender<()>>>,
     release: Mutex<Option<Receiver<()>>>,
     discovery: Option<AddressDiscovery>,
+    endpoints: Option<Box<[SimpleDescriptor]>>,
 }
 
 impl Driver for DelayedEndpointDriver {
@@ -64,6 +68,9 @@ impl Driver for DelayedEndpointDriver {
     }
 
     async fn get_endpoints(&self) -> Result<Box<[SimpleDescriptor]>, HardwareError> {
+        if let Some(endpoints) = &self.endpoints {
+            return Ok(endpoints.clone());
+        }
         self.started
             .lock()
             .expect("test driver start lock is available")
@@ -188,7 +195,13 @@ fn management_request_response(
     bytes: &[u8],
     broadcast: bool,
 ) -> Option<(u16, Vec<u8>)> {
-    server_request_response(cluster, bytes, broadcast, true, None)
+    server_request_response(
+        cluster,
+        bytes,
+        broadcast,
+        true,
+        DelayedEndpointDriver::default(),
+    )
 }
 
 fn server_request_response(
@@ -196,18 +209,13 @@ fn server_request_response(
     bytes: &[u8],
     broadcast: bool,
     response_required: bool,
-    discovery: Option<AddressDiscovery>,
+    driver: DelayedEndpointDriver,
 ) -> Option<(u16, Vec<u8>)> {
     Runtime::new().unwrap().block_on(async {
         let frame = Frame::<Command>::parse_with_cluster_id(cluster, bytes.iter().copied())
             .unwrap()
             .expect("structurally valid request");
-        let (ncp, driver) = DelayedEndpointDriver {
-            started: Mutex::new(None),
-            release: Mutex::new(None),
-            discovery,
-        }
-        .into_actor(NCP_CHANNEL_SIZE);
+        let (ncp, driver) = driver.into_actor(NCP_CHANNEL_SIZE);
         let _driver = tokio::spawn(driver);
         let (aps, mut aps_messages) = channel(CHANNEL_SIZE);
         let (inbox, mut messages) = channel(CHANNEL_SIZE);
@@ -285,14 +293,20 @@ fn extended_address_replies_page_the_end_device_table_with_the_aps_budget() {
                     &request,
                     false,
                     true,
-                    Some(address_discovery(budget))
+                    address_discovery_driver(budget)
                 ),
                 Some((cluster | 0x8000, expected)),
             );
         }
         let request: Vec<_> = [SEQUENCE].into_iter().chain(query).chain([1, 0]).collect();
         assert_eq!(
-            server_request_response(cluster, &request, false, false, Some(address_discovery(16))),
+            server_request_response(
+                cluster,
+                &request,
+                false,
+                false,
+                address_discovery_driver(16)
+            ),
             None
         );
     }
@@ -312,11 +326,11 @@ fn address_discovery_uses_the_required_failure_status_and_addresses() {
         .chain([0xff, 0xff])
         .collect();
     assert_eq!(
-        server_request_response(0, &nwk_request, false, true, Some(address_discovery(16))),
+        server_request_response(0, &nwk_request, false, true, address_discovery_driver(16)),
         Some((0x8000, nwk_failure))
     );
     assert_eq!(
-        server_request_response(0, &nwk_request, true, true, Some(address_discovery(16))),
+        server_request_response(0, &nwk_request, true, true, address_discovery_driver(16)),
         None
     );
 
@@ -326,7 +340,7 @@ fn address_discovery_uses_the_required_failure_status_and_addresses() {
         .chain([2, 0])
         .collect();
     assert_eq!(
-        server_request_response(0, &reserved_nwk, true, true, Some(address_discovery(16))),
+        server_request_response(0, &reserved_nwk, true, true, address_discovery_driver(16)),
         None
     );
     let ieee_failure: Vec<_> = [SEQUENCE, 0x80]
@@ -340,13 +354,13 @@ fn address_discovery_uses_the_required_failure_status_and_addresses() {
             &[SEQUENCE, 0x34, 0x12, 2, 0],
             false,
             true,
-            Some(address_discovery(16))
+            address_discovery_driver(16)
         ),
         Some((0x8001, ieee_failure)),
     );
 }
 
-fn address_discovery(max_asdu_length: usize) -> AddressDiscovery {
+fn address_discovery_driver(max_asdu_length: usize) -> DelayedEndpointDriver {
     let associated_devices = [0x1234, 0x5678, 0x09ba]
         .into_iter()
         .enumerate()
@@ -355,11 +369,41 @@ fn address_discovery(max_asdu_length: usize) -> AddressDiscovery {
             ieee_address: IeeeAddress::new(0, 0, 0, 0, 0, 0, 0, u8::try_from(index + 1).unwrap()),
         })
         .collect();
-    AddressDiscovery {
-        local_ieee_address: COORDINATOR_IEEE,
-        associated_devices,
-        max_asdu_length: NonZeroUsize::new(max_asdu_length).unwrap(),
+    DelayedEndpointDriver {
+        discovery: Some(AddressDiscovery {
+            local_ieee_address: COORDINATOR_IEEE,
+            associated_devices,
+            max_asdu_length: NonZeroUsize::new(max_asdu_length).unwrap(),
+        }),
+        ..DelayedEndpointDriver::default()
     }
+}
+
+#[test]
+fn oversized_local_simple_descriptor_returns_no_descriptor() {
+    let endpoint = Endpoint::default();
+    let descriptor = SimpleDescriptor::new(
+        endpoint,
+        Profile::ZigbeeHomeAutomation,
+        0,
+        AppFlags::empty(),
+        Clusters::from_slice(&[0x0006; 29]).unwrap(),
+        Clusters::new(),
+    );
+    let driver = DelayedEndpointDriver {
+        endpoints: Some(Box::new([descriptor])),
+        ..DelayedEndpointDriver::default()
+    };
+    assert_eq!(
+        server_request_response(
+            0x0004,
+            &[SEQUENCE, 0, 0, endpoint.as_u8()],
+            false,
+            true,
+            driver
+        ),
+        Some((0x8004, vec![SEQUENCE, Status::NoDescriptor.into(), 0, 0, 0])),
+    );
 }
 
 #[test]
@@ -409,6 +453,7 @@ fn actor_handles_hardware_shutdown_while_endpoint_query_is_pending() {
                 started: Mutex::new(Some(started)),
                 release: Mutex::new(Some(release)),
                 discovery: None,
+                endpoints: None,
             }
             .into_actor(NCP_CHANNEL_SIZE);
             let driver = tokio::spawn(driver);
@@ -458,6 +503,7 @@ fn ignores_server_request_when_hardware_does_not_require_a_response() {
         started: Mutex::new(Some(started)),
         release: Mutex::new(Some(release)),
         discovery: None,
+        endpoints: None,
     }
     .into_actor(NCP_CHANNEL_SIZE);
     let (aps_messages, _aps_receiver) = channel(CHANNEL_SIZE);
@@ -487,6 +533,7 @@ fn network_down_quarantines_a_submission_that_completed_outside_the_actor() {
                 started: Mutex::new(Some(started)),
                 release: Mutex::new(Some(release)),
                 discovery: None,
+                endpoints: None,
             }
             .into_actor(NCP_CHANNEL_SIZE);
             let driver = tokio::spawn(driver);
@@ -651,6 +698,7 @@ fn bookkeeping_actor(aps: Aps, inbox: WeakSender<Message>) -> Transceiver {
         started: Mutex::new(Some(started)),
         release: Mutex::new(Some(release)),
         discovery: None,
+        endpoints: None,
     }
     .into_actor(NCP_CHANNEL_SIZE);
     let (events, _events) = channel(CHANNEL_SIZE);
