@@ -59,9 +59,13 @@ crate::zdp_command! {
     }
     constructor {
         /// Create a permit-joining request with the required Trust Center significance.
+        ///
+        /// Returns `None` when the TLVs include a duplicate tag or a TLV
+        /// scoped to another command.
         #[must_use]
-        pub const fn new(duration: PermitDuration, tlv_data: Tlvs) -> Self {
-            Self { duration, tc_significance: TC_SIGNIFICANCE, tlv_data }
+        pub fn new(duration: PermitDuration, tlv_data: Tlvs) -> Option<Self> {
+            crate::tlv::validate_shared_tlvs(&tlv_data, false)?;
+            Some(Self { duration, tc_significance: TC_SIGNIFICANCE, tlv_data })
         }
     }
     getters {
@@ -104,7 +108,7 @@ crate::zdp_command! {
                 let duration = PermitDuration::from_le_stream(&mut bytes)?;
                 bytes.next()?;
                 let tlv_data = crate::tlv::read_tlvs(bytes, |_| false)?;
-                Some(Self::new(duration, tlv_data))
+                Some(Self { duration, tc_significance: TC_SIGNIFICANCE, tlv_data })
             }
         }
     }
@@ -124,7 +128,7 @@ mod tests {
         assert!(decoded.tc_significance());
         assert!(decoded.to_le_stream().eq([0xfe, 1]));
 
-        let closed = MgmtPermitJoiningReq::new(PermitDuration::CLOSED, Default::default());
+        let closed = MgmtPermitJoiningReq::new(PermitDuration::CLOSED, Default::default()).unwrap();
         assert!(closed.to_le_stream().eq([0, 1]));
         assert!(MgmtPermitJoiningReq::from_le_stream([0xfe].into_iter()).is_none());
     }

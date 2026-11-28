@@ -16,9 +16,13 @@ crate::zdp_command! {
         tlvs: Tlvs,
     }
     constructor {
-        /// Creates a new `NodeDescReq`.
+        /// Create a request with Fragmentation Parameters and a valid TLV list.
+        ///
+        /// Returns `None` if the required TLV is missing or the list contains
+        /// a duplicate tag or a TLV scoped to another command.
         #[must_use]
         pub fn new(nwk_addr: u16, tlvs: Tlvs) -> Option<Self> {
+            crate::tlv::validate_shared_tlvs(&tlvs, false)?;
             if !tlvs
                 .iter()
                 .any(|tlv| matches!(tlv, Tlv::Global(Global::FragmentationParameters(_))))

@@ -3,9 +3,11 @@
 use core::ops::Deref;
 
 use le_stream::{FromLeStream, ToLeStream};
-use zb_core::types::tlv::{General, Global, ManufacturerSpecific, Tag, Tlv};
+use zb_core::types::tlv::{
+    ClearAllBindingsReqEui64, General, Global, Local, ManufacturerSpecific, Tag, Tlv,
+};
 
-use crate::storage::{CapacityError, Tlvs};
+use crate::storage::Tlvs;
 
 const FIRST_GLOBAL_TAG: u8 = 64;
 const LAST_SUPPORTED_GLOBAL_TAG: u8 = 76;
@@ -25,6 +27,36 @@ pub struct LocalTlv<const CLUSTER: u16>(General);
 /// A command's consecutive local and global TLVs.
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct CommandTlvs<const CLUSTER: u16>(Tlvs<LocalTlv<CLUSTER>>);
+
+/// A TLV list cannot be constructed for transmission.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
+pub enum TlvListError {
+    /// Bounded storage could not hold the list.
+    #[error("ZDP TLV list capacity exceeded")]
+    Capacity,
+
+    /// A non-repeatable tag was supplied more than once.
+    #[error("duplicate TLV tag {0:#04x}")]
+    Duplicate(u8),
+}
+
+#[derive(Default)]
+struct SeenTags([u32; TAG_BITSET_WORDS]);
+
+impl SeenTags {
+    fn insert(&mut self, tag: u8) -> Result<(), TlvListError> {
+        if tag == ManufacturerSpecific::TAG {
+            return Ok(());
+        }
+        let index = usize::from(tag) / TAGS_PER_BITSET_WORD;
+        let flag = 1 << (usize::from(tag) % TAGS_PER_BITSET_WORD);
+        if self.0[index] & flag != 0 {
+            return Err(TlvListError::Duplicate(tag));
+        }
+        self.0[index] |= flag;
+        Ok(())
+    }
+}
 
 impl<const CLUSTER: u16> LocalTlv<CLUSTER> {
     /// Construct a local TLV when its tag and value have the specified layout.
@@ -75,16 +107,25 @@ impl<const CLUSTER: u16> CommandTlvs<CLUSTER> {
     ///
     /// # Errors
     ///
-    /// Returns a capacity error if bounded storage is full.
-    pub fn try_from_iter<I>(tlvs: I) -> Result<Self, CapacityError>
+    /// Returns a duplicate tag or bounded capacity error.
+    pub fn try_from_iter<I>(tlvs: I) -> Result<Self, TlvListError>
     where
         I: IntoIterator<Item = Tlv<LocalTlv<CLUSTER>>>,
     {
-        #[cfg(feature = "alloc")]
-        let tlvs = tlvs.into_iter().collect();
-        #[cfg(not(feature = "alloc"))]
-        let tlvs = Tlvs::try_from_iter(tlvs)?;
-        Ok(Self(tlvs))
+        let mut result = Tlvs::default();
+        let mut seen = SeenTags::default();
+        for tlv in tlvs {
+            let tag = match &tlv {
+                Tlv::Local(local) => local.tag(),
+                Tlv::Global(global) => global.tag(),
+            };
+            seen.insert(tag)?;
+            #[cfg(feature = "alloc")]
+            result.push(tlv);
+            #[cfg(not(feature = "alloc"))]
+            result.push(tlv).map_err(|_| TlvListError::Capacity)?;
+        }
+        Ok(Self(result))
     }
 
     /// Check whether the list contains a local tag.
@@ -128,17 +169,10 @@ where
     F: Fn(u8) -> bool,
 {
     let mut tlvs = Tlvs::default();
-    let mut seen = [0; TAG_BITSET_WORDS];
+    let mut seen = SeenTags::default();
     while let Some(tag) = bytes.next() {
         let envelope = General::from_le_stream(core::iter::once(tag).chain(&mut bytes))?;
-        if tag != ManufacturerSpecific::TAG {
-            let index = usize::from(tag) / TAGS_PER_BITSET_WORD;
-            let flag = 1 << (usize::from(tag) % TAGS_PER_BITSET_WORD);
-            if seen[index] & flag != 0 {
-                return None;
-            }
-            seen[index] |= flag;
-        }
+        seen.insert(tag).ok()?;
 
         let tlv = match tag {
             FIRST_GLOBAL_TAG..=LAST_SUPPORTED_GLOBAL_TAG if tag != BDB_ENCAPSULATION_TAG => {
@@ -157,7 +191,23 @@ where
     Some(tlvs)
 }
 
-fn local_scheme(cluster: u16, tag: u8) -> bool {
+/// Check the tag rules for a list using the shared binding local TLV type.
+pub(crate) fn validate_shared_tlvs(tlvs: &[Tlv], allow_binding_tag: bool) -> Option<()> {
+    let mut seen = SeenTags::default();
+    for tlv in tlvs {
+        let tag = match tlv {
+            Tlv::Global(global) => global.tag(),
+            Tlv::Local(Local::ClearAllBindingsReqEui64(_)) if allow_binding_tag => {
+                ClearAllBindingsReqEui64::TAG
+            }
+            Tlv::Local(_) => return None,
+        };
+        seen.insert(tag).ok()?;
+    }
+    Some(())
+}
+
+const fn local_scheme(cluster: u16, tag: u8) -> bool {
     matches!(
         (cluster, tag),
         (0x003c | 0x0040..=0x0042 | 0x0045..=0x0047 | 0x8002 | 0x8040 | 0x8042 | 0x8043 | 0x8047, 0)
@@ -204,7 +254,7 @@ mod tests {
 
     use le_stream::{FromLeStream, ToLeStream};
 
-    use super::{CommandTlvs, LocalTlv};
+    use super::{CommandTlvs, LocalTlv, TlvListError};
     use crate::{
         MgmtNwkBeaconSurveyReq, MgmtNwkBeaconSurveyRsp, SecurityChallengeReq,
         SecurityRetrieveAuthenticationTokenReq,
@@ -255,6 +305,26 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn construction_rejects_duplicate_local_and_global_tags() {
+        use zb_core::types::tlv::Tlv;
+
+        let local = Tlv::Local(LocalTlv::new(0, &[69]).unwrap());
+        assert_eq!(
+            CommandTlvs::<0x0041>::try_from_iter([local.clone(), local]),
+            Err(TlvListError::Duplicate(0)),
+        );
+
+        let global = Tlv::from_le_stream([67, 1, 0x34, 0x12].into_iter()).unwrap();
+        assert_eq!(
+            CommandTlvs::<0x0041>::try_from_iter([global.clone(), global]),
+            Err(TlvListError::Duplicate(67)),
+        );
+
+        let vendor = Tlv::from_le_stream([64, 1, 0x34, 0x12].into_iter()).unwrap();
+        assert!(CommandTlvs::<0x0041>::try_from_iter([vendor.clone(), vendor]).is_ok());
     }
 
     #[test]

@@ -72,6 +72,28 @@ pub enum Global {
     DeviceCapabilityExtension(DeviceCapabilityExtension),
 }
 
+impl Global {
+    /// Return the tag ID of the global TLV.
+    #[must_use]
+    pub const fn tag(&self) -> u8 {
+        match self {
+            Self::ManufacturerSpecific(_) => ManufacturerSpecific::TAG,
+            Self::SupportedKeyNegotiationMethods(_) => SupportedKeyNegotiation::TAG,
+            Self::PanIdConflictReport(_) => PanIdConflictReport::TAG,
+            Self::NextPanIdChange(_) => NextPanIdChange::TAG,
+            Self::NextChannelChange(_) => NextChannelChange::TAG,
+            Self::SymmetricPassphrase(_) => SymmetricPassphrase::TAG,
+            Self::RouterInformation(_) => RouterInformation::TAG,
+            Self::FragmentationParameters(_) => FragmentationParameters::TAG,
+            Self::JoinerEncapsulation(_) => JoinerEncapsulation::TAG,
+            Self::BeaconAppendixEncapsulation(_) => BeaconAppendixEncapsulation::TAG,
+            Self::BdbEncapsulation => 74,
+            Self::ConfigurationParameters(_) => ConfigurationParameters::TAG,
+            Self::DeviceCapabilityExtension(_) => DeviceCapabilityExtension::TAG,
+        }
+    }
+}
+
 impl From<Global> for General {
     fn from(global: Global) -> Self {
         match global {

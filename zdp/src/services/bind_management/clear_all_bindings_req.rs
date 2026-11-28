@@ -15,6 +15,19 @@ crate::zdp_command! {
     fields {
         tlvs: TlvSlice,
     }
+    constructor {
+        /// Create a request containing the mandatory EUI64 list TLV.
+        ///
+        /// Returns `None` if the required TLV is missing or the list contains
+        /// a duplicate tag.
+        #[must_use]
+        pub fn new(tlvs: TlvSlice) -> Option<Self> {
+            crate::tlv::validate_shared_tlvs(&tlvs, true)?;
+            tlvs.iter()
+                .any(|tlv| matches!(tlv, Tlv::Local(Local::ClearAllBindingsReqEui64(_))))
+                .then_some(Self { tlvs })
+        }
+    }
     getters {
         /// Returns the provided TLVs.
         #[must_use]
