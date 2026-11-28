@@ -275,6 +275,7 @@ fn routes_broadcast_data_indication_to_zdp() {
             let zdp::Message::Received {
                 indication,
                 response_required,
+                ..
             } = zdp_messages
                 .recv()
                 .await
@@ -297,6 +298,38 @@ fn routes_broadcast_data_indication_to_zdp() {
                 ZdpCommand::DeviceAndServiceDiscovery(DeviceAndServiceDiscovery::ActiveEpReq(_))
             ));
         });
+}
+
+#[test]
+fn network_down_revokes_the_zdp_scope_before_waiting_for_aps() {
+    Runtime::new().unwrap().block_on(async {
+        let (mut mux, mut aps_messages, mut zcl_messages, mut zdp_messages) = test_mux();
+        let old_scope = mux.zdp_scope.clone().unwrap();
+        for _ in 0..MPSC_CHANNEL_SIZE {
+            mux.aps.network_down().await.unwrap();
+        }
+        {
+            let mut down = pin!(mux.multiplex_network_event(NetworkEvent::Down));
+            assert!(
+                poll_fn(|context| Poll::Ready(down.as_mut().poll(context)))
+                    .await
+                    .is_pending()
+            );
+            assert!(old_scope.is_revoked());
+            assert!(aps_messages.recv().await.is_some());
+            down.await;
+        }
+        assert!(mux.zdp_scope.is_none());
+        assert!(zcl_messages.recv().await.is_some());
+        assert!(matches!(
+            zdp_messages.recv().await,
+            Some(zdp::Message::NetworkDown)
+        ));
+
+        mux.multiplex_network_event(NetworkEvent::Up).await;
+        assert!(!mux.zdp_scope.as_ref().unwrap().is_revoked());
+        assert!(old_scope.is_revoked());
+    });
 }
 
 #[test]
@@ -345,7 +378,7 @@ fn full_application_event_channel_does_not_block_hardware_event_routing() {
             let (ota_messages, _ota_receiver) = channel(MPSC_CHANNEL_SIZE);
             let (zcl_messages, _zcl_receiver) = channel(MPSC_CHANNEL_SIZE);
             let (zdp_messages, _zdp_receiver) = channel(MPSC_CHANNEL_SIZE);
-            let mux = Mux::new(
+            let mut mux = Mux::new(
                 EventSink::new(events),
                 Aps::new(aps_messages),
                 ota_messages,
@@ -543,7 +576,7 @@ fn full_aps_inbox_does_not_delay_other_terminal_notifications() {
                 .send(ApsMessage::NetworkDown)
                 .await
                 .expect("APS inbox remains available");
-            let mux = Mux::new(
+            let mut mux = Mux::new(
                 EventSink::new(events),
                 Aps::new(aps_messages),
                 ota_messages,

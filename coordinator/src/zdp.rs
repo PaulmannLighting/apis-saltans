@@ -10,7 +10,7 @@ use zb_aps::apsde::{DataIndication, DataRequest, NetworkAddress, ReceivedDestina
 use zb_core::FullAddress;
 use zb_core::node::Descriptor;
 use zb_core::short_id::Device;
-use zb_hw::NcpHandle;
+use zb_hw::{NcpHandle, ZdpOperationScope};
 use zb_zdp::{Command, DeviceAndServiceDiscovery, DeviceAnnce, Frame};
 
 use self::address_reply::AddressReply;
@@ -113,8 +113,9 @@ impl Transceiver {
             Message::Received {
                 indication,
                 response_required,
+                scope,
             } => {
-                self.handle_message_received(indication, response_required);
+                self.handle_message_received(indication, response_required, scope);
             }
             Message::ReceivedAddressReply { indication } => {
                 self.handle_address_reply(&indication);
@@ -169,6 +170,7 @@ impl Transceiver {
         &mut self,
         indication: ReceivedIndication<Frame<Command>>,
         response_required: bool,
+        scope: Option<ZdpOperationScope>,
     ) {
         let Some((source_address, key)) = received_key(&indication) else {
             return;
@@ -189,11 +191,12 @@ impl Transceiver {
             return;
         }
         if is_server_request(&command) {
-            if response_required {
+            if let Some(scope) = scope.filter(|scope| response_required && !scope.is_revoked()) {
                 self.server_operations.spawn(
                     &self.server,
                     self.inbox.clone(),
                     ServerRequest::new(source_address, request_was_broadcast, seq, command),
+                    scope,
                 );
             }
             return;

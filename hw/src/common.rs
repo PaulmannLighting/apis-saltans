@@ -26,6 +26,7 @@ pub use self::network_update::{
     NetworkUpdateCommand, NetworkUpdateOutcome, NetworkUpdateRejection, NetworkUpdateRequest,
     NetworkUpdateScan,
 };
+pub use self::zdp_operation_scope::ZdpOperationScope;
 
 mod address_discovery;
 mod backup;
@@ -36,3 +37,4 @@ mod event;
 pub mod message;
 mod ncp_handle;
 mod network_update;
+mod zdp_operation_scope;

@@ -25,6 +25,7 @@ use zb_hw::{
     ApsdeEvent, AssociatedDevice, ChannelMask, Driver, Error as HardwareError, FoundNetwork,
     NetworkUpdateCommand, NetworkUpdateOutcome, NetworkUpdateRejection, NetworkUpdateRequest,
     NetworkUpdateScan, Operation, ScanDuration, ScannedChannel, TransmissionError,
+    ZdpOperationScope,
 };
 use zb_zdp::{
     ActiveEpReq, AppFlags, Clusters, Command, DeviceAndServiceDiscovery, Frame, NwkAddrReq,
@@ -56,6 +57,7 @@ struct DelayedEndpointDriver {
     started: Mutex<Option<Sender<()>>>,
     release: Mutex<Option<Receiver<()>>>,
     discovery: Option<AddressDiscovery>,
+    update_release: Option<Receiver<()>>,
     network_update: Option<(
         std::sync::mpsc::Sender<NetworkUpdateRequest>,
         NetworkUpdateOutcome,
@@ -94,6 +96,9 @@ impl Driver for DelayedEndpointDriver {
             .as_ref()
             .ok_or(HardwareError::Unsupported(Operation::NetworkUpdate))?;
         sender.send(request).unwrap();
+        if let Some(release) = self.update_release.take() {
+            release.await.unwrap();
+        }
         Ok(outcome.clone())
     }
 
@@ -404,7 +409,11 @@ fn server_request_response(
             Descriptor::default(),
             inbox.downgrade(),
         );
-        actor.handle_message_received(received_request(frame, broadcast), response_required);
+        actor.handle_message_received(
+            received_request(frame, broadcast),
+            response_required,
+            Some(ZdpOperationScope::default()),
+        );
         if !response_required {
             assert!(actor.server_operations.is_empty());
             assert!(aps_messages.try_recv().is_err());
@@ -665,6 +674,140 @@ fn an_authoritative_empty_neighbor_table_returns_a_zero_count_for_the_local_devi
             Some((cluster | 0x8000, expected.clone()))
         );
         assert!(native.try_recv().is_err());
+    }
+}
+
+#[test]
+fn queued_zdp_work_observes_scope_revocation_and_the_closed_caller() {
+    Runtime::new().unwrap().block_on(async {
+        for revoke_scope in [false, true] {
+            let (native_sender, native) = std::sync::mpsc::channel();
+            let (update_sender, updates) = std::sync::mpsc::channel();
+            let driver = DelayedEndpointDriver {
+                native_discovery: Some(native_sender),
+                network_update: Some((update_sender, NetworkUpdateOutcome::NoReply)),
+                ..DelayedEndpointDriver::default()
+            };
+            let (ncp, driver) = driver.into_actor(NonZeroUsize::new(2).unwrap());
+            let scope = ZdpOperationScope::default();
+            let scoped = ncp.clone().with_zdp_operation_scope(scope.clone());
+            let handle = if revoke_scope { &scoped } else { &ncp };
+            let mut address =
+                Box::pin(handle.handle_address_discovery(delegated_address_request()));
+            let mut update = Box::pin(handle.network_update(delegated_network_update()));
+
+            // Poll both callers while the driver is idle to enqueue them deterministically.
+            assert!(
+                poll_fn(|context| Poll::Ready(address.as_mut().poll(context)))
+                    .await
+                    .is_pending()
+            );
+            assert!(
+                poll_fn(|context| Poll::Ready(update.as_mut().poll(context)))
+                    .await
+                    .is_pending()
+            );
+
+            if revoke_scope {
+                scope.revoke();
+                tokio::spawn(driver);
+                assert!(matches!(
+                    address.await,
+                    Err(HardwareError::ZdpOperationCancelled)
+                ));
+                assert!(matches!(
+                    update.await,
+                    Err(HardwareError::ZdpOperationCancelled)
+                ));
+            } else {
+                drop((address, update));
+                tokio::spawn(driver);
+            }
+
+            let next = ncp.with_zdp_operation_scope(ZdpOperationScope::default());
+            next.handle_address_discovery(delegated_address_request())
+                .await
+                .unwrap();
+            next.network_update(delegated_network_update())
+                .await
+                .unwrap();
+            assert_eq!(native.try_iter().count(), 1);
+            assert_eq!(updates.try_iter().count(), 1);
+        }
+    });
+}
+
+#[test]
+fn admitted_network_update_finishes_after_revocation_and_discards_its_outcome() {
+    Runtime::new().unwrap().block_on(async {
+        let (update_sender, updates) = std::sync::mpsc::channel();
+        let (release, wait) = oneshot::channel();
+        let driver = DelayedEndpointDriver {
+            network_update: Some((update_sender, NetworkUpdateOutcome::NoReply)),
+            update_release: Some(wait),
+            ..DelayedEndpointDriver::default()
+        };
+        let (ncp, driver) = driver.into_actor(NCP_CHANNEL_SIZE);
+        let mut driver = Box::pin(driver);
+        let scope = ZdpOperationScope::default();
+        let scoped = ncp.clone().with_zdp_operation_scope(scope.clone());
+        let mut update = Box::pin(scoped.network_update(delegated_network_update()));
+        assert!(
+            poll_fn(|context| Poll::Ready(update.as_mut().poll(context)))
+                .await
+                .is_pending()
+        );
+        assert!(
+            poll_fn(|context| Poll::Ready(driver.as_mut().poll(context)))
+                .await
+                .is_pending()
+        );
+        assert_eq!(updates.try_recv().unwrap(), delegated_network_update());
+
+        scope.revoke();
+        release
+            .send(())
+            .expect("the admitted driver future is still running");
+        tokio::spawn(driver);
+        assert!(matches!(
+            update.await,
+            Err(HardwareError::ZdpOperationCancelled)
+        ));
+        assert!(updates.try_recv().is_err());
+        assert_eq!(
+            ncp.network_update(delegated_network_update())
+                .await
+                .unwrap(),
+            NetworkUpdateOutcome::NoReply
+        );
+        assert_eq!(updates.try_recv().unwrap(), delegated_network_update());
+    });
+}
+
+fn delegated_address_request() -> AddressDiscoveryRequest {
+    AddressDiscoveryRequest {
+        source: network_address(REMOTE_ADDRESS),
+        broadcast: false,
+        sequence: SEQUENCE,
+        command: AddressDiscoveryCommand::Network(NwkAddrReq::new(
+            TEST_CHILD_IEEE,
+            RequestType::ExtendedResponse,
+            0,
+        )),
+    }
+}
+
+fn delegated_network_update() -> NetworkUpdateRequest {
+    NetworkUpdateRequest {
+        source: network_address(REMOTE_ADDRESS),
+        broadcast: true,
+        command: NetworkUpdateCommand::Basic(Box::new(
+            zb_zdp::MgmtNwkUpdateReq::new(
+                ChannelsField::SCAN_CHANNEL_11.bits(),
+                zb_zdp::ScanDuration::ChannelChange { nwk_update_id: 1 },
+            )
+            .unwrap(),
+        )),
     }
 }
 
@@ -934,6 +1077,7 @@ fn actor_handles_hardware_shutdown_while_endpoint_query_is_pending() {
             zdp.send(Message::Received {
                 indication: active_endpoint_request(),
                 response_required: true,
+                scope: Some(ZdpOperationScope::default()),
             })
             .await
             .expect("ZDP actor accepts the request");
@@ -980,7 +1124,11 @@ fn ignores_server_request_when_hardware_does_not_require_a_response() {
         zdp_inbox.downgrade(),
     );
 
-    transceiver.handle_message_received(active_endpoint_request(), false);
+    transceiver.handle_message_received(
+        active_endpoint_request(),
+        false,
+        Some(ZdpOperationScope::default()),
+    );
 
     assert!(transceiver.server_operations.is_empty());
 }
@@ -1071,12 +1219,24 @@ fn server_operation_admission_recovers_and_ignores_stale_completions() {
         let (inbox, mut messages) = channel(CHANNEL_SIZE);
         let mut actor = bookkeeping_actor(Aps::new(aps), inbox.downgrade());
         actor.server_operations.set_limit(NO_WORK_LIMIT);
-        actor.handle_message_received(active_endpoint_request(), true);
+        actor.handle_message_received(
+            active_endpoint_request(),
+            true,
+            Some(ZdpOperationScope::default()),
+        );
         assert!(actor.server_operations.is_empty());
 
         actor.server_operations.set_limit(CHANNEL_SIZE);
-        actor.handle_message_received(active_endpoint_request(), true);
-        actor.handle_message_received(active_endpoint_request(), true);
+        actor.handle_message_received(
+            active_endpoint_request(),
+            true,
+            Some(ZdpOperationScope::default()),
+        );
+        actor.handle_message_received(
+            active_endpoint_request(),
+            true,
+            Some(ZdpOperationScope::default()),
+        );
         let Message::ServerOperationFinished { id: previous } =
             timeout(TEST_TIMEOUT, messages.recv())
                 .await
@@ -1091,7 +1251,11 @@ fn server_operation_admission_recovers_and_ignores_stale_completions() {
             "only one request was admitted"
         );
 
-        actor.handle_message_received(active_endpoint_request(), true);
+        actor.handle_message_received(
+            active_endpoint_request(),
+            true,
+            Some(ZdpOperationScope::default()),
+        );
         let Message::ServerOperationFinished { id: current } =
             timeout(TEST_TIMEOUT, messages.recv())
                 .await

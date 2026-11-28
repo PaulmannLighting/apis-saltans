@@ -2,6 +2,7 @@ use bytes::Bytes;
 use tokio::sync::oneshot::Sender;
 use zb_aps::apsde::DataRequest;
 use zb_core::short_id::Device;
+use zb_hw::ZdpOperationScope;
 use zb_zdp::{Command, Frame};
 
 use crate::aps::TransmissionResponse;
@@ -20,6 +21,9 @@ pub enum Message {
 
         /// Whether the hardware backend requires the coordinator to send a ZDO response.
         response_required: bool,
+
+        /// Network lifetime captured when this indication arrived.
+        scope: Option<ZdpOperationScope>,
     },
 
     /// An address reply whose optional payload is decoded after correlation.

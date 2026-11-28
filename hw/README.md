@@ -90,6 +90,11 @@ local network state to check supported channels and authorization before scannin
 settings. Return the MAC energy measurements and transmission counters for a scan, or the
 appropriate outcome for a change. The application RSSI scan API serves a different purpose.
 
+The coordinator scopes delegated firmware address handoffs and Network Updates to the network
+that delivered the request. The driver actor skips queued operations whose caller has gone away
+or whose network scope was revoked. A backend operation that has already started can finish
+normally. The coordinator drops its stale result when its network scope ends.
+
 ### Hardware Events
 
 Hardware events are grouped by their protocol responsibility:

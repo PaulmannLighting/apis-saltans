@@ -24,18 +24,19 @@ use super::message::Message;
 use super::message::RestoreRequest;
 #[cfg(feature = "coordinator")]
 use super::message::{ChannelMask, FoundNetwork, ScanDuration, ScannedChannel};
-use crate::AddressDiscoveryMode;
 #[cfg(feature = "coordinator")]
 use crate::{
     AddressDiscovery, AddressDiscoveryRequest, BackupCapabilities, Error, NetworkBackup,
     NetworkUpdateOutcome, NetworkUpdateRequest, RestoreOptions, RestoreReport,
 };
+use crate::{AddressDiscoveryMode, ZdpOperationScope};
 
 /// A handle on the NCP driver actor.
 #[derive(Clone, Debug)]
 pub struct NcpHandle {
     sender: Sender<Message>,
     address_discovery_mode: AddressDiscoveryMode,
+    zdp_operation_scope: Option<ZdpOperationScope>,
 }
 
 impl NcpHandle {
@@ -48,6 +49,7 @@ impl NcpHandle {
         let handle = Self {
             sender,
             address_discovery_mode,
+            zdp_operation_scope: None,
         };
         (handle, receiver)
     }
@@ -63,6 +65,7 @@ impl NcpHandle {
         WeakNcpHandle {
             sender: self.sender.downgrade(),
             address_discovery_mode: self.address_discovery_mode,
+            zdp_operation_scope: self.zdp_operation_scope.clone(),
         }
     }
 
@@ -260,19 +263,39 @@ impl NcpHandle {
         receiver.await?
     }
 
+    /// Scope delegated address handoffs and Network Updates sent through this handle.
+    #[must_use]
+    pub fn with_zdp_operation_scope(mut self, scope: ZdpOperationScope) -> Self {
+        self.zdp_operation_scope = Some(scope);
+        self
+    }
+
+    /// Return whether delegated work sent through this handle has been revoked.
+    #[must_use]
+    pub fn zdp_operation_revoked(&self) -> bool {
+        self.zdp_operation_scope
+            .as_ref()
+            .is_some_and(ZdpOperationScope::is_revoked)
+    }
+
     /// Hand a delegated ZDO address request back to the firmware.
     ///
     /// # Errors
     ///
-    /// Returns an error if the driver cannot accept the handoff.
+    /// Returns an error if the driver cannot accept the handoff or its scope has ended.
+    /// Once the driver starts the handoff, firmware may finish processing after caller cancellation.
     #[cfg(feature = "coordinator")]
     pub async fn handle_address_discovery(
         &self,
         request: AddressDiscoveryRequest,
     ) -> Result<(), Error> {
         let (response, receiver) = channel();
-        self.send(Message::HandleAddressDiscovery { request, response })
-            .await?;
+        self.send(Message::HandleAddressDiscovery {
+            request,
+            scope: self.zdp_operation_scope.clone(),
+            response,
+        })
+        .await?;
         receiver.await?
     }
 
@@ -280,15 +303,20 @@ impl NcpHandle {
     ///
     /// # Errors
     ///
-    /// Returns an error if the backend cannot process the update.
+    /// Returns an error if the backend cannot process the update or its scope has ended.
+    /// A driver operation already started may finish after caller cancellation.
     #[cfg(feature = "coordinator")]
     pub async fn network_update(
         &self,
         request: NetworkUpdateRequest,
     ) -> Result<NetworkUpdateOutcome, Error> {
         let (response, receiver) = channel();
-        self.send(Message::NetworkUpdate { request, response })
-            .await?;
+        self.send(Message::NetworkUpdate {
+            request,
+            scope: self.zdp_operation_scope.clone(),
+            response,
+        })
+        .await?;
         receiver.await?
     }
 
@@ -352,6 +380,7 @@ impl NcpHandle {
 pub struct WeakNcpHandle {
     sender: WeakSender<Message>,
     address_discovery_mode: AddressDiscoveryMode,
+    zdp_operation_scope: Option<ZdpOperationScope>,
 }
 
 impl WeakNcpHandle {
@@ -361,6 +390,7 @@ impl WeakNcpHandle {
         Some(NcpHandle {
             sender: self.sender.upgrade()?,
             address_discovery_mode: self.address_discovery_mode,
+            zdp_operation_scope: self.zdp_operation_scope.clone(),
         })
     }
 }

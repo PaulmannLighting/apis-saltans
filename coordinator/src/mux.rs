@@ -7,7 +7,7 @@ use tokio::sync::mpsc::{Receiver, Sender};
 use zb_aps::apsde::{DataIndication, Source};
 use zb_hw::{
     ApsdeEvent as HardwareApsdeEvent, DeviceEvent as HardwareDeviceEvent, Event as HardwareEvent,
-    NetworkEvent as HardwareNetworkEvent,
+    NetworkEvent as HardwareNetworkEvent, ZdpOperationScope,
 };
 use zb_zcl::{Cluster, Frame as ZclFrame};
 
@@ -30,11 +30,12 @@ pub struct Mux {
     zcl: Sender<zcl::Message>,
     zdp: Sender<zdp::Message>,
     name_decoders: Option<Box<dyn PeerNameDecoders>>,
+    zdp_scope: Option<ZdpOperationScope>,
 }
 
 impl Mux {
     /// Create a new multiplexer.
-    pub const fn new(
+    pub fn new(
         events: EventSink,
         aps: Aps,
         ota: Sender<ota::Message>,
@@ -48,6 +49,7 @@ impl Mux {
             zcl,
             zdp,
             name_decoders: None,
+            zdp_scope: Some(ZdpOperationScope::default()),
         }
     }
 
@@ -70,7 +72,7 @@ impl Mux {
     }
 
     /// Run the multiplexer.
-    pub async fn run<T, K>(self, mut messages: Receiver<HardwareEvent<T, K>>)
+    pub async fn run<T, K>(mut self, mut messages: Receiver<HardwareEvent<T, K>>)
     where
         T: Send,
         K: Send,
@@ -81,7 +83,8 @@ impl Mux {
         self.hardware_event_stream_closed().await;
     }
 
-    async fn hardware_event_stream_closed(&self) {
+    async fn hardware_event_stream_closed(&mut self) {
+        self.revoke_zdp_scope();
         warn!("Hardware event stream closed; stopping coordinator protocol actors");
         self.events.emit(Event::Network(Network::Error(
             NetworkError::HardwareEventStreamClosed,
@@ -124,7 +127,13 @@ impl Mux {
         }
     }
 
-    async fn multiplex<T, K>(&self, event: HardwareEvent<T, K>) {
+    fn revoke_zdp_scope(&mut self) {
+        if let Some(scope) = self.zdp_scope.take() {
+            scope.revoke();
+        }
+    }
+
+    async fn multiplex<T, K>(&mut self, event: HardwareEvent<T, K>) {
         match event {
             HardwareEvent::Network(event) => self.multiplex_network_event(event).await,
             HardwareEvent::Device(event) => self.multiplex_device_event(&event),
@@ -133,13 +142,16 @@ impl Mux {
         }
     }
 
-    async fn multiplex_network_event(&self, event: HardwareNetworkEvent) {
+    async fn multiplex_network_event(&mut self, event: HardwareNetworkEvent) {
         match event {
             HardwareNetworkEvent::Up => {
+                self.zdp_scope
+                    .get_or_insert_with(ZdpOperationScope::default);
                 trace!("Network is up");
                 self.events.emit(Event::Network(Network::Up));
             }
             HardwareNetworkEvent::Down => {
+                self.revoke_zdp_scope();
                 trace!("Network is down");
                 self.aps.network_down().await.unwrap_or_else(|error| {
                     trace!("Failed to notify APS actor that the network is down: {error}");
@@ -268,6 +280,7 @@ impl Mux {
                 self.forward_zdp(zdp::Message::Received {
                     indication: DataIndication::new(metadata, frame),
                     response_required: zdo_response_required,
+                    scope: self.zdp_scope.clone(),
                 });
             }
             ApsPayload::ZdpAddressReply(asdu) => {
@@ -323,6 +336,12 @@ impl Mux {
                 device_id,
                 source_endpoint,
             ))));
+    }
+}
+
+impl Drop for Mux {
+    fn drop(&mut self) {
+        self.revoke_zdp_scope();
     }
 }
 

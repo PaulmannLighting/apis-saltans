@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use tokio::sync::mpsc::Receiver;
+use tokio::sync::oneshot::Sender;
 use zb_aps::apsde::{DataRequest, NetworkAddress};
 use zb_core::IeeeAddress;
 use zb_core::short_id::Device;
@@ -14,7 +15,7 @@ use crate::common::message::Message;
 use crate::{
     AddressDiscovery, AddressDiscoveryMode, AddressDiscoveryRequest, BackupCapabilities,
     ChannelMask, Error, FoundNetwork, NcpHandle, NetworkUpdateOutcome, NetworkUpdateRequest,
-    Operation, ScanDuration, ScannedChannel,
+    Operation, ScanDuration, ScannedChannel, ZdpOperationScope,
 };
 
 mod backup;
@@ -296,12 +297,26 @@ where
             } => response
                 .send(driver.address_discovery(destination).await)
                 .unwrap_or_else(drop),
-            Message::HandleAddressDiscovery { request, response } => response
-                .send(driver.handle_address_discovery(request).await)
-                .unwrap_or_else(drop),
-            Message::NetworkUpdate { request, response } => response
-                .send(driver.network_update(request).await)
-                .unwrap_or_else(drop),
+            Message::HandleAddressDiscovery {
+                request,
+                scope,
+                response,
+            } => {
+                serve_zdp_operation(scope.as_ref(), response, async {
+                    driver.handle_address_discovery(request).await
+                })
+                .await;
+            }
+            Message::NetworkUpdate {
+                request,
+                scope,
+                response,
+            } => {
+                serve_zdp_operation(scope.as_ref(), response, async {
+                    driver.network_update(request).await
+                })
+                .await;
+            }
             Message::TranslateIeeeAddress { short_id, response } => {
                 response
                     .send(driver.short_id_to_ieee_address(short_id).await)
@@ -332,3 +347,30 @@ where
 
 #[cfg(all(test, feature = "coordinator"))]
 mod tests;
+
+async fn serve_zdp_operation<T, F>(
+    scope: Option<&ZdpOperationScope>,
+    response: Sender<Result<T, Error>>,
+    operation: F,
+) where
+    F: Future<Output = Result<T, Error>>,
+{
+    if response.is_closed() {
+        return;
+    }
+
+    let is_revoked = || scope.is_some_and(ZdpOperationScope::is_revoked);
+    // The scope check is the admission point into the driver. Its future can run
+    // to completion after admission so cancellation cannot interrupt hardware changes.
+    let result = if is_revoked() {
+        Err(Error::ZdpOperationCancelled)
+    } else {
+        operation.await
+    };
+    let result = if is_revoked() {
+        Err(Error::ZdpOperationCancelled)
+    } else {
+        result
+    };
+    response.send(result).unwrap_or_else(drop);
+}

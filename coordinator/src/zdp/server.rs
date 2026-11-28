@@ -9,7 +9,7 @@ use zb_core::short_id::Device;
 use zb_core::{ByteSizedVec, ClusterSpecific, Endpoint, Profile};
 use zb_hw::{
     AddressDiscovery, AddressDiscoveryCommand, AddressDiscoveryRequest, NcpHandle,
-    NetworkUpdateCommand, NetworkUpdateOutcome, NetworkUpdateRequest, Operation,
+    NetworkUpdateCommand, NetworkUpdateOutcome, NetworkUpdateRequest, Operation, ZdpOperationScope,
 };
 use zb_zdp::{
     ActiveEpReq, ActiveEpRsp, AddressResponseFailure, Command, DeviceAndServiceDiscovery, Frame,
@@ -71,8 +71,17 @@ impl Server {
         }
     }
 
+    /// Bind this server operation to the network that delivered its request.
+    pub(super) fn with_scope(mut self, scope: ZdpOperationScope) -> Self {
+        self.ncp = self.ncp.with_zdp_operation_scope(scope);
+        self
+    }
+
     /// Dispatch a received request to its command-specific handler.
     pub(super) async fn handle(&self, request: ServerRequest) {
+        if self.ncp.zdp_operation_revoked() {
+            return;
+        }
         let ServerRequest {
             source,
             request_was_broadcast,
@@ -228,7 +237,9 @@ impl Server {
                     error!("NCP returned an energy scan for a ZDP network change");
                     return;
                 }
-                Ok(NetworkUpdateOutcome::NoReply) => return,
+                Ok(NetworkUpdateOutcome::NoReply) | Err(zb_hw::Error::ZdpOperationCancelled) => {
+                    return;
+                }
                 Err(zb_hw::Error::Unsupported(Operation::NetworkUpdate)) if enhanced => {
                     (Status::NotSupported.into(), 0, 0, 0, ByteSizedVec::new())
                 }
@@ -298,10 +309,11 @@ impl Server {
 
         let source = request.source;
         let seq = request.sequence;
-        if let Err(error) = self.ncp.handle_address_discovery(request).await {
-            error!(
+        match self.ncp.handle_address_discovery(request).await {
+            Ok(()) | Err(zb_hw::Error::ZdpOperationCancelled) => {}
+            Err(error) => error!(
                 "Unable to serve delegated ZDP address discovery from {source:?}, sequence {seq}: {error}"
-            );
+            ),
         }
     }
 
@@ -517,6 +529,9 @@ impl Server {
     where
         T: ClusterSpecific + ToLeStream,
     {
+        if self.ncp.zdp_operation_revoked() {
+            return Ok(());
+        }
         let destination: RequestDestination = NetworkDestination::new(
             NetworkAddress::new(device.as_u16())
                 .expect("device short addresses are valid APSDE network addresses"),

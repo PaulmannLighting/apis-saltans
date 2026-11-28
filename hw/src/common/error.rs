@@ -160,6 +160,10 @@ pub enum Error {
     #[error("Driver actor unavailable")]
     ActorUnavailable,
 
+    /// A delegated ZDP operation's network scope has ended.
+    #[error("Delegated ZDP operation cancelled")]
+    ZdpOperationCancelled,
+
     /// The backend does not support the requested operation.
     #[error("Unsupported hardware operation: {0}")]
     Unsupported(Operation),

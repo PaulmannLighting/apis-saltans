@@ -312,7 +312,10 @@ the two address commands. Host-owned requests use the authoritative NCP snapshot
 The server starts at the requested index in the snapshot's End Device entries and sizes the page
 to the unfragmented APS payload budget for the response destination. If the snapshot or budget
 is unavailable, the host offers the delegated request to the driver's native firmware handler.
-A failed handoff is reported locally without transmitting an address response. Network Address
+A failed handoff is reported locally without transmitting an address response. The mux captures
+the current network scope at ingress and revokes it before waiting on actors at network-down.
+The NCP checks the scope before dispatching firmware handoffs and Network Updates. An admitted
+operation may complete on the hardware after revocation. Its result is discarded. Network Address
 and IEEE Address replies received from peers retain their ASDU until the ZDP actor correlates
 them. The pending request's type and start index select and validate the optional page layout.
 

@@ -6,6 +6,7 @@ use std::mem::take;
 use log::{debug, warn};
 use tokio::sync::mpsc::WeakSender;
 use tokio::task::AbortHandle;
+use zb_hw::ZdpOperationScope;
 
 use super::Message;
 use super::server::{Server, ServerRequest};
@@ -14,10 +15,16 @@ use crate::runtime::spawn;
 const INITIAL_ID: u64 = 0;
 const ID_STEP: u64 = 1;
 
+#[derive(Debug)]
+struct Operation {
+    task: AbortHandle,
+    scope: ZdpOperationScope,
+}
+
 /// Bounded operations whose completions return through the ZDP actor inbox.
 #[derive(Debug)]
 pub(super) struct ServerOperations {
-    tasks: BTreeMap<u64, AbortHandle>,
+    tasks: BTreeMap<u64, Operation>,
     next_id: u64,
     limit: usize,
 }
@@ -56,6 +63,7 @@ impl ServerOperations {
         server: &Server,
         inbox: WeakSender<Message>,
         request: ServerRequest,
+        scope: ZdpOperationScope,
     ) {
         if self.tasks.len() >= self.limit {
             warn!(
@@ -67,7 +75,7 @@ impl ServerOperations {
         }
 
         let id = self.allocate_id();
-        let server = server.clone();
+        let server = server.clone().with_scope(scope.clone());
         let task = spawn(async move {
             server.handle(request).await;
             let Some(inbox) = inbox.upgrade() else {
@@ -80,14 +88,23 @@ impl ServerOperations {
                     debug!("Failed to retire ZDP server operation: {error}");
                 });
         });
-        let previous = self.tasks.insert(id, task.abort_handle());
+        let previous = self.tasks.insert(
+            id,
+            Operation {
+                task: task.abort_handle(),
+                scope,
+            },
+        );
         debug_assert!(previous.is_none());
     }
 
     /// Abort and forget all operations while retaining the next operation identity.
     pub(super) fn abort(&mut self) {
+        for operation in self.tasks.values() {
+            operation.scope.revoke();
+        }
         for operation in take(&mut self.tasks).into_values() {
-            operation.abort();
+            operation.task.abort();
         }
     }
 

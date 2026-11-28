@@ -15,7 +15,7 @@ pub use self::scanned_channel::ScannedChannel;
 use crate::common::Error;
 use crate::{
     AddressDiscovery, AddressDiscoveryRequest, BackupCapabilities, NetworkBackup,
-    NetworkUpdateOutcome, NetworkUpdateRequest, RestoreOptions, RestoreReport,
+    NetworkUpdateOutcome, NetworkUpdateRequest, RestoreOptions, RestoreReport, ZdpOperationScope,
 };
 
 mod channel;
@@ -68,6 +68,8 @@ pub enum Message {
     HandleAddressDiscovery {
         /// The delegated request and its routing information.
         request: AddressDiscoveryRequest,
+        /// Network lifetime of the delegated operation, when scoped.
+        scope: Option<ZdpOperationScope>,
         /// One-shot handoff result.
         response: Sender<Result<(), Error>>,
     },
@@ -76,6 +78,8 @@ pub enum Message {
     NetworkUpdate {
         /// The incoming update and its source information.
         request: NetworkUpdateRequest,
+        /// Network lifetime of the delegated operation, when scoped.
+        scope: Option<ZdpOperationScope>,
         /// One-shot operation result.
         response: Sender<Result<NetworkUpdateOutcome, Error>>,
     },

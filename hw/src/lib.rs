@@ -57,6 +57,7 @@ pub use self::common::{
     NetworkUpdateCommand, NetworkUpdateOutcome, NetworkUpdateRejection, NetworkUpdateRequest,
     NetworkUpdateScan, Operation, RestoreFailureState, RestoreNetworkState, RestoreOptions,
     RestoreReport, RouteError, ScanDuration, ScannedChannel, TransmissionError, WeakNcpHandle,
+    ZdpOperationScope,
 };
 #[cfg(feature = "driver")]
 #[cfg_attr(docsrs, doc(cfg(feature = "driver")))]
