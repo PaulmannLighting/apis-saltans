@@ -1,6 +1,6 @@
 use le_stream::{FromLeStream, ToLeStream};
 use zb_core::Cluster;
-use zb_core::types::{Bool, Uint8, Uint16};
+use zb_core::types::{Bool, Int16, Uint8, Uint16};
 
 // The variants identify each position. Their values are unused.
 pub(super) const SCENE_FIELD_SETS: &[(u16, &[SceneTableExtension])] = {
@@ -26,8 +26,8 @@ pub(super) const SCENE_FIELD_SETS: &[(u16, &[SceneTableExtension])] = {
         (
             0x0201,
             &[
-                OccupiedCoolingSetpoint(Uint16::MIN),
-                OccupiedHeatingSetpoint(Uint16::MIN),
+                OccupiedCoolingSetpoint(Int16::new(0)),
+                OccupiedHeatingSetpoint(Int16::new(0)),
                 SystemMode(u8::MIN),
             ],
         ),
@@ -84,10 +84,10 @@ pub enum SceneTableExtension {
     ColorTemperatureMireds(Uint16),
 
     /// Cooling mode setpoint when room is occupied.
-    OccupiedCoolingSetpoint(Uint16),
+    OccupiedCoolingSetpoint(Int16),
 
     /// Heating mode setpoint when room is occupied.
-    OccupiedHeatingSetpoint(Uint16),
+    OccupiedHeatingSetpoint(Int16),
 
     /// Operating mode of the thermostat.
     SystemMode(u8),
@@ -123,9 +123,10 @@ impl SceneTableExtension {
             | Self::CurrentY(value)
             | Self::EnhancedCurrentHue(value)
             | Self::ColorLoopTime(value)
-            | Self::ColorTemperatureMireds(value)
-            | Self::OccupiedCoolingSetpoint(value)
-            | Self::OccupiedHeatingSetpoint(value) => bytes.extend(value.to_le_stream()),
+            | Self::ColorTemperatureMireds(value) => bytes.extend(value.to_le_stream()),
+            Self::OccupiedCoolingSetpoint(value) | Self::OccupiedHeatingSetpoint(value) => {
+                bytes.extend(value.to_le_stream())
+            }
             Self::SystemMode(value) | Self::LockState(value) => bytes.extend([value]),
         }
     }
@@ -148,10 +149,10 @@ impl SceneTableExtension {
                 Self::ColorTemperatureMireds(Uint16::from_le_stream(bytes)?)
             }
             Self::OccupiedCoolingSetpoint(_) => {
-                Self::OccupiedCoolingSetpoint(Uint16::from_le_stream(bytes)?)
+                Self::OccupiedCoolingSetpoint(Int16::from_le_stream(bytes)?)
             }
             Self::OccupiedHeatingSetpoint(_) => {
-                Self::OccupiedHeatingSetpoint(Uint16::from_le_stream(bytes)?)
+                Self::OccupiedHeatingSetpoint(Int16::from_le_stream(bytes)?)
             }
             Self::SystemMode(_) => Self::SystemMode(u8::from_le_stream(bytes)?),
             Self::LockState(_) => Self::LockState(u8::from_le_stream(bytes)?),

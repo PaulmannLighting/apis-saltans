@@ -1,7 +1,7 @@
 use le_stream::{FromLeStream, ToLeStream};
 #[cfg(not(feature = "serde"))]
 use serde_json as _;
-use zb_core::types::{Bool, String, Uint8, Uint16};
+use zb_core::types::{Bool, Int16, String, Uint8, Uint16};
 
 use super::{
     AddScene, EnhancedAddScene, EnhancedViewSceneResponse, ExtensionFieldSets,
@@ -101,7 +101,7 @@ fn rejects_gaps_before_supplied_scene_fields() {
             0x0102,
         ),
         (
-            SceneTableExtension::OccupiedHeatingSetpoint(Uint16::new(2000)),
+            SceneTableExtension::OccupiedHeatingSetpoint(Int16::new(2000)),
             0x0201,
         ),
     ] {
@@ -382,4 +382,23 @@ mod serde_tests {
             "failure rejects a payload",
         );
     }
+}
+
+#[test]
+fn thermostat_scene_setpoints_are_signed() {
+    const WIRE: [u8; 7] = [0x01, 0x02, 4, 0x34, 0x08, 0x0c, 0xfe];
+    #[cfg(not(feature = "alloc"))]
+    if crate::storage::EXTENSIONS_CAPACITY < 2 {
+        assert!(ExtensionFieldSets::from_le_stream(WIRE.into_iter()).is_none());
+        return;
+    }
+    let fields = ExtensionFieldSets::from_le_stream(WIRE.into_iter()).unwrap();
+    assert_eq!(
+        fields.as_slice(),
+        [
+            SceneTableExtension::OccupiedCoolingSetpoint(Int16::new(2100)),
+            SceneTableExtension::OccupiedHeatingSetpoint(Int16::new(-500)),
+        ]
+    );
+    assert!(fields.to_le_stream().eq(WIRE));
 }
