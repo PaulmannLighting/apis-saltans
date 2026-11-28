@@ -32,8 +32,7 @@ pub enum ReportingDirection {
 
 zcl_command! {
     /// Configure Reporting response containing success or failed attribute configurations.
-    ///
-    /// Records are preserved without validating response-level protocol constraints.
+    #[cfg_attr(feature = "serde", serde(try_from = "ResponseFields"))]
     Response {
         Global;
         command_id: 0x07;
@@ -44,22 +43,56 @@ zcl_command! {
             status: Records<AttributeStatus>,
         }
 
+        constructor {
+            /// Creates a response with one success record or one or more complete failures.
+            #[must_use]
+            pub fn new(status: Records<AttributeStatus>) -> Option<Self> {
+                let first = status.first()?;
+                let success = Status::Success as u8;
+                if first.status() == success {
+                    return (status.len() == 1).then_some(Self { status });
+                }
+                status.iter().all(|record| record.status() != success).then_some(Self { status })
+            }
+        }
+
         getters {
-            /// Returns attribute status records.
-            ///
-            /// Records retain their original order, including mixed successes and failures.
+            /// Returns one request-wide success record or the failed configurations in wire order.
             #[must_use]
             pub fn status(&self) -> &[AttributeStatus] {
                 &self.status
             }
 
-            /// Returns whether all records indicate success, including an empty list.
+            /// Returns whether all attributes were configured successfully.
             #[must_use]
             pub fn is_success(&self) -> bool {
-                self.status.iter().all(|record| record.status() == Status::Success as u8)
+                self.status[0].status() == Status::Success as u8
             }
         }
 
+        from_le_stream {
+            fn from_le_stream<I>(bytes: I) -> Option<Self>
+            where
+                I: Iterator<Item = u8>,
+            {
+                Self::new(crate::storage::read_records(bytes)?)
+            }
+        }
+    }
+}
+
+#[cfg(feature = "serde")]
+#[derive(serde::Deserialize)]
+struct ResponseFields {
+    status: Records<AttributeStatus>,
+}
+
+#[cfg(feature = "serde")]
+impl TryFrom<ResponseFields> for Response {
+    type Error = &'static str;
+
+    fn try_from(fields: ResponseFields) -> Result<Self, Self::Error> {
+        Self::new(fields.status).ok_or("invalid Configure Reporting response")
     }
 }
 
@@ -117,48 +150,48 @@ mod tests {
         assert_eq!(
             response.status(),
             [
-                AttributeStatus::new(Status::UnsupportedAttribute, Some(0x00), Some(0x1234)),
-                AttributeStatus::new(Status::UnreportableAttribute, Some(0x01), Some(0x5678)),
+                AttributeStatus::new(Status::UnsupportedAttribute, Some(0x00), Some(0x1234))
+                    .unwrap(),
+                AttributeStatus::new(Status::UnreportableAttribute, Some(0x01), Some(0x5678))
+                    .unwrap(),
             ]
         );
         assert_eq!(response.to_le_stream().collect::<Vec<_>>(), PAYLOAD);
     }
 
     #[test]
-    fn parses_mixed_records_and_serializes_success_without_fields() {
-        const PAYLOAD: [u8; 9] = [0x00, 0x01, 0x34, 0x12, 0x86, 0x00, 0x78, 0x56, 0x00];
-        let response = Response::from_le_stream(PAYLOAD.into_iter()).unwrap();
-        assert_eq!(response.status().len(), 3);
-        assert_eq!(response.status()[0].direction(), Some(0x01));
-        assert_eq!(response.status()[0].attribute_id(), Some(0x1234));
-        assert_eq!(
-            response.status()[1],
-            AttributeStatus::new(Status::UnsupportedAttribute, Some(0x00), Some(0x5678))
-        );
-        assert_eq!(response.status()[2], AttributeStatus::success());
-        assert!(!response.is_success());
-        assert_eq!(
-            Response::new(crate::storage::test_records(
-                response.status().iter().copied()
-            )),
-            response
-        );
-        assert_eq!(
-            response.to_le_stream().collect::<Vec<_>>(),
-            [0x00, 0x86, 0x00, 0x78, 0x56, 0x00],
-        );
-    }
-
-    #[test]
-    fn accepts_empty_response_and_missing_optional_fields() {
-        const PAYLOADS: &[&[u8]] = &[&[], &[0x86], &[0x86, 0x00], &[0x86, 0x00, 0x34, 0x12, 0x8c]];
-        for payload in PAYLOADS {
-            let response = Response::from_le_stream(payload.iter().copied()).unwrap();
-            let records =
-                crate::storage::Records::<AttributeStatus>::from_le_stream(payload.iter().copied())
-                    .unwrap();
-            assert_eq!(response.status(), &*records);
+    fn rejects_empty_mixed_and_incomplete_reporting_responses() {
+        const INVALID: &[&[u8]] = &[
+            &[],
+            &[0x86],
+            &[0x86, 0x00],
+            &[0x86, 0x00, 0x34],
+            &[0x86, 0x02, 0x34, 0x12],
+            &[0, 0],
+            &[0, 0x86, 0, 0x34, 0x12],
+            &[0x86, 0, 0x34, 0x12, 0],
+        ];
+        for wire in INVALID {
+            assert!(Response::from_le_stream(wire.iter().copied()).is_none());
         }
+        assert!(AttributeStatus::new(Status::UnsupportedAttribute, None, None).is_none());
+        assert!(AttributeStatus::new(Status::Success, Some(0), Some(0x1234)).is_none());
+        let failure = AttributeStatus::failure(
+            Status::UnsupportedAttribute,
+            super::ReportingDirection::Receive,
+            0x1234,
+        )
+        .unwrap();
+        assert!(
+            Response::new(crate::storage::test_records([
+                AttributeStatus::success(),
+                failure
+            ]))
+            .is_none()
+        );
+        let success =
+            Response::new(crate::storage::test_records([AttributeStatus::success()])).unwrap();
+        assert_eq!(success.to_le_stream().collect::<Vec<_>>(), [0]);
     }
 
     #[test]

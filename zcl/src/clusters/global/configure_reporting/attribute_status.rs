@@ -1,133 +1,115 @@
-use core::iter::{Chain, Flatten, Once, once};
-use core::option::IntoIter;
-
 use le_stream::{FromLeStream, ToLeStream};
 
+use super::ReportingDirection;
 use crate::Status;
 
-/// Status of an attribute reporting configuration.
-///
-/// Deserialization reads the status and optional direction and attribute ID without
-/// status-dependent validation. Byte serialization omits both optional fields on success.
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, FromLeStream)]
+const SUCCESS: u8 = Status::Success as u8;
+
+/// The outcome of a reporting configuration request, or the failure of a single record.
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(try_from = "StatusFields")
+)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, ToLeStream)]
 pub struct AttributeStatus {
     status: u8,
     direction: Option<u8>,
     attribute_id: Option<u16>,
 }
 
+#[cfg(feature = "serde")]
+#[derive(serde::Deserialize)]
+struct StatusFields {
+    status: u8,
+    direction: Option<u8>,
+    attribute_id: Option<u16>,
+}
+
 impl AttributeStatus {
-    /// Creates a status record, preserving the supplied optional fields.
+    /// Creates a complete status record, or returns `None` if the fields disagree with the status.
     #[must_use]
-    pub const fn new(status: Status, direction: Option<u8>, attribute_id: Option<u16>) -> Self {
-        Self {
-            status: status as u8,
-            direction,
-            attribute_id,
-        }
+    pub fn new(status: Status, direction: Option<u8>, attribute_id: Option<u16>) -> Option<Self> {
+        Self::from_fields(status as u8, direction, attribute_id)
     }
 
     /// Creates a success record for all requested attributes.
     #[must_use]
     pub const fn success() -> Self {
         Self {
-            status: Status::Success as u8,
+            status: SUCCESS,
             direction: None,
             attribute_id: None,
         }
     }
 
-    /// Returns the status.
+    /// Creates a failure record with its direction and attribute identifier.
+    #[must_use]
+    pub fn failure(
+        status: Status,
+        direction: ReportingDirection,
+        attribute_id: u16,
+    ) -> Option<Self> {
+        Self::new(status, Some(direction as u8), Some(attribute_id))
+    }
+
+    /// Returns the raw status.
     #[must_use]
     pub const fn status(&self) -> u8 {
         self.status
     }
 
-    /// Returns the direction, if present.
+    /// Returns the direction for a failed configuration.
     #[must_use]
     pub const fn direction(&self) -> Option<u8> {
         self.direction
     }
 
-    /// Returns the attribute ID, if present.
+    /// Returns the attribute identifier for a failed configuration.
     #[must_use]
     pub const fn attribute_id(&self) -> Option<u16> {
         self.attribute_id
     }
-}
 
-impl ToLeStream for AttributeStatus {
-    type Iter = Chain<Chain<Once<u8>, IntoIter<u8>>, Flatten<IntoIter<[u8; size_of::<u16>()]>>>;
-
-    fn to_le_stream(self) -> Self::Iter {
-        let (direction, attribute_id) = if self.status == Status::Success as u8 {
-            (None, None)
-        } else {
-            (self.direction, self.attribute_id)
-        };
-
-        once(self.status)
-            .chain(direction)
-            .chain(attribute_id.map(u16::to_le_bytes).into_iter().flatten())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use alloc::vec::Vec;
-
-    use le_stream::{FromLeStream, ToLeStream};
-
-    use super::AttributeStatus;
-
-    #[test]
-    fn success_reads_fields_but_omits_them_on_serialization() {
-        let mut bytes = [0x00, 0x01, 0x34, 0x12, 0x86].into_iter();
-        let record = AttributeStatus::from_le_stream(&mut bytes).unwrap();
-        assert_eq!(record.status(), 0x00);
-        assert_eq!(record.direction(), Some(0x01));
-        assert_eq!(record.attribute_id(), Some(0x1234));
-        assert_eq!(bytes.next(), Some(0x86));
-        assert_eq!(record.to_le_stream().collect::<Vec<_>>(), [0x00]);
-    }
-
-    #[test]
-    fn parses_status_without_optional_fields() {
-        assert_eq!(
-            AttributeStatus::from_le_stream([0x00].into_iter()),
-            Some(AttributeStatus::success()),
-        );
-        assert_eq!(AttributeStatus::from_le_stream([].into_iter()), None);
-    }
-
-    #[test]
-    fn rejects_partial_attribute_id() {
-        assert_eq!(
-            AttributeStatus::from_le_stream([0x86, 0x01, 0x34].into_iter()),
-            None
-        );
-        assert_eq!(
-            AttributeStatus::from_le_stream([0x00, 0x01, 0x34].into_iter()),
-            None
-        );
-    }
-
-    #[test]
-    fn failure_preserves_available_fields() {
-        const PAYLOAD: [u8; 4] = [0x86, 0x01, 0x34, 0x12];
-        const STATUS_LENGTH: usize = 1;
-        const STATUS_AND_DIRECTION_LENGTH: usize = 2;
-        for length in [STATUS_LENGTH, STATUS_AND_DIRECTION_LENGTH, PAYLOAD.len()] {
-            let record =
-                AttributeStatus::from_le_stream(PAYLOAD[..length].iter().copied()).unwrap();
-            assert_eq!(record.status(), 0x86);
-            assert_eq!(record.direction(), (length > STATUS_LENGTH).then_some(0x01));
-            assert_eq!(
-                record.attribute_id(),
-                (length == PAYLOAD.len()).then_some(0x1234)
-            );
-            assert_eq!(record.to_le_stream().collect::<Vec<_>>(), PAYLOAD[..length]);
+    fn from_fields(status: u8, direction: Option<u8>, attribute_id: Option<u16>) -> Option<Self> {
+        match (status, direction, attribute_id) {
+            (SUCCESS, None, None) => Some(Self::success()),
+            (status, Some(direction), Some(attribute_id))
+                if status != SUCCESS && ReportingDirection::try_from(direction).is_ok() =>
+            {
+                Some(Self {
+                    status,
+                    direction: Some(direction),
+                    attribute_id: Some(attribute_id),
+                })
+            }
+            _ => None,
         }
+    }
+}
+
+impl FromLeStream for AttributeStatus {
+    fn from_le_stream<I>(mut bytes: I) -> Option<Self>
+    where
+        I: Iterator<Item = u8>,
+    {
+        let status = bytes.next()?;
+        if status == SUCCESS {
+            Some(Self::success())
+        } else {
+            let direction = bytes.next()?;
+            let attribute_id = u16::from_le_stream(bytes)?;
+            Self::from_fields(status, Some(direction), Some(attribute_id))
+        }
+    }
+}
+
+#[cfg(feature = "serde")]
+impl TryFrom<StatusFields> for AttributeStatus {
+    type Error = &'static str;
+
+    fn try_from(fields: StatusFields) -> Result<Self, Self::Error> {
+        Self::from_fields(fields.status, fields.direction, fields.attribute_id)
+            .ok_or("invalid Configure Reporting status record")
     }
 }
