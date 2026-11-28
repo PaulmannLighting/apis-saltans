@@ -6,8 +6,8 @@ use core::hash::Hash;
 use le_stream::ToLeStream;
 use zb_core::types::{
     Bool, Date, DoublePrecision, Int8, Int16, Int24, Int32, Int40, Int48, Int56, Int64, LongOctStr,
-    LongString, OctStr, SemiPrecision, SinglePrecision, String, TimeOfDay, Uint8, Uint16, Uint24,
-    Uint32, Uint40, Uint48, Uint56, Uint64, UtcTime,
+    LongString, Map16, Map24, Map32, Map40, Map48, Map56, OctStr, SemiPrecision, SinglePrecision,
+    String, TimeOfDay, Uint8, Uint16, Uint24, Uint32, Uint40, Uint48, Uint56, Uint64, UtcTime,
 };
 use zb_core::units::Mireds;
 use zb_core::{IeeeAddress, TypeId};
@@ -99,13 +99,25 @@ analog_types!(
     UtcTime
 );
 
-impl ReportingType for Bool {
-    type Configuration = Discrete<Self>;
+macro_rules! discrete_types {
+    ($($ty:ty),* $(,)?) => { $(impl ReportingType for $ty {
+        type Configuration = Discrete<Self>;
+    })* };
 }
 
-impl ReportingType for IeeeAddress {
-    type Configuration = Discrete<Self>;
-}
+discrete_types!(
+    Bool,
+    IeeeAddress,
+    u8,
+    Map16,
+    Map24,
+    Map32,
+    Map40,
+    Map48,
+    Map56,
+    u64
+);
+
 impl ReportingType for Mireds {
     type Configuration = Analog<Self>;
 }

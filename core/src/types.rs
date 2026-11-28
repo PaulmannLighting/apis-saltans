@@ -227,20 +227,8 @@ pub enum Type {
     /// 16-bit map.
     Map16(Map16) = 0x19,
 
-    /// 24-bit map.
-    Map24(Map24) = 0x1a,
-
     /// 32-bit map.
     Map32(Map32) = 0x1b,
-
-    /// 40-bit map.
-    Map40(Map40) = 0x1c,
-
-    /// 48-bit map.
-    Map48(Map48) = 0x1d,
-
-    /// 56-bit map.
-    Map56(Map56) = 0x1e,
 
     /// 64-bit map.
     Map64(u64) = 0x1f,
@@ -299,38 +287,11 @@ pub enum Type {
     /// 16-bit enumerated type.
     Enum16(Enum16) = 0x31,
 
-    /// Semi-precision floating point.
-    SemiPrecision(SemiPrecision) = 0x38,
-
-    /// Single-precision floating point.
-    SinglePrecision(SinglePrecision) = 0x39,
-
-    /// Double-precision floating point.
-    DoublePrecision(DoublePrecision) = 0x3a,
-
     /// Octet string.
     OctetString(OctStr) = 0x41,
 
     /// String type.
     String(String) = 0x42,
-
-    /// Octet string with a 16-bit length.
-    LongOctetString(LongOctStr) = 0x43,
-
-    /// Character string with a 16-bit length.
-    LongString(LongString) = 0x44,
-
-    /// Homogeneous ordered array.
-    Array(Array) = 0x48,
-
-    /// Heterogeneous ordered structure.
-    Structure(Structure) = 0x4c,
-
-    /// Homogeneous unordered set.
-    Set(Set) = 0x50,
-
-    /// Homogeneous unordered bag.
-    Bag(Bag) = 0x51,
 
     /// Time of day.
     TimeOfDay(TimeOfDay) = 0xe0,
@@ -355,6 +316,46 @@ pub enum Type {
 
     /// 128-bit Key.
     Key128([u8; 16]) = 0xf1,
+
+    // Keep added variants after the original variants for positional Serde formats.
+    /// 24-bit map.
+    Map24(Map24) = 0x1a,
+
+    /// 40-bit map.
+    Map40(Map40) = 0x1c,
+
+    /// 48-bit map.
+    Map48(Map48) = 0x1d,
+
+    /// 56-bit map.
+    Map56(Map56) = 0x1e,
+
+    /// Semi-precision floating point.
+    SemiPrecision(SemiPrecision) = 0x38,
+
+    /// Single-precision floating point.
+    SinglePrecision(SinglePrecision) = 0x39,
+
+    /// Double-precision floating point.
+    DoublePrecision(DoublePrecision) = 0x3a,
+
+    /// Octet string with a 16-bit length.
+    LongOctetString(LongOctStr) = 0x43,
+
+    /// Character string with a 16-bit length.
+    LongString(LongString) = 0x44,
+
+    /// Homogeneous ordered array.
+    Array(Array) = 0x48,
+
+    /// Heterogeneous ordered structure.
+    Structure(Structure) = 0x4c,
+
+    /// Homogeneous unordered set.
+    Set(Set) = 0x50,
+
+    /// Homogeneous unordered bag.
+    Bag(Bag) = 0x51,
 }
 
 /// Conversion implementation for types that require `From<Type, Error: Into<Type>>`.
@@ -365,6 +366,27 @@ impl From<Infallible> for Type {
 }
 
 macro_rules! impl_zigbee_type {
+    ($id:literal => $variant:ident($type:ty)) => {
+        impl_zigbee_type!($id => $type);
+
+        impl From<$type> for Type {
+            fn from(value: $type) -> Self {
+                Self::$variant(value)
+            }
+        }
+
+        impl TryFrom<Type> for $type {
+            type Error = Type;
+
+            fn try_from(value: Type) -> Result<Self, Self::Error> {
+                if let Type::$variant(value) = value {
+                    Ok(value)
+                } else {
+                    Err(value)
+                }
+            }
+        }
+    };
     ($id:literal => $($type:ty),+ $(,)?) => {
         $(
             impl TypeId for $type {
@@ -383,14 +405,14 @@ impl_zigbee_type!(0x0d => [u8; 6]);
 impl_zigbee_type!(0x0e => [u8; 7]);
 impl_zigbee_type!(0x0f => [u8; 8]);
 impl_zigbee_type!(0x10 => Bool);
-impl_zigbee_type!(0x18 => u8);
-impl_zigbee_type!(0x19 => Map16);
-impl_zigbee_type!(0x1a => Map24);
-impl_zigbee_type!(0x1b => Map32);
-impl_zigbee_type!(0x1c => Map40);
-impl_zigbee_type!(0x1d => Map48);
-impl_zigbee_type!(0x1e => Map56);
-impl_zigbee_type!(0x1f => u64);
+impl_zigbee_type!(0x18 => Map8(u8));
+impl_zigbee_type!(0x19 => Map16(Map16));
+impl_zigbee_type!(0x1a => Map24(Map24));
+impl_zigbee_type!(0x1b => Map32(Map32));
+impl_zigbee_type!(0x1c => Map40(Map40));
+impl_zigbee_type!(0x1d => Map48(Map48));
+impl_zigbee_type!(0x1e => Map56(Map56));
+impl_zigbee_type!(0x1f => Map64(u64));
 impl_zigbee_type!(0x20 => Uint8);
 impl_zigbee_type!(0x21 => Uint16);
 impl_zigbee_type!(0x22 => Uint24);
@@ -409,9 +431,9 @@ impl_zigbee_type!(0x2e => Int56);
 impl_zigbee_type!(0x2f => Int64);
 impl_zigbee_type!(0x30 => Enum8);
 impl_zigbee_type!(0x31 => Enum16);
-impl_zigbee_type!(0x38 => SemiPrecision);
-impl_zigbee_type!(0x39 => SinglePrecision);
-impl_zigbee_type!(0x3a => DoublePrecision);
+impl_zigbee_type!(0x38 => SemiPrecision(SemiPrecision));
+impl_zigbee_type!(0x39 => SinglePrecision(SinglePrecision));
+impl_zigbee_type!(0x3a => DoublePrecision(DoublePrecision));
 impl<const CAPACITY: usize> TypeId for OctStr<CAPACITY> {
     const ID: u8 = 0x41;
 }
@@ -516,6 +538,16 @@ mod tests {
             assert!(value.to_le_stream().eq(wire));
         }
         assert!(Type::from_le_stream([0x43, 2, 0, 1].into_iter()).is_none());
+    }
+
+    #[test]
+    fn bitmap_and_float_wrappers_convert_through_type() {
+        let bitmap = Map40::new([1, 2, 3, 4, 5]);
+        let value = Type::from(bitmap);
+        assert_eq!(Map40::try_from(value.clone()), Ok(bitmap));
+        assert_eq!(SinglePrecision::try_from(value.clone()), Err(value));
+        let float = SinglePrecision::new(0x3f80_0000);
+        assert_eq!(SinglePrecision::try_from(Type::from(float)), Ok(float));
     }
 
     #[test]
