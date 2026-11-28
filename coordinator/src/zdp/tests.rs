@@ -407,6 +407,56 @@ fn oversized_local_simple_descriptor_returns_no_descriptor() {
 }
 
 #[test]
+fn coordinator_reports_sorted_active_endpoints_and_distinguishes_invalid_from_inactive() {
+    let driver = || {
+        let endpoints = [
+            Endpoint::GreenPower,
+            Endpoint::try_from(3).unwrap(),
+            Endpoint::default(),
+            Endpoint::GreenPower,
+        ]
+        .into_iter()
+        .map(|endpoint| {
+            SimpleDescriptor::new(
+                endpoint,
+                Profile::ZigbeeHomeAutomation,
+                0,
+                AppFlags::empty(),
+                Clusters::new(),
+                Clusters::new(),
+            )
+        })
+        .collect();
+        DelayedEndpointDriver {
+            endpoints: Some(endpoints),
+            ..DelayedEndpointDriver::default()
+        }
+    };
+    assert_eq!(
+        server_request_response(0x0005, &[SEQUENCE, 0, 0], false, true, driver()),
+        Some((0x8005, vec![SEQUENCE, 0, 0, 0, 3, 1, 3, 0xf2])),
+    );
+    for (target, endpoint, status) in [
+        (0, 0, Status::InvalidEndpoint),
+        (0, 0xff, Status::InvalidEndpoint),
+        (1, 0xff, Status::InvalidEndpoint),
+        (0, 2, Status::NotActive),
+        (0, 0xf1, Status::NotActive),
+    ] {
+        assert_eq!(
+            server_request_response(
+                0x0004,
+                &[SEQUENCE, target, 0, endpoint],
+                false,
+                true,
+                driver()
+            ),
+            Some((0x8004, vec![SEQUENCE, status.into(), target, 0, 0])),
+        );
+    }
+}
+
+#[test]
 fn reports_deferred_backend_rejection_through_the_actor_inbox() {
     Runtime::new()
         .expect("runtime must be available")

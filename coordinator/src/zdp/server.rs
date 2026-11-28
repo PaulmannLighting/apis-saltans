@@ -336,19 +336,20 @@ impl Server {
         request: SimpleDescReq,
     ) {
         let nwk_addr_of_interest = request.nwk_address_of_interest();
-        let descriptor = match descriptor_target(nwk_addr_of_interest) {
-            DescriptorTarget::Local => match self.ncp.get_endpoints().await {
-                Ok(descriptors) => request
-                    .endpoint()
-                    .map_err(|_| Status::InvalidEndpoint)
-                    .and_then(|endpoint| simple_descriptor(endpoint, &descriptors)),
+        let descriptor = match (request.endpoint(), descriptor_target(nwk_addr_of_interest)) {
+            (Ok(Endpoint::Data | Endpoint::Broadcast), _) => Err(Status::InvalidEndpoint),
+            (Err(_), DescriptorTarget::Local) => Err(Status::NotActive),
+            (Ok(endpoint), DescriptorTarget::Local) => match self.ncp.get_endpoints().await {
+                Ok(descriptors) => simple_descriptor(endpoint, &descriptors),
                 Err(error) => {
                     error!("Failed to read local endpoints for Simple_Desc_req: {error}");
                     Err(Status::NoDescriptor)
                 }
             },
-            DescriptorTarget::Remote(device) => Err(self.remote_descriptor_status(device).await),
-            DescriptorTarget::Invalid => Err(Status::InvalidRequestType),
+            (_, DescriptorTarget::Remote(device)) => {
+                Err(self.remote_descriptor_status(device).await)
+            }
+            (_, DescriptorTarget::Invalid) => Err(Status::InvalidRequestType),
         };
         let Some(response) = SimpleDescRsp::new(nwk_addr_of_interest, descriptor)
             .or_else(|| SimpleDescRsp::new(nwk_addr_of_interest, Err(Status::NoDescriptor)))

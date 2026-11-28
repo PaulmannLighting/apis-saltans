@@ -56,7 +56,7 @@ pub(super) fn descriptor_target(nwk_addr_of_interest: u16) -> DescriptorTarget {
     }
 }
 
-/// Collect the unique application endpoints advertised by local descriptors.
+/// Collect the unique application endpoints advertised by local descriptors in endpoint order.
 pub(super) fn active_endpoints(
     descriptors: &[SimpleDescriptor],
 ) -> Result<ByteSizedVec<Endpoint>, Status> {
@@ -77,6 +77,7 @@ pub(super) fn active_endpoints(
         }
     }
 
+    endpoints.sort_unstable_by_key(|endpoint| endpoint.as_u8());
     Ok(endpoints)
 }
 
@@ -93,7 +94,7 @@ pub(super) fn simple_descriptor(
         .iter()
         .find(|descriptor| descriptor.endpoint() == Ok(endpoint))
         .cloned()
-        .ok_or(Status::InvalidEndpoint)
+        .ok_or(Status::NotActive)
 }
 
 /// Return the local system-server capabilities matching a discovery request.
@@ -144,7 +145,7 @@ mod tests {
     fn collects_unique_application_endpoints() {
         let first = descriptor(FIRST_ENDPOINT);
         let second = descriptor(SECOND_ENDPOINT);
-        let descriptors = [first.clone(), second, first];
+        let descriptors = [second, first.clone(), first];
 
         assert_eq!(
             active_endpoints(&descriptors).as_deref(),
@@ -171,7 +172,7 @@ mod tests {
                 Endpoint::try_from(SECOND_ENDPOINT).expect("second endpoint is valid"),
                 &[],
             ),
-            Err(Status::InvalidEndpoint)
+            Err(Status::NotActive)
         );
         assert_eq!(
             simple_descriptor(Endpoint::Data, &[]),
