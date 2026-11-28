@@ -361,19 +361,16 @@ the reportable change. The macro recursion limit accommodates the larger generat
 7. If any attribute is reportable and should be parsed globally, add the cluster's `Reportable` enum
    to the crate-wide `AttributeReport` enum in `src/attributes.rs`.
 
-## Configure Reporting Response Encoding
+## Configure Reporting records
 
-`configure_reporting::Response` delegates encoding and decoding to `Box<[AttributeStatus]>`
-through the standard command macro. It imposes no response-level validation or normalization:
-empty lists, repeated successes, and mixed success/failure records are preserved in order.
-The constructor and Serde deserialization also preserve these lists.
+`Configure Reporting` reads the direction from each record independently of
+the frame header. Send records use the datatype to determine the exact
+reportable-change width. Receive records carry the timeout instead of the
+datatype and intervals. Both frame directions use the same record codec.
 
-`AttributeStatus` derives `FromLeStream` and Serde deserialization without status-dependent
-validation. Byte decoding reads status, then optional direction and attribute ID in field
-order. Absent optional fields become `None`; a partial attribute ID fails decoding. Available bytes are consumed
-regardless of status, so trailing bytes after success can be read as its optional fields.
-Byte serialization emits only the status for success, and includes available optional
-fields for other statuses. Encoding and decoding are intentionally asymmetric.
+Configure Reporting and Write Attributes Structured responses encode either
+one status byte for request-wide success or a list of complete failure records.
+Wire decoding and Serde check the same status and field rules as construction.
 
 ## Implementation Boundaries
 
@@ -411,13 +408,14 @@ result. Empty payloads and incomplete records are rejected.
 ## Storage and no_std boundary
 
 The crate always uses `no_std`. `alloc` selects the original dynamically
-allocated representations and enables APS/le-stream allocation plus optional
+allocated representations and enables APS, Core, and le-stream allocation plus optional
 Serde allocation support. `serde` alone remains allocation-free. Normal target
 dependencies disable standard-library defaults, including Chrono and either.
 
 ```mermaid
 flowchart TD
     ZCL[ZCL alloc feature] --> APS[APS alloc feature]
+    ZCL --> Core[Core alloc feature]
     ZCL --> Dynamic[Box Vec and Bytes aliases]
     Default[Default bounded mode] --> Raw[Heapless RawList]
     Default --> Inline[Inline command and error variants]
@@ -450,9 +448,9 @@ Existing core heapless types retain their protocol-defined bounds. Inline
 enums require stack space for their largest variant; targeted lint allowances
 explain why boxing is unavailable without allocation.
 
-Date formatting uses Chrono under `alloc` and a direct YYYYMMDD formatter
-otherwise, including Chrono-compatible signed/extended years. Chrono's
-`core-error` keeps parse errors usable as error sources. `libm` provides safe
+Basic date-code parsing uses Chrono and formats the four-digit year, month,
+and day directly in both feature modes. Chrono's `core-error` keeps parse
+errors usable as error sources. `libm` provides safe
 no_std floating-point math for illuminance conversions.
 
 Scene commands share an extension codec that writes one length-delimited field set per cluster.

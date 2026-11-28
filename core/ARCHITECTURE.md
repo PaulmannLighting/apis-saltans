@@ -99,8 +99,8 @@ without making profile metadata part of the cluster trait.
 ## Typed Values And TLVs
 
 `types::Type` is the tagged Zigbee value enum. It wraps null values, discrete
-byte blocks, booleans, dates, times, analog integers, strings, identifiers, and
-other scalar values used by ZCL and ZDP payloads.
+byte blocks, bitmaps, booleans, dates, times, integers, floating-point bit patterns,
+strings, collections, and identifiers used by ZCL and ZDP payloads.
 
 Each payload type implements `TypeId` to expose the tag as an `ID` constant.
 When two variants share an underlying representation but have different tags,
@@ -147,13 +147,18 @@ The core crate is intentionally below all protocol and runtime crates:
 alternatives live in ZCL's `MaybeDefault<T>` enum; core contains no Default Response policy.
 ZDP continues to associate each request with its concrete response type.
 
-## Composite String Capacity
+## Composite values
 
-`String<CAPACITY>` delegates storage and capacity conversions to `OctStr<CAPACITY>`.
-Both expose `try_resize_capacity` as a lossless, fallible capacity conversion; failure returns
-the original value. `truncate` forwards to this method for source compatibility. Conversions
-from the runtime `Type` enum also use `try_resize_capacity`. Wire parsing retains its existing
-behavior of consuming the encoded length and discarding bytes that exceed capacity.
+`String<CAPACITY>` delegates storage and capacity conversion to `OctStr<CAPACITY>`.
+`try_resize_capacity` preserves the contents or returns the original value when it
+cannot fit. A missing value and a present empty value retain distinct encodings.
+The wire decoder rejects oversize payloads.
+
+Long strings use a 16-bit length field. Arrays, structures, sets, and bags keep a
+validated byte buffer instead of embedding recursive `Type` values. The decoder
+uses element tags, counts, and lengths to locate the end of each value and caps
+nesting at 15. An optional Core `alloc` feature uses a vector for these buffers.
+The allocation-free build uses `ZCL_VALUE_CAPACITY` bytes per value.
 
 ## Shared networking failures
 

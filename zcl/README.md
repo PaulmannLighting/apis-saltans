@@ -20,7 +20,7 @@ have cluster-specific command dispatch.
 
 ## Features
 
-- `alloc`: enable allocation and forward it to APS and le-stream
+- `alloc` enables allocation in ZCL, Core, APS, and le-stream
 - `serde`: enable serialization support without requiring allocation
 
 ## Build-Time Configuration
@@ -208,18 +208,18 @@ let parsed = Frame::parse(0x0006, bytes.into_iter());
 assert!(parsed.is_ok());
 ```
 
-## Configure Reporting Responses
+## Configure Reporting
 
-`global::configure_reporting::Response` accepts the one-byte `0x00` success payload.
-Use `response.is_success()` to check whether all requested attributes were configured.
-`AttributeStatus` deserialization reads the status, then attempts to read direction and
-attribute ID regardless of status. Absent optional fields become `None`; a partial attribute ID fails decoding.
-Success records may therefore retain fields supplied by a device; byte serialization
-always omits those fields on success. Failure records serialize whichever fields are present.
-`AttributeStatus::success()` constructs a success record, while `AttributeStatus::new`
-preserves the supplied optional direction and attribute ID for any status.
-`Response::new` and Serde deserialization preserve record lists without normalization.
-`is_success()` returns true when all records indicate success, including an empty list.
+Both frame directions accept the same Configure Reporting payload. Each
+`ConfigurationRecord` supplies its own send or receive direction. Use
+`Send::from_records` or `Receive::from_records` to combine both record directions.
+The existing `new` constructors accept homogeneous record lists.
+
+`global::configure_reporting::Response` accepts a single `0x00` for request-wide
+success or one or more complete failures. Use `response.is_success()` to check
+whether all requested attributes were configured. Use `AttributeStatus::success()`
+or `AttributeStatus::failure()` to construct records. The response constructor
+returns `None` for an empty list or for success combined with any other record.
 
 ## Attribute Traits
 
@@ -295,9 +295,8 @@ legacy records that pair a success status with an attribute ID. Encoding omits t
 uses a single status byte for request-wide success. Use `Response::success()` to construct it.
 
 Read Reporting Configuration records carry sender settings, a receive timeout, or a failure
-status. Sender records carry the datatype once. A supported analog datatype requires a matching
-reportable change, and a discrete datatype carries no change threshold. Unsupported analog types
-such as floating-point values are rejected. Use `Status::try_reported` and `Status::try_failed`
+status. Sender records carry the datatype once. Analog datatypes, including all three floating-point widths, require a matching
+reportable change. Discrete datatypes carry no change threshold. Use `Status::try_reported` and `Status::try_failed`
 to validate configurations from external inputs. `Status::received` constructs a timeout
 record directly.
 
@@ -337,8 +336,8 @@ Only trailing attributes can be omitted within a field set.
 - `ReportingConfiguration::into_configuration` returns `ConfigurationResult`:
   a record with `alloc`, or `Result<Record, CapacityError>` without it. This
   permits custom analog values to report capacity exhaustion safely.
-- Reporting command `attributes()` getters remain available in both modes;
-  they are `const` only with `alloc`, because heapless slice access is not const.
+- Configure Reporting command `attributes()` getters return records in wire order
+  in both storage modes.
 
 ### Compile-time capacities
 
@@ -369,8 +368,8 @@ ZIGBEE_ZCL_RECORDS_CAPACITY=8 cargo build -p apis-saltans-zcl --no-default-featu
 ```
 
 Chrono runs without its standard-library defaults. Its `core-error` feature
-preserves date parse error sources, while bounded date formatting writes
-directly to the formatter. Illuminance conversions use `libm` for logarithms,
+preserves date parse error sources. Basic date codes format their four-digit
+year, month, and day directly. Illuminance conversions use `libm` for logarithms,
 powers, and rounding on targets without standard-library math.
 
 CI checks `alloc`/`serde` combinations, bare-metal builds, target dependency
