@@ -4,7 +4,7 @@ use zb_core::Cluster;
 
 pub use self::alarm::Alarm;
 pub use self::get_alarm::GetAlarm;
-pub use self::get_alarm_response::GetAlarmResponse;
+pub use self::get_alarm_response::{AlarmDetails, GetAlarmResponse};
 pub use self::reset_alarm::ResetAlarm;
 pub use self::reset_alarm_log::ResetAlarmLog;
 pub use self::reset_all_alarms::ResetAllAlarms;
