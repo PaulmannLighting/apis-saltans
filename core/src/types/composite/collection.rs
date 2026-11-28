@@ -588,6 +588,7 @@ mod tests {
         assert_eq!(stream.next(), Some(0xaa));
         for invalid in [
             [STRUCTURE, 1, 0, Date::ID, 0xff, 13, 29, 0xff],
+            [STRUCTURE, 1, 0, Date::ID, 124, 2, 29, 5],
             [ARRAY, TimeOfDay::ID, 1, 0, 24, 0, 0, 0],
         ] {
             assert!(Type::from_le_stream_exact(invalid.into_iter()).is_err());

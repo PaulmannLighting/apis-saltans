@@ -15,7 +15,7 @@ pub enum TryIntoNaiveDateError {
     #[error("No day of month value is set")]
     NoDayOfMonth,
 
-    /// The year, month or day are out of range.
+    /// The date fields are out of range or the weekday disagrees with the calendar date.
     #[error("Invalid date: {year}-{month}-{day_of_month}")]
     InvalidDate {
         /// The year.

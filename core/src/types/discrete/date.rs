@@ -13,6 +13,8 @@ const MONTHS_IN_YEAR: u8 = 12;
 const MAX_DAYS_IN_MONTH: u8 = 31;
 const DAYS_IN_WEEK: u8 = 7;
 const LEAP_YEAR: u16 = 2000;
+const MONDAY_1900: NaiveDate =
+    NaiveDate::from_ymd_opt(YEAR_OFFSET as i32, 1, 1).expect("1900-01-01 is a Monday");
 
 /// Represents a date with year, month, day of the month, and day of the week.
 #[cfg_attr(
@@ -69,13 +71,24 @@ impl Date {
             } else {
                 YEAR_OFFSET + self.year as u16
             };
-            if NaiveDate::from_ymd_opt(year as i32, self.month as u32, self.day_of_month as u32)
-                .is_none()
-            {
+            let Some(date) =
+                NaiveDate::from_ymd_opt(year as i32, self.month as u32, self.day_of_month as u32)
+            else {
                 return Err("invalid ZCL calendar date");
+            };
+            if self.year != NON_VALUE && !self.matches_weekday(date) {
+                return Err("ZCL weekday does not match the calendar date");
             }
         }
         Ok(())
+    }
+
+    const fn matches_weekday(self, date: NaiveDate) -> bool {
+        if self.day_of_week == NON_VALUE {
+            return true;
+        }
+        let days_from_monday = date.signed_duration_since(MONDAY_1900).num_days();
+        days_from_monday.rem_euclid(DAYS_IN_WEEK as i64) + 1 == self.day_of_week as i64
     }
 
     /// Return the year.
@@ -194,13 +207,13 @@ impl TryFrom<Date> for NaiveDate {
             return Err(TryIntoNaiveDateError::NoDayOfMonth);
         };
 
-        Self::from_ymd_opt(year.into(), month.into(), day_of_month.into()).ok_or(
-            TryIntoNaiveDateError::InvalidDate {
+        Self::from_ymd_opt(year.into(), month.into(), day_of_month.into())
+            .filter(|&date| value.matches_weekday(date))
+            .ok_or(TryIntoNaiveDateError::InvalidDate {
                 year,
                 month,
                 day_of_month,
-            },
-        )
+            })
     }
 }
 
@@ -275,6 +288,35 @@ mod tests {
         }
     }
 
+    #[test]
+    fn complete_dates_require_consistent_weekdays() {
+        use crate::TypeId;
+        use crate::types::Type;
+
+        const THURSDAY: u8 = 4;
+        const FRIDAY: u8 = 5;
+        const VALID: [[u8; 4]; 4] = [
+            [124, 2, 29, THURSDAY],
+            [124, 2, 29, NON_VALUE],
+            [NON_VALUE, 2, 29, FRIDAY],
+            [124, 2, NON_VALUE, FRIDAY],
+        ];
+        const CONTRADICTORY: [u8; 4] = [124, 2, 29, FRIDAY];
+        for wire in VALID {
+            let date = Date::from_le_stream_exact(wire.into_iter()).unwrap();
+            assert!(date.to_le_stream().eq(wire));
+        }
+        assert!(Date::from_le_stream_exact(CONTRADICTORY.into_iter()).is_err());
+
+        let threshold = Type::read_reportable_change(Date::ID, CONTRADICTORY.into_iter()).unwrap();
+        assert!(!threshold.is_valid_attribute_value());
+        let Type::Date(date) = threshold else {
+            panic!("expected a Date threshold");
+        };
+        assert!(date.to_le_stream().eq(CONTRADICTORY));
+        assert!(NaiveDate::try_from(date).is_err());
+    }
+
     #[cfg(feature = "serde")]
     #[test]
     fn serde_date_validates_its_existing_fields() {
@@ -287,12 +329,27 @@ mod tests {
             ("day_of_month", 29),
             ("day_of_week", 0xff),
         ];
+        const COMPLETE: [(&str, u8); 4] = [
+            ("year", 124),
+            ("month", 2),
+            ("day_of_month", 29),
+            ("day_of_week", 4),
+        ];
         let date =
             Date::deserialize(MapDeserializer::<_, Error>::new(PARTIAL.into_iter())).unwrap();
         assert!(date.to_le_stream().eq([0xff, 2, 29, 0xff]));
         let invalid =
             PARTIAL.map(|(field, value)| (field, if field == "month" { 13 } else { value }));
         assert!(Date::deserialize(MapDeserializer::<_, Error>::new(invalid.into_iter())).is_err());
+
+        let date =
+            Date::deserialize(MapDeserializer::<_, Error>::new(COMPLETE.into_iter())).unwrap();
+        assert_eq!(date.weekday(), Some(Weekday::Thu));
+        let contradictory =
+            COMPLETE.map(|(field, value)| (field, if field == "day_of_week" { 5 } else { value }));
+        assert!(
+            Date::deserialize(MapDeserializer::<_, Error>::new(contradictory.into_iter())).is_err()
+        );
     }
 
     #[test]
