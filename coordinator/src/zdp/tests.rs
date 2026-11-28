@@ -23,10 +23,11 @@ use zb_core::types::ChannelsField;
 use zb_core::{ClusterSpecific, Endpoint, IeeeAddress, Profile};
 use zb_hw::{
     AddressDiscovery, AddressDiscoveryCommand, AddressDiscoveryMode, AddressDiscoveryRequest,
-    ApsdeEvent, AssociatedDevice, BasicNetworkUpdateMode, ChannelMask, Driver,
-    Error as HardwareError, FoundNetwork, NetworkUpdateCommand, NetworkUpdateOutcome,
-    NetworkUpdateRejection, NetworkUpdateRequest, NetworkUpdateScan, Operation, ScanDuration,
-    ScannedChannel, TransmissionError, ZdpOperationScope,
+    ApsdeEvent, AssociatedDevice, BasicNetworkUpdateMode, ChannelMask, DelegatedNetworkUpdates,
+    Driver, EnhancedNetworkUpdateMode, Error as HardwareError, FoundNetwork, NetworkUpdateBands,
+    NetworkUpdateCommand, NetworkUpdateOutcome, NetworkUpdateRejection, NetworkUpdateRequest,
+    NetworkUpdateScan, Operation, ScanDuration, ScannedChannel, TransmissionError,
+    ZdpOperationScope,
 };
 use zb_zdp::{
     ActiveEpReq, AppFlags, Clusters, Command, DeviceAndServiceDiscovery, Frame, NwkAddrReq,
@@ -65,6 +66,9 @@ struct DelayedEndpointDriver {
     )>,
     discovery_mode: AddressDiscoveryMode,
     basic_network_update_mode: BasicNetworkUpdateMode,
+    enhanced_network_update_mode: EnhancedNetworkUpdateMode,
+    network_update_bands: Option<NetworkUpdateBands>,
+    registered_updates: Option<std::sync::mpsc::Sender<NetworkUpdateRequest>>,
     native_discovery: Option<std::sync::mpsc::Sender<AddressDiscoveryRequest>>,
     endpoints: Option<Box<[SimpleDescriptor]>>,
     transmissions: Option<tokio::sync::mpsc::Sender<(DataRequest<Bytes>, u8)>>,
@@ -77,6 +81,14 @@ impl Driver for DelayedEndpointDriver {
 
     fn basic_network_update_mode(&self) -> BasicNetworkUpdateMode {
         self.basic_network_update_mode
+    }
+
+    fn enhanced_network_update_mode(&self) -> EnhancedNetworkUpdateMode {
+        self.enhanced_network_update_mode
+    }
+
+    fn network_update_bands(&self) -> Option<NetworkUpdateBands> {
+        self.network_update_bands
     }
 
     async fn handle_address_discovery(
@@ -197,6 +209,20 @@ impl Driver for DelayedEndpointDriver {
         };
         transmissions.send((request, counter)).await?;
         Ok(())
+    }
+}
+
+impl DelegatedNetworkUpdates for DelayedEndpointDriver {
+    async fn handle_network_update(
+        &mut self,
+        request: NetworkUpdateRequest,
+    ) -> Result<NetworkUpdateOutcome, HardwareError> {
+        self.registered_updates
+            .as_ref()
+            .unwrap()
+            .send(request)
+            .unwrap();
+        Ok(NetworkUpdateOutcome::NoReply)
     }
 }
 
@@ -381,6 +407,38 @@ fn coordinator_does_not_run_broadcast_scans_or_firmware_owned_network_updates() 
                 0
             ]
         ))
+    );
+}
+
+#[test]
+fn absent_enhanced_server_takes_precedence_over_invalid_parameters() {
+    let driver = || DelayedEndpointDriver {
+        enhanced_network_update_mode: EnhancedNetworkUpdateMode::Unavailable,
+        ..DelayedEndpointDriver::default()
+    };
+    let request = &[SEQUENCE, 1, 0, 8, 0, 0, 0, 2];
+    assert_eq!(
+        server_request_response(0x0039, request, false, true, driver()),
+        Some((
+            0x8039,
+            vec![
+                SEQUENCE,
+                Status::NotSupported.into(),
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+            ],
+        ))
+    );
+    assert_eq!(
+        server_request_response(0x0039, request, true, true, driver()),
+        None
     );
 }
 
@@ -979,14 +1037,50 @@ fn coordinator_setup_rejects_a_driver_without_address_reply_ownership() {
 }
 
 #[test]
-fn coordinator_requires_a_basic_network_update_server_on_2_4_ghz() {
+fn coordinator_requires_network_update_servers_for_the_operating_bands() {
     Runtime::new().unwrap().block_on(async {
-        for mode in [
-            BasicNetworkUpdateMode::Unavailable,
-            BasicNetworkUpdateMode::SubGhzOnly,
+        for (basic, enhanced, bands, expected_error) in [
+            (
+                BasicNetworkUpdateMode::Unavailable,
+                EnhancedNetworkUpdateMode::Unknown,
+                None,
+                Some(Operation::BasicNetworkUpdate),
+            ),
+            (
+                BasicNetworkUpdateMode::Delegated,
+                EnhancedNetworkUpdateMode::Unknown,
+                Some(NetworkUpdateBands::Ghz2_4),
+                Some(Operation::BasicNetworkUpdate),
+            ),
+            (
+                BasicNetworkUpdateMode::SubGhzOnly,
+                EnhancedNetworkUpdateMode::Unknown,
+                None,
+                Some(Operation::EnhancedNetworkUpdate),
+            ),
+            (
+                BasicNetworkUpdateMode::Firmware,
+                EnhancedNetworkUpdateMode::Unavailable,
+                Some(NetworkUpdateBands::Both),
+                Some(Operation::EnhancedNetworkUpdate),
+            ),
+            (
+                BasicNetworkUpdateMode::SubGhzOnly,
+                EnhancedNetworkUpdateMode::Delegated,
+                None,
+                Some(Operation::EnhancedNetworkUpdate),
+            ),
+            (
+                BasicNetworkUpdateMode::SubGhzOnly,
+                EnhancedNetworkUpdateMode::Firmware,
+                None,
+                None,
+            ),
         ] {
             let driver = DelayedEndpointDriver {
-                basic_network_update_mode: mode,
+                basic_network_update_mode: basic,
+                enhanced_network_update_mode: enhanced,
+                network_update_bands: bands,
                 ..DelayedEndpointDriver::default()
             };
             let (ncp, _driver) = driver.into_actor(NCP_CHANNEL_SIZE);
@@ -999,15 +1093,50 @@ fn coordinator_requires_a_basic_network_update_server_on_2_4_ghz() {
                 output,
                 crate::CoordinatorConfig::default(),
             );
-            if mode == BasicNetworkUpdateMode::Unavailable {
+            if let Some(expected) = expected_error {
                 assert!(matches!(
                     coordinator,
-                    Err(HardwareError::Unsupported(Operation::BasicNetworkUpdate))
+                    Err(HardwareError::Unsupported(actual)) if actual == expected
                 ));
             } else {
                 assert!(coordinator.is_ok());
             }
         }
+    });
+}
+
+#[test]
+fn registered_network_update_handler_serves_a_declared_dual_band_backend() {
+    Runtime::new().unwrap().block_on(async {
+        let (sent, received) = std::sync::mpsc::channel();
+        let (ncp, driver) = DelayedEndpointDriver {
+            basic_network_update_mode: BasicNetworkUpdateMode::Delegated,
+            enhanced_network_update_mode: EnhancedNetworkUpdateMode::Delegated,
+            network_update_bands: Some(NetworkUpdateBands::Both),
+            registered_updates: Some(sent),
+            ..DelayedEndpointDriver::default()
+        }
+        .actor_builder(NCP_CHANNEL_SIZE)
+        .with_delegated_network_updates()
+        .build();
+        let _driver = tokio::spawn(driver);
+        let (_hardware, input) = channel::<zb_hw::Event>(CHANNEL_SIZE);
+        let (output, _events) = channel(CHANNEL_SIZE);
+        let (_coordinator, runtime) = crate::Coordinator::start_managed(
+            ncp.clone(),
+            Descriptor::default(),
+            input,
+            output,
+            crate::CoordinatorConfig::default(),
+        )
+        .unwrap();
+        let request = delegated_network_update();
+        assert_eq!(
+            ncp.network_update(request.clone()).await.unwrap(),
+            NetworkUpdateOutcome::NoReply
+        );
+        assert_eq!(received.try_recv().unwrap(), request);
+        runtime.shutdown().await;
     });
 }
 

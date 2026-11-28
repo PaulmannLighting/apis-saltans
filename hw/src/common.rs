@@ -16,7 +16,8 @@ pub use self::backup::{
 };
 #[cfg(feature = "driver")]
 pub use self::driver::{
-    ActorBuilder, BackupDisabled, BackupEnabled, Driver, NetworkDump, NetworkRestore,
+    ActorBuilder, BackupDisabled, BackupEnabled, DelegatedNetworkUpdates, Driver,
+    LegacyNetworkUpdates, NetworkDump, NetworkRestore, RegisteredNetworkUpdates,
 };
 pub use self::error::{Error, Operation, TransmissionError};
 pub use self::event::{ApsdeEvent, DeviceEvent, Event, NetworkEvent, RouteError};
@@ -25,7 +26,8 @@ pub use self::message::{
 };
 pub use self::ncp_handle::{NcpHandle, WeakNcpHandle};
 pub use self::network_update::{
-    BasicNetworkUpdateMode, NetworkUpdateCommand, NetworkUpdateOutcome, NetworkUpdateRejection,
+    BasicNetworkUpdateMode, EnhancedNetworkUpdateMode, NetworkUpdateBands,
+    NetworkUpdateCapabilities, NetworkUpdateCommand, NetworkUpdateOutcome, NetworkUpdateRejection,
     NetworkUpdateRequest, NetworkUpdateScan,
 };
 pub use self::zdp_operation_scope::ZdpOperationScope;

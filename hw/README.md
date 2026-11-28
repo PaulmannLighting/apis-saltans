@@ -92,6 +92,12 @@ drivers. Declare `Unavailable` if a 2.4 GHz backend lacks both implementations, 
 if it cannot operate on 2.4 GHz. Coordinator setup rejects `Unavailable`. Delegated basic
 requests that encounter an unsupported hook raise a local coordinator network error.
 
+New backends declare their bands with `Driver::network_update_bands` and report Enhanced
+Network Update ownership with `Driver::enhanced_network_update_mode`. A Sub-GHz backend must
+provide enhanced service. Backends with delegated service implement `DelegatedNetworkUpdates`
+and call `ActorBuilder::with_delegated_network_updates`. Older basic-update drivers with no band
+declaration can continue using `Driver::network_update`.
+
 The update hook uses local network state to check supported channels and authorization before
 scanning or changing settings. Return the MAC scan status, energy measurements, and actual network
 transmission counters for a scan, or the appropriate outcome for a change.

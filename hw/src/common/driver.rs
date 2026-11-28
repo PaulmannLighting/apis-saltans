@@ -11,16 +11,22 @@ use zb_zdp::SimpleDescriptor;
 
 pub use self::backup::{ActorBuilder, BackupDisabled, BackupEnabled, NetworkDump, NetworkRestore};
 use self::backup::{DumpDispatch, RestoreDispatch};
+use self::network_updates::NetworkUpdateDispatch;
+pub use self::network_updates::{
+    DelegatedNetworkUpdates, LegacyNetworkUpdates, RegisteredNetworkUpdates,
+};
 use crate::common::message::Message;
 #[cfg(feature = "coordinator")]
 use crate::common::message::ReservedApsRequest;
 use crate::{
     AddressDiscovery, AddressDiscoveryMode, AddressDiscoveryRequest, BackupCapabilities,
-    BasicNetworkUpdateMode, ChannelMask, Error, FoundNetwork, NcpHandle, NetworkUpdateOutcome,
-    NetworkUpdateRequest, Operation, ScanDuration, ScannedChannel, ZdpOperationScope,
+    BasicNetworkUpdateMode, ChannelMask, EnhancedNetworkUpdateMode, Error, FoundNetwork, NcpHandle,
+    NetworkUpdateBands, NetworkUpdateOutcome, NetworkUpdateRequest, Operation, ScanDuration,
+    ScannedChannel, ZdpOperationScope,
 };
 
 mod backup;
+mod network_updates;
 
 /// A common Zigbee NCP driver interface.
 pub trait Driver: Send + 'static {
@@ -88,6 +94,16 @@ pub trait Driver: Send + 'static {
     /// captured when building the actor. The indication still decides ownership per request.
     fn basic_network_update_mode(&self) -> BasicNetworkUpdateMode {
         BasicNetworkUpdateMode::Firmware
+    }
+
+    /// Declare the radio bands that the NCP supports for Network Update service.
+    fn network_update_bands(&self) -> Option<NetworkUpdateBands> {
+        None
+    }
+
+    /// Declare Enhanced Network Update server availability and ownership.
+    fn enhanced_network_update_mode(&self) -> EnhancedNetworkUpdateMode {
+        EnhancedNetworkUpdateMode::Unknown
     }
 
     /// Process a delegated ZDP Network Update on the local interfaces.
@@ -238,110 +254,117 @@ pub trait Driver: Send + 'static {
     }
 }
 
-async fn serve<T, Dump, Restore>(mut driver: T, mut receiver: Receiver<Message>) -> T
+async fn serve<T, Dump, Restore, Updates>(mut driver: T, mut receiver: Receiver<Message>) -> T
 where
     T: Driver,
     Dump: DumpDispatch<T>,
     Restore: RestoreDispatch<T>,
+    Updates: NetworkUpdateDispatch<T>,
 {
     while let Some(message) = receiver.recv().await {
-        match message {
-            Message::GetBackupCapabilities { response } => response
-                .send(Ok(BackupCapabilities::new(Dump::ENABLED, Restore::ENABLED)))
-                .unwrap_or_else(drop),
-            Message::DumpNetwork { response } => response
-                .send(Dump::dump(&mut driver).await)
-                .unwrap_or_else(drop),
-            Message::RestoreNetwork { request, response } => response
-                .send(Restore::restore(&mut driver, request.backup, request.options).await)
-                .unwrap_or_else(drop),
-            Message::GetEndpoints { response } => response
-                .send(driver.get_endpoints().await)
-                .unwrap_or_else(drop),
-            Message::GetPanId { response } => response
-                .send(driver.get_pan_id().await)
-                .unwrap_or_else(drop),
-            Message::GetIeeeAddress { response } => response
-                .send(driver.get_ieee_address().await)
-                .unwrap_or_else(drop),
-            Message::ScanNetworks {
-                channel_mask,
-                duration,
-                response,
-            } => response
-                .send(driver.scan_networks(channel_mask, duration).await)
-                .unwrap_or_else(drop),
-            Message::ScanChannels {
-                channel_mask,
-                duration,
-                response,
-            } => response
-                .send(driver.scan_channels(channel_mask, duration).await)
-                .unwrap_or_else(drop),
-            Message::AllowJoins { duration, response } => response
-                .send(driver.allow_joins(duration).await)
-                .unwrap_or_else(drop),
-            Message::RouteRequest { radius, response } => response
-                .send(driver.route_request(radius).await)
-                .unwrap_or_else(drop),
-            Message::AddressDiscovery {
-                destination,
-                response,
-            } => response
-                .send(driver.address_discovery(destination).await)
-                .unwrap_or_else(drop),
-            Message::HandleAddressDiscovery {
-                request,
-                scope,
-                response,
-            } => {
-                serve_zdp_operation(scope.as_ref(), response, async {
-                    driver.handle_address_discovery(request).await
-                })
-                .await;
-            }
-            Message::NetworkUpdate {
-                request,
-                scope,
-                response,
-            } => {
-                serve_zdp_operation(scope.as_ref(), response, async {
-                    driver.network_update(request).await
-                })
-                .await;
-            }
-            Message::TranslateIeeeAddress { short_id, response } => response
-                .send(driver.short_id_to_ieee_address(short_id).await)
-                .unwrap_or_else(drop),
-            Message::TranslateShortId {
-                ieee_address,
-                response,
-            } => response
-                .send(driver.ieee_address_to_short_id(ieee_address).await)
-                .unwrap_or_else(drop),
-            Message::Transmit {
-                request,
-                counter,
-                response,
-            } => response
-                .send(driver.transmit(request, counter).await)
-                .unwrap_or_else(drop),
-            Message::TransmitZdpReply {
-                request,
-                counter,
-                scope,
-                response,
-            } => response
-                .send(transmit_zdp_reply(&mut driver, *request, counter, &scope).await)
-                .unwrap_or_else(drop),
-            #[cfg(feature = "coordinator")]
-            Message::TransmitReserved { request, response } => {
-                transmit_reserved(&mut driver, *request, response).await;
-            }
+        dispatch::<T, Dump, Restore, Updates>(&mut driver, message).await;
+    }
+    driver
+}
+
+async fn dispatch<T, Dump, Restore, Updates>(driver: &mut T, message: Message)
+where
+    T: Driver,
+    Dump: DumpDispatch<T>,
+    Restore: RestoreDispatch<T>,
+    Updates: NetworkUpdateDispatch<T>,
+{
+    match message {
+        Message::GetBackupCapabilities { response } => response
+            .send(Ok(BackupCapabilities::new(Dump::ENABLED, Restore::ENABLED)))
+            .unwrap_or_else(drop),
+        Message::DumpNetwork { response } => {
+            response.send(Dump::dump(driver).await).unwrap_or_else(drop);
+        }
+        Message::RestoreNetwork { request, response } => response
+            .send(Restore::restore(driver, request.backup, request.options).await)
+            .unwrap_or_else(drop),
+        Message::GetEndpoints { response } => response
+            .send(driver.get_endpoints().await)
+            .unwrap_or_else(drop),
+        Message::GetPanId { response } => response
+            .send(driver.get_pan_id().await)
+            .unwrap_or_else(drop),
+        Message::GetIeeeAddress { response } => response
+            .send(driver.get_ieee_address().await)
+            .unwrap_or_else(drop),
+        Message::ScanNetworks {
+            channel_mask,
+            duration,
+            response,
+        } => response
+            .send(driver.scan_networks(channel_mask, duration).await)
+            .unwrap_or_else(drop),
+        Message::ScanChannels {
+            channel_mask,
+            duration,
+            response,
+        } => response
+            .send(driver.scan_channels(channel_mask, duration).await)
+            .unwrap_or_else(drop),
+        Message::AllowJoins { duration, response } => response
+            .send(driver.allow_joins(duration).await)
+            .unwrap_or_else(drop),
+        Message::RouteRequest { radius, response } => response
+            .send(driver.route_request(radius).await)
+            .unwrap_or_else(drop),
+        Message::AddressDiscovery {
+            destination,
+            response,
+        } => response
+            .send(driver.address_discovery(destination).await)
+            .unwrap_or_else(drop),
+        Message::HandleAddressDiscovery {
+            request,
+            scope,
+            response,
+        } => {
+            serve_zdp_operation(scope.as_ref(), response, async {
+                driver.handle_address_discovery(request).await
+            })
+            .await;
+        }
+        Message::NetworkUpdate {
+            request,
+            scope,
+            response,
+        } => {
+            serve_zdp_operation(scope.as_ref(), response, Updates::handle(driver, request)).await;
+        }
+        Message::TranslateIeeeAddress { short_id, response } => response
+            .send(driver.short_id_to_ieee_address(short_id).await)
+            .unwrap_or_else(drop),
+        Message::TranslateShortId {
+            ieee_address,
+            response,
+        } => response
+            .send(driver.ieee_address_to_short_id(ieee_address).await)
+            .unwrap_or_else(drop),
+        Message::Transmit {
+            request,
+            counter,
+            response,
+        } => response
+            .send(driver.transmit(request, counter).await)
+            .unwrap_or_else(drop),
+        Message::TransmitZdpReply {
+            request,
+            counter,
+            scope,
+            response,
+        } => response
+            .send(transmit_zdp_reply(driver, *request, counter, &scope).await)
+            .unwrap_or_else(drop),
+        #[cfg(feature = "coordinator")]
+        Message::TransmitReserved { request, response } => {
+            transmit_reserved(driver, *request, response).await;
         }
     }
-
-    driver
 }
 
 #[cfg(all(test, feature = "coordinator"))]

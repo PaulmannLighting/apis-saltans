@@ -2,7 +2,10 @@ use std::fmt::Debug;
 
 use tokio::sync::mpsc::{Receiver, Sender};
 use zb_core::node::Descriptor;
-use zb_hw::{AddressDiscoveryMode, BasicNetworkUpdateMode, Error, NcpHandle, Operation};
+use zb_hw::{
+    AddressDiscoveryMode, BasicNetworkUpdateMode, EnhancedNetworkUpdateMode, Error, NcpHandle,
+    NetworkUpdateBands, NetworkUpdateCapabilities, Operation,
+};
 
 use crate::event::EventSink;
 use crate::mux::Mux;
@@ -145,9 +148,7 @@ impl Coordinator {
         if ncp.address_discovery_mode() == AddressDiscoveryMode::Unavailable {
             return Err(Error::Unsupported(Operation::AddressDiscovery));
         }
-        if ncp.basic_network_update_mode() == BasicNetworkUpdateMode::Unavailable {
-            return Err(Error::Unsupported(Operation::BasicNetworkUpdate));
-        }
+        validate_network_update_support(ncp.network_update_capabilities())?;
         let aps_owner = ncp.claim_aps_session()?;
         let aps_session = aps_owner.session();
         let events = EventSink::new(events_out);
@@ -175,5 +176,31 @@ impl Coordinator {
             Self { ncp, ota, zcl, zdp }
         });
         Ok((coordinator, runtime))
+    }
+}
+
+fn validate_network_update_support(capabilities: NetworkUpdateCapabilities) -> Result<(), Error> {
+    let bands = capabilities.operating_bands();
+    let registered = capabilities.delegated_handler_registered;
+    if bands != NetworkUpdateBands::SubGhz
+        && (matches!(
+            capabilities.basic,
+            BasicNetworkUpdateMode::SubGhzOnly | BasicNetworkUpdateMode::Unavailable
+        ) || (capabilities.bands.is_some()
+            && capabilities.basic == BasicNetworkUpdateMode::Delegated
+            && !registered))
+    {
+        return Err(Error::Unsupported(Operation::BasicNetworkUpdate));
+    }
+    match capabilities.enhanced {
+        EnhancedNetworkUpdateMode::Delegated if !registered => {
+            Err(Error::Unsupported(Operation::EnhancedNetworkUpdate))
+        }
+        EnhancedNetworkUpdateMode::Unknown | EnhancedNetworkUpdateMode::Unavailable
+            if bands != NetworkUpdateBands::Ghz2_4 =>
+        {
+            Err(Error::Unsupported(Operation::EnhancedNetworkUpdate))
+        }
+        _ => Ok(()),
     }
 }

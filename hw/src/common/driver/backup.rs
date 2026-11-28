@@ -3,8 +3,14 @@
 use std::marker::PhantomData;
 use std::num::NonZeroUsize;
 
-use super::{Driver, serve};
-use crate::{Error, NcpHandle, NetworkBackup, Operation, RestoreOptions, RestoreReport};
+use super::network_updates::NetworkUpdateDispatch;
+use super::{
+    DelegatedNetworkUpdates, Driver, LegacyNetworkUpdates, RegisteredNetworkUpdates, serve,
+};
+use crate::{
+    Error, NcpHandle, NetworkBackup, NetworkUpdateCapabilities, Operation, RestoreOptions,
+    RestoreReport,
+};
 
 /// Optional consistent export of all core network state.
 ///
@@ -73,7 +79,7 @@ pub struct BackupDisabled;
 #[derive(Debug)]
 pub struct BackupEnabled;
 
-/// Builds a single driver actor with independently registered backup operations.
+/// Builds a single driver actor with independently registered optional operations.
 ///
 /// Existing `Driver::into_actor` is equivalent to building with both operations disabled.
 ///
@@ -97,10 +103,15 @@ pub struct BackupEnabled;
 /// ```
 #[must_use = "build the actor and continuously poll its driving future"]
 #[derive(Debug)]
-pub struct ActorBuilder<D, Dump = BackupDisabled, Restore = BackupDisabled> {
+pub struct ActorBuilder<
+    D,
+    Dump = BackupDisabled,
+    Restore = BackupDisabled,
+    Updates = LegacyNetworkUpdates,
+> {
     driver: D,
     capacity: NonZeroUsize,
-    policies: PhantomData<(Dump, Restore)>,
+    policies: PhantomData<(Dump, Restore, Updates)>,
 }
 
 impl<D> ActorBuilder<D>
@@ -116,9 +127,9 @@ where
     }
 }
 
-impl<D, Dump, Restore> ActorBuilder<D, Dump, Restore> {
+impl<D, Dump, Restore, Updates> ActorBuilder<D, Dump, Restore, Updates> {
     /// Register core network export. Requires the driver's optional dump trait.
-    pub fn with_network_dump(self) -> ActorBuilder<D, BackupEnabled, Restore>
+    pub fn with_network_dump(self) -> ActorBuilder<D, BackupEnabled, Restore, Updates>
     where
         D: NetworkDump,
     {
@@ -130,7 +141,7 @@ impl<D, Dump, Restore> ActorBuilder<D, Dump, Restore> {
     }
 
     /// Register network restoration. Requires the driver's optional restore trait.
-    pub fn with_network_restore(self) -> ActorBuilder<D, Dump, BackupEnabled>
+    pub fn with_network_restore(self) -> ActorBuilder<D, Dump, BackupEnabled, Updates>
     where
         D: NetworkRestore,
     {
@@ -140,13 +151,28 @@ impl<D, Dump, Restore> ActorBuilder<D, Dump, Restore> {
             policies: PhantomData,
         }
     }
+
+    /// Register a typed handler for requests delegated by the NCP.
+    pub fn with_delegated_network_updates(
+        self,
+    ) -> ActorBuilder<D, Dump, Restore, RegisteredNetworkUpdates>
+    where
+        D: DelegatedNetworkUpdates,
+    {
+        ActorBuilder {
+            driver: self.driver,
+            capacity: self.capacity,
+            policies: PhantomData,
+        }
+    }
 }
 
-impl<D, Dump, Restore> ActorBuilder<D, Dump, Restore>
+impl<D, Dump, Restore, Updates> ActorBuilder<D, Dump, Restore, Updates>
 where
     D: Driver,
     Dump: DumpDispatch<D>,
     Restore: RestoreDispatch<D>,
+    Updates: NetworkUpdateDispatch<D>,
 {
     /// Return the opaque handle and unspawned future owning this driver.
     /// The future resolves with the driver when every strong handle has been dropped.
@@ -154,9 +180,17 @@ where
         let (handle, receiver) = NcpHandle::channel(
             self.capacity,
             self.driver.address_discovery_mode(),
-            self.driver.basic_network_update_mode(),
+            NetworkUpdateCapabilities {
+                bands: self.driver.network_update_bands(),
+                basic: self.driver.basic_network_update_mode(),
+                enhanced: self.driver.enhanced_network_update_mode(),
+                delegated_handler_registered: Updates::REGISTERED,
+            },
         );
-        (handle, serve::<D, Dump, Restore>(self.driver, receiver))
+        (
+            handle,
+            serve::<D, Dump, Restore, Updates>(self.driver, receiver),
+        )
     }
 }
 

@@ -31,7 +31,9 @@ use crate::{
     AddressDiscovery, AddressDiscoveryRequest, BackupCapabilities, Error, NetworkBackup,
     NetworkUpdateOutcome, NetworkUpdateRequest, RestoreOptions, RestoreReport,
 };
-use crate::{AddressDiscoveryMode, BasicNetworkUpdateMode, ZdpOperationScope};
+use crate::{
+    AddressDiscoveryMode, BasicNetworkUpdateMode, NetworkUpdateCapabilities, ZdpOperationScope,
+};
 #[cfg(feature = "coordinator")]
 use crate::{ApsReservation, ApsSessionGuard};
 
@@ -42,7 +44,7 @@ pub struct NcpHandle {
     #[cfg(feature = "coordinator")]
     aps_sessions: ApsSessions,
     address_discovery_mode: AddressDiscoveryMode,
-    basic_network_update_mode: BasicNetworkUpdateMode,
+    network_update_capabilities: NetworkUpdateCapabilities,
     zdp_operation_scope: Option<ZdpOperationScope>,
 }
 
@@ -51,7 +53,7 @@ impl NcpHandle {
     pub(crate) fn channel(
         capacity: NonZeroUsize,
         address_discovery_mode: AddressDiscoveryMode,
-        basic_network_update_mode: BasicNetworkUpdateMode,
+        network_update_capabilities: NetworkUpdateCapabilities,
     ) -> (Self, Receiver<Message>) {
         let (sender, receiver) = tokio::sync::mpsc::channel(capacity.get());
         let handle = Self {
@@ -59,7 +61,7 @@ impl NcpHandle {
             #[cfg(feature = "coordinator")]
             aps_sessions: ApsSessions::default(),
             address_discovery_mode,
-            basic_network_update_mode,
+            network_update_capabilities,
             zdp_operation_scope: None,
         };
         (handle, receiver)
@@ -78,7 +80,7 @@ impl NcpHandle {
             #[cfg(feature = "coordinator")]
             aps_sessions: self.aps_sessions.clone(),
             address_discovery_mode: self.address_discovery_mode,
-            basic_network_update_mode: self.basic_network_update_mode,
+            network_update_capabilities: self.network_update_capabilities,
             zdp_operation_scope: self.zdp_operation_scope.clone(),
         }
     }
@@ -261,7 +263,13 @@ impl NcpHandle {
     /// Return the backend's basic ZDP Network Update service declaration.
     #[must_use]
     pub const fn basic_network_update_mode(&self) -> BasicNetworkUpdateMode {
-        self.basic_network_update_mode
+        self.network_update_capabilities.basic
+    }
+
+    /// Return the backend's Network Update capabilities captured during actor construction.
+    #[must_use]
+    pub const fn network_update_capabilities(&self) -> NetworkUpdateCapabilities {
+        self.network_update_capabilities
     }
 
     /// Read the local neighbor table and APS payload budget for a ZDP address response.
@@ -453,7 +461,7 @@ pub struct WeakNcpHandle {
     #[cfg(feature = "coordinator")]
     aps_sessions: ApsSessions,
     address_discovery_mode: AddressDiscoveryMode,
-    basic_network_update_mode: BasicNetworkUpdateMode,
+    network_update_capabilities: NetworkUpdateCapabilities,
     zdp_operation_scope: Option<ZdpOperationScope>,
 }
 
@@ -466,7 +474,7 @@ impl WeakNcpHandle {
             #[cfg(feature = "coordinator")]
             aps_sessions: self.aps_sessions.clone(),
             address_discovery_mode: self.address_discovery_mode,
-            basic_network_update_mode: self.basic_network_update_mode,
+            network_update_capabilities: self.network_update_capabilities,
             zdp_operation_scope: self.zdp_operation_scope.clone(),
         })
     }

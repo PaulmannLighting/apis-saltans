@@ -44,16 +44,18 @@ pub use zb_core::{AcknowledgementLayer, NetworkError};
 #[cfg(feature = "driver")]
 #[cfg_attr(docsrs, doc(cfg(feature = "driver")))]
 pub use self::common::{
-    ActorBuilder, BackupDisabled, BackupEnabled, Driver, NetworkDump, NetworkRestore,
+    ActorBuilder, BackupDisabled, BackupEnabled, DelegatedNetworkUpdates, Driver,
+    LegacyNetworkUpdates, NetworkDump, NetworkRestore, RegisteredNetworkUpdates,
 };
 #[cfg(feature = "types")]
 #[cfg_attr(docsrs, doc(cfg(feature = "types")))]
 pub use self::common::{
     AddressDiscovery, AddressDiscoveryCommand, AddressDiscoveryMode, AddressDiscoveryRequest,
     ApsdeEvent, AssociatedDevice, BackupCapabilities, BackupCoverage, BackupError, BackupExtension,
-    BackupSource, BasicNetworkUpdateMode, Channel, ChannelMask, DeviceBackup, DeviceEvent, Error,
-    Event, FoundNetwork, LinkKeyState, NETWORK_BACKUP_VERSION, NETWORK_KEY_LENGTH, NcpHandle,
-    NetworkBackup, NetworkDescriptor, NetworkEvent, NetworkKey, NetworkKeyState, NetworkParameters,
+    BackupSource, BasicNetworkUpdateMode, Channel, ChannelMask, DeviceBackup, DeviceEvent,
+    EnhancedNetworkUpdateMode, Error, Event, FoundNetwork, LinkKeyState, NETWORK_BACKUP_VERSION,
+    NETWORK_KEY_LENGTH, NcpHandle, NetworkBackup, NetworkDescriptor, NetworkEvent, NetworkKey,
+    NetworkKeyState, NetworkParameters, NetworkUpdateBands, NetworkUpdateCapabilities,
     NetworkUpdateCommand, NetworkUpdateOutcome, NetworkUpdateRejection, NetworkUpdateRequest,
     NetworkUpdateScan, Operation, RestoreFailureState, RestoreNetworkState, RestoreOptions,
     RestoreReport, RouteError, ScanDuration, ScannedChannel, TransmissionError, WeakNcpHandle,

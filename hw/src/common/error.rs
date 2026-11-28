@@ -61,6 +61,9 @@ pub enum Operation {
 
     /// Providing basic ZDP Network Update service on 2.4 GHz.
     BasicNetworkUpdate,
+
+    /// Providing mandatory enhanced ZDP Network Update service on Sub-GHz.
+    EnhancedNetworkUpdate,
 }
 
 impl Display for Operation {
@@ -82,6 +85,7 @@ impl Display for Operation {
             Self::RestoreNetwork => "restore network",
             Self::Transmit => "APS transmission",
             Self::BasicNetworkUpdate => "basic ZDP network update",
+            Self::EnhancedNetworkUpdate => "enhanced ZDP network update",
         })
     }
 }

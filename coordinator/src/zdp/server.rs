@@ -8,8 +8,9 @@ use zb_core::node::Descriptor;
 use zb_core::short_id::Device;
 use zb_core::{ByteSizedVec, ClusterSpecific, Endpoint, Profile};
 use zb_hw::{
-    AddressDiscovery, AddressDiscoveryCommand, AddressDiscoveryRequest, NcpHandle,
-    NetworkUpdateCommand, NetworkUpdateOutcome, NetworkUpdateRequest, Operation, ZdpOperationScope,
+    AddressDiscovery, AddressDiscoveryCommand, AddressDiscoveryRequest, EnhancedNetworkUpdateMode,
+    NcpHandle, NetworkUpdateCommand, NetworkUpdateOutcome, NetworkUpdateRequest, Operation,
+    ZdpOperationScope,
 };
 use zb_zdp::{
     ActiveEpReq, ActiveEpRsp, AddressResponseFailure, Command, DeviceAndServiceDiscovery, Frame,
@@ -216,8 +217,12 @@ impl Server {
             return;
         }
 
-        let (status, channels, total, failures, energies) = if let Err(status) = command.validate()
+        let (status, channels, total, failures, energies) = if enhanced
+            && self.ncp.network_update_capabilities().enhanced
+                == EnhancedNetworkUpdateMode::Unavailable
         {
+            (Status::NotSupported.into(), 0, 0, 0, ByteSizedVec::new())
+        } else if let Err(status) = command.validate() {
             (status.into(), 0, 0, 0, ByteSizedVec::new())
         } else {
             match self
@@ -250,9 +255,9 @@ impl Server {
                 Ok(NetworkUpdateOutcome::NoReply) | Err(zb_hw::Error::ZdpOperationCancelled) => {
                     return;
                 }
-                Err(zb_hw::Error::Unsupported(Operation::NetworkUpdate)) if enhanced => {
-                    (Status::NotSupported.into(), 0, 0, 0, ByteSizedVec::new())
-                }
+                Err(zb_hw::Error::Unsupported(
+                    Operation::NetworkUpdate | Operation::EnhancedNetworkUpdate,
+                )) if enhanced => (Status::NotSupported.into(), 0, 0, 0, ByteSizedVec::new()),
                 Err(zb_hw::Error::Unsupported(
                     Operation::NetworkUpdate | Operation::BasicNetworkUpdate,
                 )) if !enhanced => {

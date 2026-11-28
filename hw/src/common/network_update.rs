@@ -19,6 +19,66 @@ pub enum BasicNetworkUpdateMode {
     SubGhzOnly,
 }
 
+/// Radio bands for which the NCP must provide Network Update service.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NetworkUpdateBands {
+    /// The NCP operates only on 2.4 GHz.
+    Ghz2_4,
+
+    /// The NCP operates only on Sub-GHz.
+    SubGhz,
+
+    /// The NCP operates on both bands.
+    Both,
+}
+
+/// Ownership and availability of the Enhanced Network Update server.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum EnhancedNetworkUpdateMode {
+    /// Availability is unknown on a legacy backend.
+    #[default]
+    Unknown,
+
+    /// The firmware serves Enhanced Network Updates.
+    Firmware,
+
+    /// The backend registers a delegated Network Update handler.
+    Delegated,
+
+    /// The Enhanced Network Update server is absent.
+    Unavailable,
+}
+
+/// Network Update support captured when constructing an NCP actor.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct NetworkUpdateCapabilities {
+    /// The backend's declared radio bands, when provided.
+    pub bands: Option<NetworkUpdateBands>,
+
+    /// Ownership of basic Network Update processing.
+    pub basic: BasicNetworkUpdateMode,
+
+    /// Ownership and availability of enhanced processing.
+    pub enhanced: EnhancedNetworkUpdateMode,
+
+    /// Whether the driver registered a typed delegated handler.
+    pub delegated_handler_registered: bool,
+}
+
+impl NetworkUpdateCapabilities {
+    /// Return the required bands, inferring a band for legacy driver declarations.
+    #[must_use]
+    pub const fn operating_bands(self) -> NetworkUpdateBands {
+        match self.bands {
+            Some(bands) => bands,
+            None if matches!(self.basic, BasicNetworkUpdateMode::SubGhzOnly) => {
+                NetworkUpdateBands::SubGhz
+            }
+            None => NetworkUpdateBands::Ghz2_4,
+        }
+    }
+}
+
 /// One of the ZDP commands that can scan channels or change network settings.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum NetworkUpdateCommand {
