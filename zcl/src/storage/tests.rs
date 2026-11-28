@@ -24,6 +24,42 @@ fn raw_attribute_lists_preserve_encoding_and_reject_truncation() {
 }
 
 #[test]
+fn decodes_read_responses_with_allocator_backed_storage() {
+    use crate::global::read_attributes::Response;
+
+    const ON_OFF_CLUSTER: u16 = 0x0006;
+    const RESPONSE_HEADER: [u8; 3] = [0x08, 0x42, 0x01];
+    const BOOLEAN_VALUE: [u8; 3] = [0x00, 0x10, 0x01];
+
+    let decode = || {
+        for count in [1_u16, 6] {
+            let wire = RESPONSE_HEADER
+                .into_iter()
+                .chain((0..count).flat_map(|id| id.to_le_bytes().into_iter().chain(BOOLEAN_VALUE)));
+            let frame = Frame::parse(ON_OFF_CLUSTER, core::hint::black_box(wire)).unwrap();
+            let response = Response::try_from(frame.into_payload()).unwrap();
+            assert_eq!(response.records().len(), usize::from(count));
+        }
+    };
+
+    #[cfg(debug_assertions)]
+    decode();
+
+    #[cfg(not(debug_assertions))]
+    {
+        extern crate std;
+
+        const STACK_BYTES: usize = 32 * 1024;
+        std::thread::Builder::new()
+            .stack_size(STACK_BYTES)
+            .spawn(decode)
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+}
+
+#[test]
 fn decodes_long_attribute_values() {
     use zb_core::types::Type;
 
@@ -31,21 +67,22 @@ fn decodes_long_attribute_values() {
 
     const RESPONSE_HEADER: [u8; 3] = [0x08, 0x42, 0x01];
     const ATTRIBUTE_HEADER: [u8; 4] = [0x34, 0x12, 0x00, 0x43];
-    const LENGTH: u16 = 1025;
-    let wire = RESPONSE_HEADER
-        .into_iter()
-        .chain(ATTRIBUTE_HEADER)
-        .chain(LENGTH.to_le_bytes())
-        .chain(core::iter::repeat_n(0xab, usize::from(LENGTH)));
-    let frame = Frame::parse(0x0006, wire).unwrap();
-    let response = Response::try_from(frame.into_payload()).unwrap();
-    let [record] = response.records() else {
-        panic!("expected one attribute record");
-    };
-    let Type::LongOctetString(value) = record.clone().into_parts().1.unwrap() else {
-        panic!("expected a long octet string");
-    };
-    assert_eq!(value.as_bytes().unwrap().len(), usize::from(LENGTH));
+    for length in [257_u16, 1024, 1025] {
+        let wire = RESPONSE_HEADER
+            .into_iter()
+            .chain(ATTRIBUTE_HEADER)
+            .chain(length.to_le_bytes())
+            .chain(core::iter::repeat_n(0xab, usize::from(length)));
+        let frame = Frame::parse(0x0006, wire).unwrap();
+        let response = Response::try_from(frame.into_payload()).unwrap();
+        let [record] = response.records() else {
+            panic!("expected one attribute record");
+        };
+        let Type::LongOctetString(value) = record.clone().into_parts().1.unwrap() else {
+            panic!("expected a long octet string");
+        };
+        assert_eq!(value.as_bytes().unwrap().len(), usize::from(length));
+    }
 }
 
 #[test]
