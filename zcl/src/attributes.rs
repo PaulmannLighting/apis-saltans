@@ -5,8 +5,8 @@ pub use self::analog::Analog;
 pub use self::discrete::Discrete;
 pub use self::errors::{InvalidType, ParseAttributeError};
 pub use self::reporting::{
-    ConfigurationError, ConfigurationResult, ReportingConfiguration, ReportingType,
-    into_typed_configuration,
+    CheckedConfigurationResult, ConfigurationError, ConfigurationResult, ReportingConfiguration,
+    ReportingType,
 };
 use crate::alarms::Reportable as AlarmsAttributes;
 use crate::ballast_configuration::Reportable as BallastConfigurationAttributes;

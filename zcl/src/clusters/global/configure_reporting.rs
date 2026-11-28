@@ -46,7 +46,7 @@ zcl_command! {
         constructor {
             /// Creates a response, retaining failures or using a single request-wide success.
             #[must_use]
-            pub fn new(status: Records<AttributeStatus>) -> Self {
+            pub fn from_statuses(status: Records<AttributeStatus>) -> Self {
                 #[cfg(feature = "alloc")]
                 let mut status = status.into_vec();
                 #[cfg(not(feature = "alloc"))]
@@ -67,13 +67,19 @@ zcl_command! {
 
             /// Validates a list of response records in canonical wire form.
             #[must_use]
-            pub fn try_new(status: Records<AttributeStatus>) -> Option<Self> {
+            pub fn new(status: Records<AttributeStatus>) -> Option<Self> {
                 let first = status.first()?;
                 let success = Status::Success as u8;
                 if first.status() == success {
                     return (status.len() == 1).then_some(Self { status });
                 }
                 status.iter().all(|record| record.status() != success).then_some(Self { status })
+            }
+
+            /// Validates a list of response records in canonical wire form.
+            #[must_use]
+            pub fn try_new(status: Records<AttributeStatus>) -> Option<Self> {
+                Self::new(status)
             }
         }
 
@@ -111,7 +117,7 @@ struct ResponseFields {
 #[cfg(feature = "serde")]
 impl From<ResponseFields> for Response {
     fn from(fields: ResponseFields) -> Self {
-        Self::new(fields.status)
+        Self::from_statuses(fields.status)
     }
 }
 
@@ -208,7 +214,8 @@ mod tests {
             ]))
             .is_none()
         );
-        let success = Response::new(crate::storage::test_records([AttributeStatus::success()]));
+        let success =
+            Response::new(crate::storage::test_records([AttributeStatus::success()])).unwrap();
         assert_eq!(success.to_le_stream().collect::<Vec<_>>(), [0]);
     }
 
@@ -220,7 +227,7 @@ mod tests {
             0x1234,
         )
         .unwrap();
-        let response = Response::new(crate::storage::test_records([
+        let response = Response::from_statuses(crate::storage::test_records([
             AttributeStatus::success(),
             failure,
         ]));
@@ -229,7 +236,7 @@ mod tests {
             response.to_le_stream().collect::<Vec<_>>(),
             [0x86, 0, 0x34, 0x12]
         );
-        let empty = Response::new(crate::storage::test_records([]));
+        let empty = Response::from_statuses(crate::storage::test_records([]));
         assert_eq!(empty.status(), [AttributeStatus::success()]);
         #[cfg(feature = "serde")]
         assert_eq!(
@@ -318,7 +325,7 @@ mod tests {
                 .chain(maximum.to_le_bytes());
             let expected = prefix.clone().chain([expected_change, 0]);
             let attribute = Analog::new(minimum, maximum, CHANGE)
-                .into_configuration(ATTRIBUTE)
+                .try_into_configuration(ATTRIBUTE)
                 .unwrap();
             assert!(attribute.to_le_stream().eq(expected.clone()));
 
@@ -329,15 +336,27 @@ mod tests {
     }
 
     #[test]
+    fn known_reporting_types_keep_the_original_conversion_signature() {
+        use super::send::AttributeReportingConfiguration;
+        use crate::ReportingConfiguration;
+
+        let record = Analog::new(0, 60, Uint16::new(42)).into_configuration(SEND_ATTRIBUTE_ID);
+        #[cfg(not(feature = "alloc"))]
+        let record = record.unwrap();
+        let record: AttributeReportingConfiguration = record;
+        assert_eq!(record.attribute_data_type(), Uint16::ID);
+    }
+
+    #[test]
     fn reporting_parameters_reject_a_mismatched_datatype() {
         use crate::{ConfigurationError, ReportingConfiguration};
 
         assert_eq!(
-            Analog::new(0, 60, Bool::TRUE).into_configuration(SEND_ATTRIBUTE_ID),
+            Analog::new(0, 60, Bool::TRUE).try_into_configuration(SEND_ATTRIBUTE_ID),
             Err(ConfigurationError::InvalidDatatype(Bool::ID))
         );
         assert_eq!(
-            Discrete::<Uint16>::new(0, 60).into_configuration(SEND_ATTRIBUTE_ID),
+            Discrete::<Uint16>::new(0, 60).try_into_configuration(SEND_ATTRIBUTE_ID),
             Err(ConfigurationError::InvalidDatatype(Uint16::ID))
         );
     }

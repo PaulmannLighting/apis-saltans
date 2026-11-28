@@ -336,9 +336,12 @@ Only trailing attributes can be omitted within a field set.
   responses to server-to-client requests.
 - Generated `SendReport` conversions use `TryFrom` without allocation and retain
   `From` with allocation. Use `try_into()` when sharing code across both modes.
-- `ReportingConfiguration::into_configuration` returns `ConfigurationResult`:
-  `Result<Record, ConfigurationError>` in both modes. It checks datatype,
-  threshold width, and bounded storage capacity.
+- `ReportingConfiguration::into_configuration` builds a record for known
+  parameter types. It returns a record with allocation and a capacity result
+  in bounded builds. For generic input, use `try_into_configuration` to check
+  datatype, threshold width, and bounded storage capacity.
+- `configure_reporting::Response::new` validates the status list.
+  Use `Response::from_statuses` to retain failures or produce a single success.
 - Configure Reporting command `attributes()` getters return records in wire order
   in both storage modes. Use `configurations()` to iterate over records matching
   the command's nominal direction. Serde uses tagged records for all requests.

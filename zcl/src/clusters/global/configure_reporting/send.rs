@@ -7,7 +7,7 @@ use zb_core::{Direction, TypeId};
 
 use super::record::{configuration_records, read_configuration_records};
 use super::{ConfigurationRecord, ReportingDirection, Response};
-use crate::attributes::{Analog, ConfigurationError, ConfigurationResult, Discrete};
+use crate::attributes::{Analog, CheckedConfigurationResult, ConfigurationError, Discrete};
 use crate::macros::zcl_command;
 use crate::storage::{Records, ReportableChange};
 
@@ -69,7 +69,7 @@ impl TryFrom<ConfigurationFields> for AttributeReportingConfiguration {
 
 impl AttributeReportingConfiguration {
     /// Creates a reporting configuration for an analog attribute.
-    pub(crate) fn analog<T>(attribute_id: u16, analog: Analog<T>) -> ConfigurationResult
+    pub(crate) fn analog<T>(attribute_id: u16, analog: Analog<T>) -> CheckedConfigurationResult
     where
         T: TypeId + ToLeStream,
     {
@@ -99,7 +99,7 @@ impl AttributeReportingConfiguration {
     pub(crate) const fn discrete<T>(
         attribute_id: u16,
         discrete: &Discrete<T>,
-    ) -> ConfigurationResult
+    ) -> CheckedConfigurationResult
     where
         T: TypeId,
     {

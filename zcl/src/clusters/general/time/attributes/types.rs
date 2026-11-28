@@ -117,7 +117,7 @@ mod tests {
         );
 
         let threshold = Analog::new(2, 60, Uint32::new(3));
-        let record = threshold.into_configuration(0x0003).unwrap();
+        let record = threshold.try_into_configuration(0x0003).unwrap();
         assert_eq!(
             record.to_le_stream().collect::<Vec<_>>(),
             [0, 3, 0, 0x23, 2, 0, 60, 0, 3, 0, 0, 0]

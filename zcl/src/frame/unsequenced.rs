@@ -306,7 +306,7 @@ mod tests {
         const RESPONSE: [u8; 4] = [0x10, SEQUENCE_NUMBER, 0x07, 0];
         let request = Frame::parse(CLUSTER, REQUEST.into_iter()).unwrap();
         assert!(Receive::try_from(request.into_payload()).is_ok());
-        let response = Response::new(crate::storage::test_records([]));
+        let response = Response::from_statuses(crate::storage::test_records([]));
         let encoded =
             UnsequencedFrame::try_from_command_in_direction(response, Direction::ClientToServer)
                 .unwrap()
