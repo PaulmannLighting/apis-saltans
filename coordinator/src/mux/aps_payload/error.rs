@@ -30,6 +30,10 @@ pub enum ParseApsPayloadError {
     #[error("ZDP destination endpoint must be the data endpoint, got {0}")]
     ZdpDestinationEndpoint(Endpoint),
 
+    /// An address reply was received as a broadcast.
+    #[error("ZDP address replies require unicast delivery")]
+    BroadcastZdpAddressReply,
+
     /// The cluster identifier did not select a supported ZDP command.
     #[error("Invalid cluster ID for ZDP frame: {0:#06x}")]
     ZdpClusterId(u16),

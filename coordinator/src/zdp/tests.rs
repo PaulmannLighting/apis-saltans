@@ -1071,12 +1071,20 @@ fn coordinator_correlates_address_reply_before_decoding_its_device_page() {
             link_quality: LINK_QUALITY,
             rx_time: (),
         };
-        for (seq, page) in [
-            (sequence, &[][..]),
-            (sequence, &[1, 0, 0x11, 0x11]),
-            (sequence.wrapping_add(1), &[1, 1, 0x22, 0x22]),
-            (sequence, &[1, 1, 0x78, 0x56]),
+        for (seq, broadcast, page) in [
+            (sequence, false, &[][..]),
+            (sequence, false, &[1, 0, 0x11, 0x11]),
+            (sequence.wrapping_add(1), false, &[1, 1, 0x22, 0x22]),
+            (sequence, true, &[1, 1, 0x33, 0x33]),
+            (sequence, false, &[1, 1, 0x78, 0x56]),
         ] {
+            let mut metadata = metadata.clone();
+            if broadcast {
+                metadata.destination = ReceivedDestination::Broadcast {
+                    address: Broadcast::RxOnWhenIdle,
+                    endpoint: Endpoint::Data,
+                };
+            }
             let bytes = [seq, 0]
                 .into_iter()
                 .chain(COORDINATOR_IEEE.to_le_stream())
@@ -1085,7 +1093,7 @@ fn coordinator_correlates_address_reply_before_decoding_its_device_page() {
                 .collect();
             hardware
                 .send(zb_hw::Event::Apsde(ApsdeEvent::DataIndication {
-                    indication: DataIndication::new(metadata.clone(), bytes),
+                    indication: DataIndication::new(metadata, bytes),
                     zdo_response_required: false,
                 }))
                 .await

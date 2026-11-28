@@ -103,6 +103,9 @@ impl ApsPayload {
         }
 
         if matches!(metadata.cluster_id(), NwkAddrRsp::ID | IeeeAddrRsp::ID) && !asdu.is_empty() {
+            if matches!(destination, ReceivedDestination::Broadcast { .. }) {
+                return Err(ParseApsPayloadError::BroadcastZdpAddressReply);
+            }
             return Ok(Self::ZdpAddressReply(asdu));
         }
 
