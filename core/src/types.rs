@@ -87,8 +87,28 @@ zigbee_type_newtype! {
 }
 
 zigbee_type_newtype! {
+    /// A 24-bit Zigbee bitmap, stored in wire order.
+    Map24([u8; 3])
+}
+
+zigbee_type_newtype! {
     /// A 32-bit Zigbee bitmap.
     Map32(u32)
+}
+
+zigbee_type_newtype! {
+    /// A 40-bit Zigbee bitmap, stored in wire order.
+    Map40([u8; 5])
+}
+
+zigbee_type_newtype! {
+    /// A 48-bit Zigbee bitmap, stored in wire order.
+    Map48([u8; 6])
+}
+
+zigbee_type_newtype! {
+    /// A 56-bit Zigbee bitmap, stored in wire order.
+    Map56([u8; 7])
 }
 
 zigbee_type_newtype! {
@@ -166,11 +186,23 @@ pub enum Type {
     /// 16-bit map.
     Map16(Map16) = 0x19,
 
+    /// 24-bit map.
+    Map24(Map24) = 0x1a,
+
     /// 32-bit map.
     Map32(Map32) = 0x1b,
 
+    /// 40-bit map.
+    Map40(Map40) = 0x1c,
+
+    /// 48-bit map.
+    Map48(Map48) = 0x1d,
+
+    /// 56-bit map.
+    Map56(Map56) = 0x1e,
+
     /// 64-bit map.
-    Map64(u64) = 0x1c,
+    Map64(u64) = 0x1f,
 
     /// 8-bit unsigned integer.
     Uint8(Uint8) = 0x20,
@@ -285,8 +317,12 @@ impl_zigbee_type!(0x0f => [u8; 8]);
 impl_zigbee_type!(0x10 => Bool);
 impl_zigbee_type!(0x18 => u8);
 impl_zigbee_type!(0x19 => Map16);
+impl_zigbee_type!(0x1a => Map24);
 impl_zigbee_type!(0x1b => Map32);
-impl_zigbee_type!(0x1c => u64);
+impl_zigbee_type!(0x1c => Map40);
+impl_zigbee_type!(0x1d => Map48);
+impl_zigbee_type!(0x1e => Map56);
+impl_zigbee_type!(0x1f => u64);
 impl_zigbee_type!(0x20 => Uint8);
 impl_zigbee_type!(0x21 => Uint16);
 impl_zigbee_type!(0x22 => Uint24);
@@ -342,6 +378,20 @@ mod tests {
         assert_eq!(BacnetObjectId::ID, 0xea);
         assert_eq!(IeeeAddress::ID, 0xf0);
         assert_eq!(<[u8; 16]>::ID, 0xf1);
+    }
+
+    #[test]
+    fn bitmap_tags_and_widths_follow_the_wire_table() {
+        extern crate alloc;
+
+        for (tag, width) in (0x18..=0x1f).zip(1..=8) {
+            let wire: alloc::vec::Vec<u8> = core::iter::once(tag).chain(1..=width).collect();
+            let mut stream = wire.iter().copied().chain(core::iter::once(0xaa));
+            let map = Type::from_le_stream(&mut stream).unwrap();
+            assert_eq!(map.to_le_stream().collect::<alloc::vec::Vec<_>>(), wire);
+            assert_eq!(stream.next(), Some(0xaa));
+        }
+        assert_eq!(u64::ID, 0x1f);
     }
 
     #[test]
