@@ -1,6 +1,6 @@
 //! Attribute value types of the Time cluster.
 
-use zb_core::types::{Int32, UtcTime};
+use zb_core::types::{Int32, Uint32, UtcTime};
 
 pub use self::time_status::TimeStatus;
 use crate::macros::zcl_attribute_newtype;
@@ -20,12 +20,12 @@ zcl_attribute_newtype! {
 
 zcl_attribute_newtype! {
     /// DST start time.
-    pub struct DstStart(UtcTime) => UtcTime;
+    pub struct DstStart(Uint32) => Uint32;
 }
 
 zcl_attribute_newtype! {
     /// DST end time.
-    pub struct DstEnd(UtcTime) => UtcTime;
+    pub struct DstEnd(Uint32) => Uint32;
 }
 
 zcl_attribute_newtype! {
@@ -35,12 +35,12 @@ zcl_attribute_newtype! {
 
 zcl_attribute_newtype! {
     /// Standard time.
-    pub struct StandardTime(Int32) => Int32;
+    pub struct StandardTime(Uint32) => Uint32;
 }
 
 zcl_attribute_newtype! {
     /// Local time.
-    pub struct LocalTime(Int32) => Int32;
+    pub struct LocalTime(Uint32) => Uint32;
 }
 
 zcl_attribute_newtype! {
@@ -62,11 +62,11 @@ impl ReportingType for TimeZone {
 }
 
 impl ReportingType for DstStart {
-    type Configuration = Analog<UtcTime>;
+    type Configuration = Analog<Uint32>;
 }
 
 impl ReportingType for DstEnd {
-    type Configuration = Analog<UtcTime>;
+    type Configuration = Analog<Uint32>;
 }
 
 impl ReportingType for DstShift {
@@ -74,11 +74,11 @@ impl ReportingType for DstShift {
 }
 
 impl ReportingType for StandardTime {
-    type Configuration = Analog<UtcTime>;
+    type Configuration = Analog<Uint32>;
 }
 
 impl ReportingType for LocalTime {
-    type Configuration = Analog<UtcTime>;
+    type Configuration = Analog<Uint32>;
 }
 
 impl ReportingType for LastSetTime {
@@ -87,4 +87,42 @@ impl ReportingType for LastSetTime {
 
 impl ReportingType for ValidUntilTime {
     type Configuration = Analog<UtcTime>;
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec::Vec;
+
+    use le_stream::ToLeStream;
+    use zb_core::types::Type;
+
+    use super::{DstEnd, DstStart, LocalTime, StandardTime, Uint32};
+    use crate::{Analog, ReportingConfiguration};
+
+    #[test]
+    fn time_offsets_and_local_times_use_unsigned_32_bit_values() {
+        let value = Type::Uint32(Uint32::new(0x8765_4321));
+        assert_eq!(
+            Type::from(DstStart::try_from(value.clone()).unwrap()),
+            value
+        );
+        assert_eq!(Type::from(DstEnd::try_from(value.clone()).unwrap()), value);
+        assert_eq!(
+            Type::from(StandardTime::try_from(value.clone()).unwrap()),
+            value
+        );
+        assert_eq!(
+            Type::from(LocalTime::try_from(value.clone()).unwrap()),
+            value
+        );
+
+        let threshold = Analog::new(2, 60, Uint32::new(3));
+        let record = threshold.into_configuration(0x0003);
+        #[cfg(not(feature = "alloc"))]
+        let record = record.unwrap();
+        assert_eq!(
+            record.to_le_stream().collect::<Vec<_>>(),
+            [0, 3, 0, 0x23, 2, 0, 60, 0, 3, 0, 0, 0]
+        );
+    }
 }
