@@ -1,11 +1,7 @@
-#[cfg(not(feature = "alloc"))]
-use core::fmt::Write;
-use core::fmt::{Display, Formatter};
+use core::fmt::{Display, Formatter, Write};
 use core::str::{FromStr, Utf8Error};
 
-#[cfg(not(feature = "alloc"))]
-use chrono::Datelike;
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use either::{Either, Left, Right};
 use zb_core::TypeId;
 use zb_core::types::{String, Type};
@@ -16,17 +12,64 @@ use crate::{Discrete, ReportingType};
 mod parse_error;
 
 const DATE_FORMAT: &str = "%Y%m%d";
+const DATE_LENGTH: usize = 8;
 const MAX_CUSTOM_SIZE: usize = 8;
+const MAX_YEAR: i32 = 9999;
 
-/// A string type for the custom part of the date code, which can be up to `MAX_CUSTOM_SIZE` bytes long.
+/// Manufacturer-defined suffix containing up to eight bytes.
 pub type CustomString = heapless::String<MAX_CUSTOM_SIZE>;
 
-/// Zigbee Date Code attribute.
+/// A Basic cluster DateCode value.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum DateCode {
+    /// The default, zero-length string.
+    #[default]
+    Empty,
+
+    /// An unavailable value, represented by the ZCL string non-value.
+    NonValue,
+
+    /// A manufacture date and its optional manufacturer-defined suffix.
+    Dated(ManufactureDateCode),
+}
+
+/// The nonempty form of a DateCode, with a four-digit year.
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(try_from = "DateCodeFields")
+)]
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct DateCode {
+pub struct ManufactureDateCode {
     date: NaiveDate,
     custom: CustomString,
+}
+
+#[cfg(feature = "serde")]
+#[derive(serde::Deserialize)]
+struct DateCodeFields {
+    date: NaiveDate,
+    custom: CustomString,
+}
+
+impl ManufactureDateCode {
+    fn new(date: NaiveDate, custom: CustomString) -> Result<Self, ParseError> {
+        if (0..=MAX_YEAR).contains(&date.year()) {
+            Ok(Self { date, custom })
+        } else {
+            Err(ParseError::InvalidFormat)
+        }
+    }
+}
+
+#[cfg(feature = "serde")]
+impl TryFrom<DateCodeFields> for ManufactureDateCode {
+    type Error = ParseError;
+
+    fn try_from(fields: DateCodeFields) -> Result<Self, Self::Error> {
+        Self::new(fields.date, fields.custom)
+    }
 }
 
 impl TypeId for DateCode {
@@ -34,35 +77,46 @@ impl TypeId for DateCode {
 }
 
 impl DateCode {
-    /// Create a new `DateCode`.
-    #[must_use]
-    pub const fn new(date: NaiveDate, custom: CustomString) -> Self {
-        Self { date, custom }
+    /// Create a DateCode for a calendar date with a four-digit year.
+    /// # Errors
+    /// Returns an error when the year cannot be represented as four digits.
+    pub fn new(date: NaiveDate, custom: CustomString) -> Result<Self, ParseError> {
+        ManufactureDateCode::new(date, custom).map(Self::Dated)
     }
 
-    /// Return the date.
+    /// Returns the manufacture date if present.
     #[must_use]
-    pub const fn date(&self) -> NaiveDate {
-        self.date
+    pub const fn date(&self) -> Option<NaiveDate> {
+        match self {
+            Self::Dated(value) => Some(value.date),
+            Self::Empty | Self::NonValue => None,
+        }
     }
 
-    /// Return the custom part of the date code.
+    /// Returns the manufacturer's suffix, or an empty string if absent.
     #[must_use]
     pub fn custom(&self) -> &str {
-        &self.custom
+        match self {
+            Self::Dated(value) => &value.custom,
+            Self::Empty | Self::NonValue => "",
+        }
     }
 }
 
 impl Display for DateCode {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
-        #[cfg(feature = "alloc")]
-        {
-            write!(f, "{}{}", self.date.format(DATE_FORMAT), self.custom)
+        if let Self::Dated(value) = self {
+            let date = value.date;
+            write!(
+                f,
+                "{:04}{:02}{:02}{}",
+                date.year(),
+                date.month(),
+                date.day(),
+                value.custom
+            )?;
         }
-        #[cfg(not(feature = "alloc"))]
-        {
-            write!(f, "{}{}", CompactDate(self.date), self.custom)
-        }
+        Ok(())
     }
 }
 
@@ -74,18 +128,11 @@ impl From<DateCode> for String<16> {
 
 impl From<&DateCode> for String<16> {
     fn from(date_code: &DateCode) -> Self {
+        if matches!(date_code, DateCode::NonValue) {
+            return Self::NON_VALUE;
+        }
         let mut buffer = heapless::String::new();
-        #[cfg(feature = "alloc")]
-        date_code
-            .date
-            .format(DATE_FORMAT)
-            .write_to(&mut buffer)
-            .expect("Date fits into buffer.");
-        #[cfg(not(feature = "alloc"))]
-        write!(buffer, "{}", CompactDate(date_code.date)).expect("Date fits into buffer.");
-        buffer
-            .push_str(&date_code.custom)
-            .expect("Custom string fits into buffer.");
+        write!(buffer, "{date_code}").expect("date and custom suffix fit");
         Self::from(buffer)
     }
 }
@@ -99,11 +146,18 @@ impl From<DateCode> for Type {
 impl FromStr for DateCode {
     type Err = ParseError;
 
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let (date, remainder) = NaiveDate::parse_and_remainder(s, DATE_FORMAT)?;
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        if text.is_empty() {
+            return Ok(Self::Empty);
+        }
+        let prefix = text.get(..DATE_LENGTH).ok_or(ParseError::InvalidFormat)?;
+        if !prefix.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(ParseError::InvalidFormat);
+        }
+        let date = NaiveDate::parse_from_str(prefix, DATE_FORMAT)?;
         let mut custom = CustomString::new();
-        custom.push_str(remainder)?;
-        Ok(Self::new(date, custom))
+        custom.push_str(&text[DATE_LENGTH..])?;
+        Self::new(date, custom)
     }
 }
 
@@ -111,7 +165,11 @@ impl<const CAPACITY: usize> TryFrom<String<CAPACITY>> for DateCode {
     type Error = Either<Utf8Error, ParseError>;
 
     fn try_from(value: String<CAPACITY>) -> Result<Self, Self::Error> {
-        Self::from_str(value.try_as_str().map_err(Left)?).map_err(Right)
+        if value.is_non_value() {
+            Ok(Self::NonValue)
+        } else {
+            Self::from_str(value.try_as_str().map_err(Left)?).map_err(Right)
+        }
     }
 }
 
@@ -120,11 +178,13 @@ impl TryFrom<Type> for DateCode {
 
     fn try_from(typ: Type) -> Result<Self, Self::Error> {
         if let Type::String(value) = typ {
-            value
-                .try_as_str()
-                .ok()
-                .and_then(|value| value.parse().ok())
-                .ok_or(Type::String(value))
+            if value.is_non_value() {
+                return Ok(Self::NonValue);
+            }
+            if let Some(date) = value.try_as_str().ok().and_then(|text| text.parse().ok()) {
+                return Ok(date);
+            }
+            Err(Type::String(value))
         } else {
             Err(typ)
         }
@@ -135,76 +195,43 @@ impl ReportingType for DateCode {
     type Configuration = Discrete<Self>;
 }
 
-#[cfg(not(feature = "alloc"))]
-struct CompactDate(NaiveDate);
-#[cfg(not(feature = "alloc"))]
-impl Display for CompactDate {
-    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
-        const UNSIGNED_YEARS: core::ops::Range<i32> = 0..10_000;
-        let year = self.0.year();
-        if UNSIGNED_YEARS.contains(&year) {
-            write!(f, "{year:04}")?;
-        } else {
-            write!(f, "{year:+05}")?;
-        }
-        write!(f, "{:02}{:02}", self.0.month(), self.0.day())
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use le_stream::{FromLeStream, ToLeStream};
 
     use super::*;
 
     #[test]
-    fn display_preserves_padded_and_signed_years() {
-        for (year, expected) in [
-            (0, "00000102"),
-            (42, "00420102"),
-            (-1, "-00010102"),
-            (10_000, "+100000102"),
+    fn empty_and_unavailable_date_codes_round_trip() {
+        for (wire, expected) in [
+            ([0x42, 0], DateCode::Empty),
+            ([0x42, 0xff], DateCode::NonValue),
         ] {
-            let code = DateCode::new(
-                NaiveDate::from_ymd_opt(year, 1, 2).expect("valid date"),
-                CustomString::new(),
-            );
-            assert_eq!(alloc::format!("{code}"), expected);
-            assert_eq!(
-                String::<16>::from(code).try_as_str().expect("ASCII"),
-                expected
-            );
+            let value = Type::from_le_stream(wire.into_iter()).unwrap();
+            let date = DateCode::try_from(value).unwrap();
+            assert_eq!(date, expected);
+            assert_eq!(date.date(), None);
+            assert!(Type::from(date).to_le_stream().eq(wire));
         }
     }
 
     #[test]
-    fn from_str_with_custom() {
-        let date_code = DateCode::from_str("20060814Custom").unwrap();
+    fn date_code_requires_eight_date_digits_and_retains_the_suffix() {
+        let code: DateCode = "20060814Custom".parse().unwrap();
+        assert_eq!(code.date(), NaiveDate::from_ymd_opt(2006, 8, 14));
+        assert_eq!(code.custom(), "Custom");
         assert_eq!(
-            date_code.date(),
-            NaiveDate::from_ymd_opt(2006, 8, 14).unwrap(),
-        );
-        assert_eq!(date_code.custom(), "Custom");
-    }
-
-    #[test]
-    fn from_str_without_custom() {
-        let date_code = DateCode::from_str("20060814").unwrap();
-        assert_eq!(
-            date_code.date(),
-            NaiveDate::from_ymd_opt(2006, 8, 14).unwrap(),
-        );
-        assert_eq!(date_code.custom(), "");
-    }
-
-    #[test]
-    fn to_string() {
-        let date_code = DateCode::new(
-            NaiveDate::from_ymd_opt(2006, 8, 14).unwrap(),
-            "Custom".try_into().unwrap(),
-        );
-        assert_eq!(
-            String::from(date_code).try_as_str().unwrap(),
+            String::<16>::from(code).try_as_str().unwrap(),
             "20060814Custom"
+        );
+        assert!("-00010102".parse::<DateCode>().is_err());
+        assert!("20060230".parse::<DateCode>().is_err());
+        assert!(
+            DateCode::new(
+                NaiveDate::from_ymd_opt(10_000, 1, 2).unwrap(),
+                CustomString::new()
+            )
+            .is_err()
         );
     }
 }

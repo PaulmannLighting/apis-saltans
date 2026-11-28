@@ -4,6 +4,10 @@ use thiserror::Error;
 /// Error when parsing a `DateCode`.
 #[derive(Clone, Copy, Debug, Eq, Error, Hash, PartialEq)]
 pub enum ParseError {
+    /// The manufacture date does not have eight decimal digits.
+    #[error("manufacture date must use YYYYMMDD")]
+    InvalidFormat,
+
     /// The date within the string is invalid.
     #[error("{0}")]
     InvalidDate(#[from] chrono::ParseError),
