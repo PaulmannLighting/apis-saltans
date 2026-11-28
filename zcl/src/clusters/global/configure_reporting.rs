@@ -301,6 +301,35 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "serde")]
+    #[test]
+    fn reporting_requests_read_legacy_and_tagged_json() {
+        const LEGACY_RECEIVE: &str =
+            r#"{"attributes":[{"direction":1,"attribute_id":6,"timeout_period":60}]}"#;
+        const LEGACY_SEND: &str = r#"{"attributes":[{"direction":0,"attribute_id":6,"attribute_data_type":33,"minimum_reporting_interval":0,"maximum_reporting_interval":60,"reportable_change":[18,52]}]}"#;
+        const MIXED: &str = r#"{"attributes":[{"Send":{"direction":0,"attribute_id":6,"attribute_data_type":16,"minimum_reporting_interval":0,"maximum_reporting_interval":60,"reportable_change":[]}},{"Receive":{"direction":1,"attribute_id":6,"timeout_period":60}}]}"#;
+        let receive: Receive = serde_json::from_str(LEGACY_RECEIVE).unwrap();
+        assert_eq!(serde_json::to_string(&receive).unwrap(), LEGACY_RECEIVE);
+        assert_eq!(
+            receive.configurations().next().unwrap().timeout_period(),
+            60
+        );
+        assert_eq!(receive.to_le_stream().collect::<Vec<_>>(), [1, 6, 0, 60, 0]);
+        let send: Send = serde_json::from_str(LEGACY_SEND).unwrap();
+        assert_eq!(serde_json::to_string(&send).unwrap(), LEGACY_SEND);
+        assert_eq!(send.configurations().next().unwrap().attribute_id(), 6);
+        assert_eq!(
+            send.to_le_stream().collect::<Vec<_>>(),
+            [0, 6, 0, 33, 0, 0, 60, 0, 18, 52]
+        );
+        let mixed: Send = serde_json::from_str(MIXED).unwrap();
+        assert_eq!(serde_json::to_string(&mixed).unwrap(), MIXED);
+        assert_eq!(mixed.configurations().count(), 1);
+        assert_eq!(mixed.attributes().len(), 2);
+        let invalid = LEGACY_SEND.replace("[18,52]", "[18]");
+        assert!(serde_json::from_str::<Send>(&invalid).is_err());
+    }
+
     #[test]
     fn mixed_reporting_records_are_framed_by_record_direction() {
         const SEND_DISCRETE: [u8; 8] = [0, 1, 0, 0x10, 2, 0, 60, 0];

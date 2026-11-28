@@ -438,7 +438,7 @@ fallible collection instead of this fixed scratch buffer.
 Command macros select `Owned<T>` for boxed/inline representation, including
 runtime dispatch and extraction. Attribute parsing errors retain the rejected
 core type inline without allocation, preserving their error sources. Generated
-reporting conversions become `TryFrom` in bounded mode because custom analog
+reporting conversions use `TryFrom` in bounded mode because analog
 values can serialize beyond any configured limit. Existing allocating APIs
 remain infallible. Read-attribute response collection has one result per input
 record, so its bounded conversion cannot exceed the input record capacity.

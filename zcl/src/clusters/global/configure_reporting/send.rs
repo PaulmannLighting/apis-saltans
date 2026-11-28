@@ -29,13 +29,13 @@ pub struct AttributeReportingConfiguration {
 
 #[cfg(feature = "serde")]
 #[derive(serde::Deserialize)]
-struct ConfigurationFields {
-    direction: u8,
-    attribute_id: u16,
-    attribute_data_type: u8,
-    minimum_reporting_interval: u16,
-    maximum_reporting_interval: u16,
-    reportable_change: ReportableChange,
+pub(super) struct ConfigurationFields {
+    pub(super) direction: u8,
+    pub(super) attribute_id: u16,
+    pub(super) attribute_data_type: u8,
+    pub(super) minimum_reporting_interval: u16,
+    pub(super) maximum_reporting_interval: u16,
+    pub(super) reportable_change: ReportableChange,
 }
 
 #[cfg(feature = "serde")]
@@ -161,6 +161,10 @@ zcl_command! {
         response: Response;
         => crate::global::ConfigureReportingSend;
         fields {
+            #[cfg_attr(feature = "serde", serde(
+                serialize_with = "super::record::serialize_send_records",
+                deserialize_with = "super::record::deserialize_records"
+            ))]
             attributes: Records<ConfigurationRecord>,
         }
 
@@ -183,6 +187,14 @@ zcl_command! {
             #[must_use]
             pub fn attributes(&self) -> &[ConfigurationRecord] {
                 &self.attributes
+            }
+
+            /// Iterates over send configurations in wire order.
+            pub fn configurations(&self) -> impl Iterator<Item = &AttributeReportingConfiguration> {
+                self.attributes.iter().filter_map(|record| match record {
+                    ConfigurationRecord::Send(configuration) => Some(configuration),
+                    _ => None,
+                })
             }
         }
 

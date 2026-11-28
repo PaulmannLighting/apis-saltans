@@ -25,10 +25,10 @@ pub struct AttributeReportingConfiguration {
 
 #[cfg(feature = "serde")]
 #[derive(serde::Deserialize)]
-struct ConfigurationFields {
-    direction: u8,
-    attribute_id: u16,
-    timeout_period: u16,
+pub(super) struct ConfigurationFields {
+    pub(super) direction: u8,
+    pub(super) attribute_id: u16,
+    pub(super) timeout_period: u16,
 }
 
 #[cfg(feature = "serde")]
@@ -97,6 +97,10 @@ zcl_command! {
         response: Response;
         => crate::global::ConfigureReportingReceive;
         fields {
+            #[cfg_attr(feature = "serde", serde(
+                serialize_with = "super::record::serialize_receive_records",
+                deserialize_with = "super::record::deserialize_records"
+            ))]
             attributes: Records<ConfigurationRecord>,
         }
 
@@ -119,6 +123,14 @@ zcl_command! {
             #[must_use]
             pub fn attributes(&self) -> &[ConfigurationRecord] {
                 &self.attributes
+            }
+
+            /// Iterates over receive configurations in wire order.
+            pub fn configurations(&self) -> impl Iterator<Item = &AttributeReportingConfiguration> {
+                self.attributes.iter().filter_map(|record| match record {
+                    ConfigurationRecord::Receive(configuration) => Some(configuration),
+                    _ => None,
+                })
             }
         }
 

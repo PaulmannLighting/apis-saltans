@@ -334,10 +334,13 @@ Only trailing attributes can be omitted within a field set.
 - Generated `SendReport` conversions use `TryFrom` without allocation and retain
   `From` with allocation. Use `try_into()` when sharing code across both modes.
 - `ReportingConfiguration::into_configuration` returns `ConfigurationResult`:
-  a record with `alloc`, or `Result<Record, CapacityError>` without it. This
-  permits custom analog values to report capacity exhaustion safely.
+  `Result<Record, ConfigurationError>` in both modes. It checks datatype,
+  threshold width, and bounded storage capacity.
 - Configure Reporting command `attributes()` getters return records in wire order
-  in both storage modes.
+  in both storage modes. Use `configurations()` to iterate over records matching
+  the command's nominal direction. Human-readable Serde formats continue to use
+  flat records for uniform requests and use tagged records for mixed requests.
+  Deserialization accepts either representation.
 
 ### Compile-time capacities
 
