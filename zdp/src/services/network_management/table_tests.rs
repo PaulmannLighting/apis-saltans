@@ -5,7 +5,9 @@ use alloc::vec::Vec;
 use le_stream::{FromLeStream, ToLeStream};
 use zb_core::ByteSizedVec;
 
-use crate::{Frame, MgmtBindRsp, MgmtBindRspPayload, MgmtLqiRsp, MgmtRtgRsp, Status};
+use crate::{
+    Frame, MgmtBindRsp, MgmtBindRspPayload, MgmtLqiRsp, MgmtLqiRspPayload, MgmtRtgRsp, Status,
+};
 
 const GROUP_BINDING: [u8; 14] = [1, 0, 0, 0, 0, 0, 0, 0, 1, 6, 0, 1, 42, 0];
 const DIRECT_BINDING: [u8; 21] = [
@@ -164,4 +166,42 @@ fn binding_pages_respect_storage_capacity_and_the_wire_count_limit() {
         );
         assert!(MgmtBindRsp::from_le_stream(input(u8::MAX).chain(GROUP_BINDING)).is_none());
     }
+}
+
+#[test]
+fn neighbor_responses_reject_more_than_two_records() {
+    let entries: Vec<_> = [NEIGHBOR; 3].into_iter().flatten().collect();
+    assert!(
+        MgmtLqiRsp::from_le_stream([0, 3, 0, 3].into_iter().chain(entries.iter().copied()))
+            .is_none()
+    );
+    assert_eq!(
+        neighbor_response(&entries).status(),
+        Ok(Status::InvalidRequestType)
+    );
+}
+
+#[test]
+fn neighbor_records_reject_reserved_bits_and_enumerations() {
+    for (offset, reserved) in [(18, 0x80), (18, 0x0c), (18, 0x40), (19, 0x03), (19, 0x04)] {
+        let mut entry = NEIGHBOR;
+        entry[offset] = reserved;
+        assert!(MgmtLqiRsp::from_le_stream([0, 1, 0, 1].into_iter().chain(entry)).is_none());
+        assert_eq!(
+            neighbor_response(&entry).status(),
+            Ok(Status::InvalidRequestType)
+        );
+    }
+    let mut entry = NEIGHBOR;
+    entry[18] = 0x3b;
+    entry[19] = 0x02;
+    assert!(MgmtLqiRsp::from_le_stream([0, 1, 0, 1].into_iter().chain(entry)).is_some());
+}
+
+fn neighbor_response(entries: &[u8]) -> MgmtLqiRsp {
+    MgmtLqiRsp::new(Ok(MgmtLqiRspPayload {
+        neighbor_table_entries: 3,
+        start_index: 0,
+        neighbor_table_list: ByteSizedVec::from_slice(entries).unwrap(),
+    }))
 }

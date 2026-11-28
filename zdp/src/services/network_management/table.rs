@@ -15,6 +15,15 @@ const EXTENDED_MODE: u8 = 0x03;
 const GROUP_ADDRESS_BYTES: usize = 2;
 const EXTENDED_ADDRESS_AND_ENDPOINT_BYTES: usize = 9;
 const NEIGHBOR_ENTRY_BYTES: usize = 22;
+const MAX_NEIGHBOR_ENTRIES: u8 = 2;
+const NEIGHBOR_DEVICE_FLAGS_OFFSET: usize = 18;
+const NEIGHBOR_JOIN_FLAGS_OFFSET: usize = 19;
+const NEIGHBOR_RX_ON_IDLE_MASK: u8 = 0x0c;
+const NEIGHBOR_AFFINITY_MASK: u8 = 0x70;
+const NEIGHBOR_DEVICE_RESERVED_MASK: u8 = 0x80;
+const NEIGHBOR_RX_ON_IDLE_UNKNOWN: u8 = 0x08;
+const NEIGHBOR_AFFINITY_OTHER: u8 = 0x30;
+const NEIGHBOR_JOIN_UNKNOWN: u8 = 0x02;
 const ROUTING_ENTRY_BYTES: usize = 5;
 const STATUS_BYTES: usize = 1;
 
@@ -48,11 +57,20 @@ pub(super) struct Table {
 }
 
 impl EntryLayout {
-    /// Consume one complete entry, rejecting truncation and unsupported binding modes.
+    /// Return the maximum number of entries in a response page.
+    const fn max_entries(self) -> u8 {
+        match self {
+            Self::Neighbor => MAX_NEIGHBOR_ENTRIES,
+            Self::Binding | Self::Routing => u8::MAX,
+        }
+    }
+
+    /// Consume one complete entry and check its wire layout.
     fn read<I>(self, bytes: &mut I, list: &mut TableBytes) -> Option<()>
     where
         I: Iterator<Item = u8>,
     {
+        let start = list.len();
         let length = match self {
             Self::Binding => {
                 read_bytes(bytes, list, BINDING_HEADER_BYTES)?;
@@ -66,7 +84,15 @@ impl EntryLayout {
             Self::Routing => ROUTING_ENTRY_BYTES,
         };
 
-        read_bytes(bytes, list, length)
+        read_bytes(bytes, list, length)?;
+        if matches!(self, Self::Neighbor) {
+            let device = *list.get(start + NEIGHBOR_DEVICE_FLAGS_OFFSET)?;
+            let joining = *list.get(start + NEIGHBOR_JOIN_FLAGS_OFFSET)?;
+            if !valid_neighbor_flags(device, joining) {
+                return None;
+            }
+        }
+        Some(())
     }
 }
 
@@ -78,7 +104,8 @@ impl Table {
         bytes: ByteSizedVec<u8>,
         layout: EntryLayout,
     ) -> Self {
-        let Some((list_bytes, list_count)) = read_entries(bytes.into_iter(), layout, u8::MAX)
+        let Some((list_bytes, list_count)) =
+            read_entries(bytes.into_iter(), layout, layout.max_entries())
         else {
             return Self::failed(Status::InvalidRequestType.into());
         };
@@ -116,6 +143,9 @@ impl Table {
         let total_entries = bytes.next()?;
         let start_index = bytes.next()?;
         let list_count = bytes.next()?;
+        if list_count > layout.max_entries() {
+            return None;
+        }
         let (list_bytes, actual_count) = read_entries(bytes, layout, list_count)?;
         (actual_count == list_count).then_some(Self {
             status,
@@ -152,6 +182,14 @@ impl Table {
             Stream::new(header, self.list_bytes.into_iter())
         }
     }
+}
+
+/// Validate the packed fields with fixed, revision-defined value ranges.
+const fn valid_neighbor_flags(device: u8, joining: u8) -> bool {
+    device & NEIGHBOR_DEVICE_RESERVED_MASK == 0
+        && device & NEIGHBOR_RX_ON_IDLE_MASK <= NEIGHBOR_RX_ON_IDLE_UNKNOWN
+        && device & NEIGHBOR_AFFINITY_MASK <= NEIGHBOR_AFFINITY_OTHER
+        && joining <= NEIGHBOR_JOIN_UNKNOWN
 }
 
 /// Collect complete entries up to the wire count or the available storage capacity.
