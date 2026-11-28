@@ -1,5 +1,9 @@
 use core::fmt::Formatter;
 
+use le_stream::FromLeStream;
+use zb_core::types::ChannelList;
+use zb_core::types::tlv::Tlv;
+
 use crate::tlv::CommandTlvs;
 use crate::{MgmtNwkBeaconSurveyRsp, Status};
 
@@ -15,7 +19,7 @@ crate::zdp_command! {
         tlvs: CommandTlvs<0x003c>,
     }
     constructor {
-        /// Construct a request containing the Beacon Survey Configuration TLV.
+        /// Construct a request containing a Beacon Survey Configuration with unique channel pages.
         #[must_use]
         pub fn new(tlvs: CommandTlvs<0x003c>) -> Option<Self> {
             let request = Self { tlvs };
@@ -27,13 +31,19 @@ crate::zdp_command! {
         ///
         /// # Errors
         ///
-        /// Returns `MISSING_TLV` if the configuration TLV was absent.
+        /// Returns `MISSING_TLV` if the configuration TLV was absent and `INVALID_TLV`
+        /// if its channel list is invalid.
         pub fn validate(&self) -> Result<(), Status> {
-            if self.tlvs.has_local(BEACON_CONFIGURATION_TAG) {
-                Ok(())
-            } else {
-                Err(Status::MissingTlv)
+            let configuration = self.tlvs.iter().find_map(|tlv| match tlv {
+                Tlv::Local(local) if local.tag() == BEACON_CONFIGURATION_TAG => Some(local.value()),
+                _ => None,
+            }).ok_or(Status::MissingTlv)?;
+            let channels = ChannelList::from_le_stream(configuration.iter().copied())
+                .ok_or(Status::InvalidTlv)?;
+            if !channels.has_unique_pages() {
+                return Err(Status::InvalidTlv);
             }
+            Ok(())
         }
 
         /// Return the command TLVs.
@@ -56,6 +66,34 @@ crate::zdp_command! {
             }
 
             write!(f, "] }}")
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use le_stream::{FromLeStream, ToLeStream};
+
+    use super::MgmtNwkBeaconSurveyReq;
+    use crate::Status;
+
+    #[test]
+    fn validates_the_uniqueness_of_beacon_survey_channel_pages() {
+        for (wire, expected) in [
+            (&[][..], Err(Status::MissingTlv)),
+            (
+                &[0, 9, 2, 0, 8, 0, 0, 0, 16, 0, 0, 1][..],
+                Err(Status::InvalidTlv),
+            ),
+            (&[0, 9, 2, 0, 8, 0, 0, 8, 0, 0, 0xe0, 1][..], Ok(())),
+        ] {
+            let request = MgmtNwkBeaconSurveyReq::from_le_stream(wire.iter().copied()).unwrap();
+            assert_eq!(request.validate(), expected);
+            assert_eq!(
+                MgmtNwkBeaconSurveyReq::new(request.tlvs().clone()).is_some(),
+                expected.is_ok()
+            );
+            assert!(request.to_le_stream().eq(wire.iter().copied()));
         }
     }
 }

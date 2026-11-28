@@ -156,6 +156,12 @@ impl Server {
             NetworkManagement::MgmtNwkBeaconSurveyReq(request) => {
                 if !request_was_broadcast {
                     let status = request.validate().err().unwrap_or(Status::NotPermitted);
+                    if status == Status::InvalidTlv {
+                        warn!(
+                            "Discarding a Beacon Survey request with an invalid configuration TLV"
+                        );
+                        return;
+                    }
                     if let Some(response) = MgmtNwkBeaconSurveyRsp::new(Err(status)) {
                         self.respond_to_source(
                             source,

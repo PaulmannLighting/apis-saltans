@@ -205,6 +205,7 @@ fn permit_joining_rejects_unicast_and_ignores_broadcast_requests() {
 #[test]
 fn coordinator_replies_to_unicast_beacon_survey_requests() {
     let configuration = &[SEQUENCE, 0, 5, 1, 0, 8, 0, 0, 1];
+    let duplicate_pages = &[SEQUENCE, 0, 9, 2, 0, 8, 0, 0, 0, 16, 0, 0, 1];
     for (request, expected) in [
         (&[SEQUENCE][..], Status::MissingTlv),
         (&configuration[..], Status::NotPermitted),
@@ -214,6 +215,10 @@ fn coordinator_replies_to_unicast_beacon_survey_requests() {
             Some((0x803c, vec![SEQUENCE, expected.into()])),
         );
     }
+    assert_eq!(
+        management_request_response(0x003c, duplicate_pages, false),
+        None
+    );
     assert_eq!(
         management_request_response(0x003c, configuration, true),
         None
