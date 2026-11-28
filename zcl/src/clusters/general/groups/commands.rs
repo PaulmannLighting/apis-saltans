@@ -83,6 +83,20 @@ mod tests {
     }
 
     #[test]
+    fn group_name_fits_legacy_storage_when_its_octets_allow_it() {
+        use zb_core::types::String;
+
+        let name = GroupName::try_from("Room").unwrap();
+        assert_eq!(
+            String::<64>::try_from(name).unwrap().try_as_str(),
+            Ok("Room")
+        );
+        let encoded = String::try_from("a".repeat(65).as_str()).unwrap();
+        let name = GroupName::from_encoded(encoded).unwrap();
+        assert_eq!(String::<64>::try_from(name.clone()), Err(name));
+    }
+
+    #[test]
     fn group_frame_preserves_names_in_the_peers_declared_encoding() {
         use crate::{Cluster, Frame};
 

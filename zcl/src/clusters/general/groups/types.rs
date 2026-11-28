@@ -6,6 +6,7 @@ use zb_core::types::{String, Uint8, Uint16};
 const AT_LEAST_ONE_CAPACITY: u8 = Uint8::MAX.into_inner();
 
 const MAX_NAME_CHARACTERS: usize = 16;
+const MAX_UTF8_NAME_OCTETS: usize = MAX_NAME_CHARACTERS * char::MAX_LEN_UTF8;
 
 /// Remaining capacity of a device's group table.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -145,6 +146,14 @@ impl<const CAPACITY: usize> TryFrom<String<CAPACITY>> for GroupName {
 impl From<GroupName> for String {
     fn from(value: GroupName) -> Self {
         value.0
+    }
+}
+
+impl TryFrom<GroupName> for String<MAX_UTF8_NAME_OCTETS> {
+    type Error = GroupName;
+
+    fn try_from(value: GroupName) -> Result<Self, Self::Error> {
+        value.0.try_resize_capacity().map_err(GroupName)
     }
 }
 

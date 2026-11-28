@@ -4,11 +4,12 @@ use core::str::Utf8Error;
 use chrono::Duration;
 use le_stream::{FromLeStream, ToLeStream};
 use zb_core::constants::DECI_SECONDS_PER_MILLISECOND;
-use zb_core::types::{Uint8, Uint16};
+use zb_core::types::{String, Uint8, Uint16};
 
 pub use self::extension_field_sets::{ExtensionFieldSets, ExtensionFieldSetsError};
 pub use self::scene_table_extension::SceneTableExtension;
 use super::SceneName;
+use super::types::LEGACY_NAME_OCTETS;
 
 mod extension_field_sets;
 mod scene_table_extension;
@@ -57,21 +58,38 @@ impl From<SceneTransitionFraction> for u8 {
 impl SceneTable {
     /// Creates a new `SceneTable` entry.
     #[must_use]
-    pub fn new<T>(
+    pub const fn new(
         group_id: Uint16,
         scene_id: Uint8,
-        scene_name: T,
+        scene_name: String<LEGACY_NAME_OCTETS>,
         transition_time: Uint16,
         extension_field_sets: ExtensionFieldSets,
         transition_time100ms: SceneTransitionFraction,
-    ) -> Self
-    where
-        T: Into<SceneName>,
-    {
+    ) -> Self {
+        Self::new_with_name(
+            group_id,
+            scene_id,
+            SceneName::from_short(scene_name),
+            transition_time,
+            extension_field_sets,
+            transition_time100ms,
+        )
+    }
+
+    /// Creates a scene table entry with a name that can contain multibyte characters.
+    #[must_use]
+    pub const fn new_with_name(
+        group_id: Uint16,
+        scene_id: Uint8,
+        scene_name: SceneName,
+        transition_time: Uint16,
+        extension_field_sets: ExtensionFieldSets,
+        transition_time100ms: SceneTransitionFraction,
+    ) -> Self {
         Self {
             group_id,
             scene_id,
-            scene_name: scene_name.into(),
+            scene_name,
             transition_time,
             extension_field_sets,
             transition_time100ms,

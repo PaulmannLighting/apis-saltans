@@ -93,6 +93,42 @@ fn focus_scene_has_one_wire_field_set_per_cluster() {
 }
 
 #[test]
+fn short_scene_constructors_accept_const_and_inferred_inputs() {
+    const fn short_scene(name: String<16>, fields: ExtensionFieldSets) -> SceneData {
+        SceneData::new(Uint16::new(0), name, fields)
+    }
+    const fn short_table(
+        name: String<16>,
+        fields: ExtensionFieldSets,
+        fraction: SceneTransitionFraction,
+    ) -> SceneTable {
+        SceneTable::new(GROUP, SCENE_ID, name, Uint16::new(0), fields, fraction)
+    }
+
+    let fields = ExtensionFieldSets::try_from_iter([]).unwrap();
+    let scene = short_scene(Default::default(), fields.clone());
+    let inferred = SceneData::new(Uint16::new(0), Default::default(), fields.clone());
+    let full = SceneData::new_with_name(
+        Uint16::new(0),
+        SceneName::from_encoded(String::default()),
+        fields.clone(),
+    );
+    assert_eq!(scene, inferred);
+    assert_eq!(scene, full);
+    #[cfg(feature = "serde")]
+    assert_eq!(
+        serde_json::to_string(&scene).unwrap(),
+        serde_json::to_string(&full).unwrap()
+    );
+    let table = short_table(
+        Default::default(),
+        fields,
+        SceneTransitionFraction::default(),
+    );
+    assert_eq!(table.scene_name(), Ok(""));
+}
+
+#[test]
 fn scene_names_round_trip_multibyte_characters() {
     use crate::Frame;
 
