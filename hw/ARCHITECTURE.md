@@ -90,7 +90,13 @@ the message, and awaits the result.
 | `route_request` | `RouteRequest` | `route_request` |
 | `short_id_to_ieee_address` | `TranslateIeeeAddress` | `short_id_to_ieee_address` |
 | `ieee_address_to_short_id` | `TranslateShortId` | `ieee_address_to_short_id` |
+| `network_update` | `NetworkUpdate` | `network_update` |
 | `transmit` | `Transmit` | `transmit` |
+
+The actor builder records the backend's basic Network Update service declaration on the NCP
+handle. Coordinator startup reads it before starting its tasks. The receive-side APS indication
+identifies the owner of each request. Delegated requests use the Network Update message and the
+driver owns local MAC and network operations.
 
 ## Module Layout
 

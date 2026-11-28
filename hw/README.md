@@ -84,11 +84,17 @@ this operation and records a local error when the handoff fails. Drivers with ne
 firmware server nor the data required by the host select `AddressDiscoveryMode::Unavailable`; the
 coordinator reports the missing capability during setup.
 
-Firmware can serve ZDP Network Update requests and mark their indications as firmware-owned.
-Backends that delegate valid updates implement `Driver::network_update`. The operation uses the
-local network state to check supported channels and authorization before scanning or changing
-settings. Return the MAC energy measurements and transmission counters for a scan, or the
-appropriate outcome for a change. The application RSSI scan API serves a different purpose.
+Basic ZDP Network Updates are mandatory on 2.4 GHz. The default `Driver::basic_network_update_mode`
+expects firmware to serve them and mark their indications as firmware-owned. Backends that
+delegate basic updates declare `BasicNetworkUpdateMode::Delegated` and implement
+`Driver::network_update`. The coordinator still honors the per-indication flag for existing
+drivers. Declare `Unavailable` if a 2.4 GHz backend lacks both implementations, or `SubGhzOnly`
+if it cannot operate on 2.4 GHz. Coordinator setup rejects `Unavailable`. Delegated basic
+requests that encounter an unsupported hook raise a local coordinator network error.
+
+The update hook uses local network state to check supported channels and authorization before
+scanning or changing settings. Return the MAC scan status, energy measurements, and actual network
+transmission counters for a scan, or the appropriate outcome for a change.
 
 The coordinator scopes delegated firmware address handoffs and Network Updates to the network
 that delivered the request. The driver actor skips queued operations whose caller has gone away

@@ -14,8 +14,8 @@ use self::backup::{DumpDispatch, RestoreDispatch};
 use crate::common::message::Message;
 use crate::{
     AddressDiscovery, AddressDiscoveryMode, AddressDiscoveryRequest, BackupCapabilities,
-    ChannelMask, Error, FoundNetwork, NcpHandle, NetworkUpdateOutcome, NetworkUpdateRequest,
-    Operation, ScanDuration, ScannedChannel, ZdpOperationScope,
+    BasicNetworkUpdateMode, ChannelMask, Error, FoundNetwork, NcpHandle, NetworkUpdateOutcome,
+    NetworkUpdateRequest, Operation, ScanDuration, ScannedChannel, ZdpOperationScope,
 };
 
 mod backup;
@@ -79,6 +79,15 @@ pub trait Driver: Send + 'static {
         async { Err(Error::Unsupported(Operation::HandleAddressDiscovery)) }
     }
 
+    /// Declare how this backend provides basic ZDP Network Updates.
+    ///
+    /// By default firmware owns the service. A driver that delegates basic requests implements
+    /// [`Self::network_update`] and declares [`BasicNetworkUpdateMode::Delegated`]. The mode is
+    /// captured when building the actor. The indication still decides ownership per request.
+    fn basic_network_update_mode(&self) -> BasicNetworkUpdateMode {
+        BasicNetworkUpdateMode::Firmware
+    }
+
     /// Process a delegated ZDP Network Update on the local interfaces.
     ///
     /// Check supported channels, the pending authorized channel change, and the Trust Center
@@ -86,6 +95,8 @@ pub trait Driver: Send + 'static {
     /// network state. A successful change or a scan count of zero needs no notification. An energy
     /// scan report uses the actual MAC status, energy values, and network transmission counters.
     /// A driver that handles the request in firmware indicates firmware ownership in its APS event.
+    /// Basic requests are mandatory for 2.4 GHz backends. A backend may return unsupported for
+    /// enhanced requests when the enhanced server is absent.
     ///
     /// # Errors
     ///

@@ -51,9 +51,9 @@ pub use self::common::{
 pub use self::common::{
     AddressDiscovery, AddressDiscoveryCommand, AddressDiscoveryMode, AddressDiscoveryRequest,
     ApsdeEvent, AssociatedDevice, BackupCapabilities, BackupCoverage, BackupError, BackupExtension,
-    BackupSource, Channel, ChannelMask, DeviceBackup, DeviceEvent, Error, Event, FoundNetwork,
-    LinkKeyState, NETWORK_BACKUP_VERSION, NETWORK_KEY_LENGTH, NcpHandle, NetworkBackup,
-    NetworkDescriptor, NetworkEvent, NetworkKey, NetworkKeyState, NetworkParameters,
+    BackupSource, BasicNetworkUpdateMode, Channel, ChannelMask, DeviceBackup, DeviceEvent, Error,
+    Event, FoundNetwork, LinkKeyState, NETWORK_BACKUP_VERSION, NETWORK_KEY_LENGTH, NcpHandle,
+    NetworkBackup, NetworkDescriptor, NetworkEvent, NetworkKey, NetworkKeyState, NetworkParameters,
     NetworkUpdateCommand, NetworkUpdateOutcome, NetworkUpdateRejection, NetworkUpdateRequest,
     NetworkUpdateScan, Operation, RestoreFailureState, RestoreNetworkState, RestoreOptions,
     RestoreReport, RouteError, ScanDuration, ScannedChannel, TransmissionError, WeakNcpHandle,

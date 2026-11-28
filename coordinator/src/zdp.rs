@@ -68,7 +68,7 @@ impl Transceiver {
         inbox: WeakSender<Message>,
     ) -> Self {
         Self {
-            server: Server::new(ncp, aps.clone(), descriptor, inbox.clone()),
+            server: Server::new(ncp, aps.clone(), descriptor, inbox.clone(), events.clone()),
             events,
             responses: Registry::new(),
             submissions: Submissions::new(aps, inbox.clone(), MPSC_CHANNEL_SIZE),

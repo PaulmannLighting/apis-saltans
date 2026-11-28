@@ -23,10 +23,10 @@ use zb_core::types::ChannelsField;
 use zb_core::{ClusterSpecific, Endpoint, IeeeAddress, Profile};
 use zb_hw::{
     AddressDiscovery, AddressDiscoveryCommand, AddressDiscoveryMode, AddressDiscoveryRequest,
-    ApsdeEvent, AssociatedDevice, ChannelMask, Driver, Error as HardwareError, FoundNetwork,
-    NetworkUpdateCommand, NetworkUpdateOutcome, NetworkUpdateRejection, NetworkUpdateRequest,
-    NetworkUpdateScan, Operation, ScanDuration, ScannedChannel, TransmissionError,
-    ZdpOperationScope,
+    ApsdeEvent, AssociatedDevice, BasicNetworkUpdateMode, ChannelMask, Driver,
+    Error as HardwareError, FoundNetwork, NetworkUpdateCommand, NetworkUpdateOutcome,
+    NetworkUpdateRejection, NetworkUpdateRequest, NetworkUpdateScan, Operation, ScanDuration,
+    ScannedChannel, TransmissionError, ZdpOperationScope,
 };
 use zb_zdp::{
     ActiveEpReq, AppFlags, Clusters, Command, DeviceAndServiceDiscovery, Frame, NwkAddrReq,
@@ -64,6 +64,7 @@ struct DelayedEndpointDriver {
         NetworkUpdateOutcome,
     )>,
     discovery_mode: AddressDiscoveryMode,
+    basic_network_update_mode: BasicNetworkUpdateMode,
     native_discovery: Option<std::sync::mpsc::Sender<AddressDiscoveryRequest>>,
     endpoints: Option<Box<[SimpleDescriptor]>>,
     transmissions: Option<tokio::sync::mpsc::Sender<(DataRequest<Bytes>, u8)>>,
@@ -72,6 +73,10 @@ struct DelayedEndpointDriver {
 impl Driver for DelayedEndpointDriver {
     fn address_discovery_mode(&self) -> AddressDiscoveryMode {
         self.discovery_mode
+    }
+
+    fn basic_network_update_mode(&self) -> BasicNetworkUpdateMode {
+        self.basic_network_update_mode
     }
 
     async fn handle_address_discovery(
@@ -263,6 +268,7 @@ fn coordinator_reports_ncp_energy_measurements_for_delegated_network_updates() {
         let scan =
             NetworkUpdateScan::new(0, channels, 0x1234, 0x50, Box::new([0x18, 0x71])).unwrap();
         let driver = DelayedEndpointDriver {
+            basic_network_update_mode: BasicNetworkUpdateMode::Delegated,
             network_update: Some((sender, NetworkUpdateOutcome::Scan(scan))),
             ..DelayedEndpointDriver::default()
         };
@@ -376,6 +382,55 @@ fn coordinator_does_not_run_broadcast_scans_or_firmware_owned_network_updates() 
             ]
         ))
     );
+}
+
+#[test]
+fn missing_delegated_basic_network_update_reports_a_local_error() {
+    Runtime::new().unwrap().block_on(async {
+        for basic_network_update_mode in [
+            BasicNetworkUpdateMode::Firmware,
+            BasicNetworkUpdateMode::Delegated,
+        ] {
+            let (ncp, driver) = DelayedEndpointDriver {
+                basic_network_update_mode,
+                ..DelayedEndpointDriver::default()
+            }
+            .into_actor(NCP_CHANNEL_SIZE);
+            let _driver = tokio::spawn(driver);
+            let (aps, mut aps_messages) = channel(CHANNEL_SIZE);
+            let (inbox, mut messages) = channel(CHANNEL_SIZE);
+            let (events, mut event_receiver) = channel(CHANNEL_SIZE);
+            let mut actor = Transceiver::new(
+                ncp,
+                Aps::new(aps),
+                EventSink::new(events),
+                Descriptor::default(),
+                inbox.downgrade(),
+            );
+            let frame = Frame::<Command>::parse_with_cluster_id(
+                0x0038,
+                [SEQUENCE, 0, 8, 0, 0, 3, 1].into_iter(),
+            )
+            .unwrap()
+            .unwrap();
+            actor.handle_message_received(
+                received_request(frame, false),
+                true,
+                Some(ZdpOperationScope::default()),
+            );
+            assert!(matches!(
+                timeout(TEST_TIMEOUT, messages.recv()).await.unwrap(),
+                Some(Message::ServerOperationFinished { .. })
+            ));
+            assert!(matches!(
+                event_receiver.try_recv().unwrap(),
+                crate::Event::Network(crate::Network::Error(
+                    crate::NetworkError::BasicNetworkUpdateUnavailable
+                ))
+            ));
+            assert!(aps_messages.try_recv().is_err());
+        }
+    });
 }
 
 fn management_request_response(
@@ -921,6 +976,39 @@ fn coordinator_setup_rejects_a_driver_without_address_reply_ownership() {
         crate::Coordinator::start(ncp, Descriptor::default(), input, output),
         Err(HardwareError::Unsupported(Operation::AddressDiscovery))
     ));
+}
+
+#[test]
+fn coordinator_requires_a_basic_network_update_server_on_2_4_ghz() {
+    Runtime::new().unwrap().block_on(async {
+        for mode in [
+            BasicNetworkUpdateMode::Unavailable,
+            BasicNetworkUpdateMode::SubGhzOnly,
+        ] {
+            let driver = DelayedEndpointDriver {
+                basic_network_update_mode: mode,
+                ..DelayedEndpointDriver::default()
+            };
+            let (ncp, _driver) = driver.into_actor(NCP_CHANNEL_SIZE);
+            let (_hardware, input) = channel::<zb_hw::Event>(CHANNEL_SIZE);
+            let (output, _events) = channel(CHANNEL_SIZE);
+            let coordinator = crate::Coordinator::start_managed(
+                ncp,
+                Descriptor::default(),
+                input,
+                output,
+                crate::CoordinatorConfig::default(),
+            );
+            if mode == BasicNetworkUpdateMode::Unavailable {
+                assert!(matches!(
+                    coordinator,
+                    Err(HardwareError::Unsupported(Operation::BasicNetworkUpdate))
+                ));
+            } else {
+                assert!(coordinator.is_ok());
+            }
+        }
+    });
 }
 
 fn address_discovery_driver(max_asdu_length: usize) -> DelayedEndpointDriver {

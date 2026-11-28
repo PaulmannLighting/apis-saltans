@@ -58,6 +58,9 @@ pub enum Operation {
 
     /// Transmitting an APS frame.
     Transmit,
+
+    /// Providing basic ZDP Network Update service on 2.4 GHz.
+    BasicNetworkUpdate,
 }
 
 impl Display for Operation {
@@ -78,6 +81,7 @@ impl Display for Operation {
             Self::DumpNetwork => "dump network",
             Self::RestoreNetwork => "restore network",
             Self::Transmit => "APS transmission",
+            Self::BasicNetworkUpdate => "basic ZDP network update",
         })
     }
 }

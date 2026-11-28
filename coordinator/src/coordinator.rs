@@ -2,7 +2,7 @@ use std::fmt::Debug;
 
 use tokio::sync::mpsc::{Receiver, Sender};
 use zb_core::node::Descriptor;
-use zb_hw::{AddressDiscoveryMode, Error, NcpHandle, Operation};
+use zb_hw::{AddressDiscoveryMode, BasicNetworkUpdateMode, Error, NcpHandle, Operation};
 
 use crate::event::EventSink;
 use crate::mux::Mux;
@@ -144,6 +144,9 @@ impl Coordinator {
     {
         if ncp.address_discovery_mode() == AddressDiscoveryMode::Unavailable {
             return Err(Error::Unsupported(Operation::AddressDiscovery));
+        }
+        if ncp.basic_network_update_mode() == BasicNetworkUpdateMode::Unavailable {
+            return Err(Error::Unsupported(Operation::BasicNetworkUpdate));
         }
         let events = EventSink::new(events_out);
         let runtime = CoordinatorRuntime::new(events.clone());

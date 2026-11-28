@@ -29,13 +29,14 @@ use crate::{
     AddressDiscovery, AddressDiscoveryRequest, BackupCapabilities, Error, NetworkBackup,
     NetworkUpdateOutcome, NetworkUpdateRequest, RestoreOptions, RestoreReport,
 };
-use crate::{AddressDiscoveryMode, ZdpOperationScope};
+use crate::{AddressDiscoveryMode, BasicNetworkUpdateMode, ZdpOperationScope};
 
 /// A handle on the NCP driver actor.
 #[derive(Clone, Debug)]
 pub struct NcpHandle {
     sender: Sender<Message>,
     address_discovery_mode: AddressDiscoveryMode,
+    basic_network_update_mode: BasicNetworkUpdateMode,
     zdp_operation_scope: Option<ZdpOperationScope>,
 }
 
@@ -44,11 +45,13 @@ impl NcpHandle {
     pub(crate) fn channel(
         capacity: NonZeroUsize,
         address_discovery_mode: AddressDiscoveryMode,
+        basic_network_update_mode: BasicNetworkUpdateMode,
     ) -> (Self, Receiver<Message>) {
         let (sender, receiver) = tokio::sync::mpsc::channel(capacity.get());
         let handle = Self {
             sender,
             address_discovery_mode,
+            basic_network_update_mode,
             zdp_operation_scope: None,
         };
         (handle, receiver)
@@ -65,6 +68,7 @@ impl NcpHandle {
         WeakNcpHandle {
             sender: self.sender.downgrade(),
             address_discovery_mode: self.address_discovery_mode,
+            basic_network_update_mode: self.basic_network_update_mode,
             zdp_operation_scope: self.zdp_operation_scope.clone(),
         }
     }
@@ -244,6 +248,12 @@ impl NcpHandle {
         self.address_discovery_mode
     }
 
+    /// Return the backend's basic ZDP Network Update service declaration.
+    #[must_use]
+    pub const fn basic_network_update_mode(&self) -> BasicNetworkUpdateMode {
+        self.basic_network_update_mode
+    }
+
     /// Read the local neighbor table and APS payload budget for a ZDP address response.
     ///
     /// # Errors
@@ -394,6 +404,7 @@ impl NcpHandle {
 pub struct WeakNcpHandle {
     sender: WeakSender<Message>,
     address_discovery_mode: AddressDiscoveryMode,
+    basic_network_update_mode: BasicNetworkUpdateMode,
     zdp_operation_scope: Option<ZdpOperationScope>,
 }
 
@@ -404,6 +415,7 @@ impl WeakNcpHandle {
         Some(NcpHandle {
             sender: self.sender.upgrade()?,
             address_discovery_mode: self.address_discovery_mode,
+            basic_network_update_mode: self.basic_network_update_mode,
             zdp_operation_scope: self.zdp_operation_scope.clone(),
         })
     }

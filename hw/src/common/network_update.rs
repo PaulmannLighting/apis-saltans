@@ -2,6 +2,23 @@ use zb_aps::apsde::NetworkAddress;
 use zb_core::types::ChannelsField;
 use zb_zdp::{MgmtNwkEnhancedUpdateReq, MgmtNwkUpdateReq, ScanDuration, Status};
 
+/// How this backend provides basic ZDP Network Update service on 2.4 GHz.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum BasicNetworkUpdateMode {
+    /// Firmware implements basic Network Updates and normally retains their ownership.
+    #[default]
+    Firmware,
+
+    /// The backend delegates basic Network Updates and implements the driver hook.
+    Delegated,
+
+    /// The 2.4 GHz backend provides neither firmware nor delegated processing.
+    Unavailable,
+
+    /// The backend only operates on Sub-GHz networks, where basic updates are not mandatory.
+    SubGhzOnly,
+}
+
 /// One of the ZDP commands that can scan channels or change network settings.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum NetworkUpdateCommand {

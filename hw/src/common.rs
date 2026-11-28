@@ -23,8 +23,8 @@ pub use self::message::{
 };
 pub use self::ncp_handle::{NcpHandle, WeakNcpHandle};
 pub use self::network_update::{
-    NetworkUpdateCommand, NetworkUpdateOutcome, NetworkUpdateRejection, NetworkUpdateRequest,
-    NetworkUpdateScan,
+    BasicNetworkUpdateMode, NetworkUpdateCommand, NetworkUpdateOutcome, NetworkUpdateRejection,
+    NetworkUpdateRequest, NetworkUpdateScan,
 };
 pub use self::zdp_operation_scope::ZdpOperationScope;
 

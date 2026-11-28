@@ -151,8 +151,11 @@ where
     /// Return the opaque handle and unspawned future owning this driver.
     /// The future resolves with the driver when every strong handle has been dropped.
     pub fn build(self) -> (NcpHandle, impl Future<Output = D> + Send) {
-        let (handle, receiver) =
-            NcpHandle::channel(self.capacity, self.driver.address_discovery_mode());
+        let (handle, receiver) = NcpHandle::channel(
+            self.capacity,
+            self.driver.address_discovery_mode(),
+            self.driver.basic_network_update_mode(),
+        );
         (handle, serve::<D, Dump, Restore>(self.driver, receiver))
     }
 }

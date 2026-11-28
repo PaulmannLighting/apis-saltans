@@ -33,4 +33,8 @@ pub enum Error {
     /// The hardware event stream closed and the coordinator runtime can no longer make progress.
     #[error("hardware event stream closed")]
     HardwareEventStreamClosed,
+
+    /// The driver delegated a mandatory basic ZDP Network Update without providing its hook.
+    #[error("driver cannot process a delegated basic ZDP Network Update")]
+    BasicNetworkUpdateUnavailable,
 }

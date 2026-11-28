@@ -32,9 +32,10 @@ use super::match_desc::{
 use super::node_desc::{
     Action as NodeDescAction, action as node_desc_action, response_tlvs, unavailable_child_status,
 };
-use crate::Error;
 use crate::aps::{Aps, Metadata, TransmissionResponse};
+use crate::event::EventSink;
 use crate::runtime::spawn;
+use crate::{Error, Event, Network, NetworkError};
 
 /// Cloneable context used by bounded background ZDP request-serving operations.
 #[derive(Clone, Debug)]
@@ -43,6 +44,7 @@ pub(super) struct Server {
     aps: Aps,
     descriptor: Descriptor,
     inbox: WeakSender<Message>,
+    events: EventSink,
 }
 
 /// A received ZDP request that may require asynchronous NCP or APS work.
@@ -62,12 +64,14 @@ impl Server {
         aps: Aps,
         descriptor: Descriptor,
         inbox: WeakSender<Message>,
+        events: EventSink,
     ) -> Self {
         Self {
             ncp,
             aps,
             descriptor,
             inbox,
+            events,
         }
     }
 
@@ -248,6 +252,17 @@ impl Server {
                 }
                 Err(zb_hw::Error::Unsupported(Operation::NetworkUpdate)) if enhanced => {
                     (Status::NotSupported.into(), 0, 0, 0, ByteSizedVec::new())
+                }
+                Err(zb_hw::Error::Unsupported(
+                    Operation::NetworkUpdate | Operation::BasicNetworkUpdate,
+                )) if !enhanced => {
+                    error!(
+                        "Driver cannot process a delegated basic ZDP Network Update from {source:?}"
+                    );
+                    self.events.emit(Event::Network(Network::Error(
+                        NetworkError::BasicNetworkUpdateUnavailable,
+                    )));
+                    return;
                 }
                 Err(error) => {
                     error!(
