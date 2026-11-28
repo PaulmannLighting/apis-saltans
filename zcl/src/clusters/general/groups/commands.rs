@@ -33,7 +33,7 @@ zcl_command_enum! {
     RemoveAllGroups(RemoveAllGroups),
     AddGroupIfIdentifying(AddGroupIfIdentifying, read_with_names),
     AddGroupResponse(AddGroupResponse),
-    ViewGroupResponse(ViewGroupResponse, read_with_names),
+    ViewGroupResponse(ViewGroupResponse, read_frame_with_names),
     GetGroupMembershipResponse(GetGroupMembershipResponse),
     RemoveGroupResponse(RemoveGroupResponse),
 }
@@ -101,6 +101,32 @@ mod tests {
         assert!(command.group_name().is_err());
         assert!(command.to_le_stream().eq(WIRE[3..].iter().copied()));
         assert!(AddGroup::from_le_stream([0x34, 0x12, 0xff].into_iter()).is_none());
+    }
+
+    #[test]
+    fn view_group_frames_reject_bytes_after_the_name() {
+        use crate::Frame;
+
+        const GROUPS: u16 = 0x0004;
+        const HEADER: [u8; 3] = [0x09, 0x42, 0x01];
+        const FAILED: [u8; 4] = [0x8b, 0x34, 0x12, 0];
+        const SUCCEEDED: [u8; 5] = [0, 0x34, 0x12, 1, 0xe9];
+        const TRAILING: u8 = 0xaa;
+
+        let failed = HEADER.into_iter().chain(FAILED);
+        assert!(Frame::parse(GROUPS, failed.clone()).is_ok());
+        assert!(Frame::parse(GROUPS, failed.chain([TRAILING])).is_err());
+
+        let latin1 = |octets: &[u8]| Some(octets.len());
+        let succeeded = HEADER.into_iter().chain(SUCCEEDED);
+        assert!(Frame::parse_with_name_decoder(GROUPS, succeeded.clone(), &latin1).is_ok());
+        let trailing = succeeded.chain([TRAILING]);
+        assert!(Frame::parse_with_name_decoder(GROUPS, trailing.clone(), &latin1).is_err());
+        assert!(Frame::parse_with_encoded_names(GROUPS, trailing).is_err());
+
+        let mut stream = FAILED.into_iter().chain([TRAILING]);
+        assert!(ViewGroupResponse::from_le_stream(&mut stream).is_some());
+        assert_eq!(stream.next(), Some(TRAILING));
     }
 
     #[test]

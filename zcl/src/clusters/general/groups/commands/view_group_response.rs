@@ -113,7 +113,15 @@ impl TryFrom<ResponseFields> for ViewGroupResponse {
 }
 
 impl ViewGroupResponse {
-    pub(crate) fn read_with_names<I>(mut bytes: I, names: NameValidation<'_>) -> Option<Self>
+    pub(crate) fn read_frame_with_names<I>(mut bytes: I, names: NameValidation<'_>) -> Option<Self>
+    where
+        I: Iterator<Item = u8>,
+    {
+        let response = Self::read_with_names(&mut bytes, names)?;
+        bytes.next().is_none().then_some(response)
+    }
+
+    fn read_with_names<I>(mut bytes: I, names: NameValidation<'_>) -> Option<Self>
     where
         I: Iterator<Item = u8>,
     {
