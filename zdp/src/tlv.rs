@@ -18,6 +18,8 @@ const CHANNEL_PAGE_BYTES: usize = 4;
 const BEACON_RESULTS_TAG: u8 = 1;
 const POTENTIAL_PARENTS_TAG: u8 = 2;
 const MAX_POTENTIAL_PARENTS: u8 = 5;
+const MAX_INITIAL_JOIN_METHOD: u8 = 3;
+const MAX_ACTIVE_LINK_KEY_TYPE: u8 = 4;
 
 /// A local TLV whose tag and value layout are defined by its ZDP cluster.
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
@@ -239,7 +241,17 @@ fn valid_local_value(cluster: u16, tag: u8, value: &[u8]) -> bool {
         (0x0041, 0) => Some(1),
         (0x0042, 0) => Some(EUI64_BYTES),
         // Selected key negotiation method and device authentication level.
-        (0x0045 | 0x8002 | 0x8042, 0) => Some(EUI64_BYTES + 2),
+        (0x0045 | 0x8002, 0) => Some(EUI64_BYTES + 2),
+        (0x8042, 0) => {
+            let &[join_method, link_key_type, ..] = value.get(EUI64_BYTES..).unwrap_or_default()
+            else {
+                return false;
+            };
+            if join_method > MAX_INITIAL_JOIN_METHOD || link_key_type > MAX_ACTIVE_LINK_KEY_TYPE {
+                return false;
+            }
+            Some(EUI64_BYTES + 2)
+        }
         (0x0046, 0) => counted_length(value, 0, EUI64_BYTES),
         // APS frame counter challenge and response.
         (0x0047, 0) => Some(EUI64_BYTES + 8),
