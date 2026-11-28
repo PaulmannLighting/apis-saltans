@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use tokio::sync::mpsc::Receiver;
-use zb_aps::apsde::DataRequest;
+use zb_aps::apsde::{DataRequest, NetworkAddress};
 use zb_core::IeeeAddress;
 use zb_core::short_id::Device;
 use zb_zdp::SimpleDescriptor;
@@ -12,7 +12,8 @@ pub use self::backup::{ActorBuilder, BackupDisabled, BackupEnabled, NetworkDump,
 use self::backup::{DumpDispatch, RestoreDispatch};
 use crate::common::message::Message;
 use crate::{
-    BackupCapabilities, ChannelMask, Error, FoundNetwork, NcpHandle, ScanDuration, ScannedChannel,
+    AddressDiscovery, BackupCapabilities, ChannelMask, Error, FoundNetwork, NcpHandle, Operation,
+    ScanDuration, ScannedChannel,
 };
 
 mod backup;
@@ -30,6 +31,23 @@ pub trait Driver: Send + 'static {
     ///
     /// Returns an error if the NCP cannot provide its local endpoint descriptors.
     fn get_endpoints(&self) -> impl Future<Output = Result<Box<[SimpleDescriptor]>, Error>> + Send;
+
+    /// Read the local neighbor table and available APS payload length for a ZDP address response.
+    ///
+    /// Drivers that delegate address discovery replies to the host can implement this operation
+    /// to support extended responses and ensure that lookups only match local or End Device
+    /// neighbor addresses. The ASDU budget must account for the security and routing overhead
+    /// for a unicast ZDP response to the given destination.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Unsupported`] by default, or a backend error if the operation fails.
+    fn address_discovery(
+        &mut self,
+        _destination: NetworkAddress,
+    ) -> impl Future<Output = Result<AddressDiscovery, Error>> + Send {
+        async { Err(Error::Unsupported(Operation::AddressDiscovery)) }
+    }
 
     /// Get the PAN ID of the network.
     ///
@@ -223,6 +241,14 @@ where
             Message::RouteRequest { radius, response } => {
                 response
                     .send(driver.route_request(radius).await)
+                    .unwrap_or_else(drop);
+            }
+            Message::AddressDiscovery {
+                destination,
+                response,
+            } => {
+                response
+                    .send(driver.address_discovery(destination).await)
                     .unwrap_or_else(drop);
             }
             Message::TranslateIeeeAddress { short_id, response } => {

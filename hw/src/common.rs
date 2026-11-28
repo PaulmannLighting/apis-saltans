@@ -2,6 +2,7 @@
 
 //! Common hardware abstraction types shared by drivers and coordinators.
 
+pub use self::address_discovery::{AddressDiscovery, AssociatedDevice};
 pub use self::backup::{
     BackupCapabilities, BackupCoverage, BackupError, BackupExtension, BackupSource, DeviceBackup,
     LinkKeyState, NETWORK_BACKUP_VERSION, NETWORK_KEY_LENGTH, NetworkBackup, NetworkKey,
@@ -19,6 +20,7 @@ pub use self::message::{
 };
 pub use self::ncp_handle::{NcpHandle, WeakNcpHandle};
 
+mod address_discovery;
 mod backup;
 #[cfg(feature = "driver")]
 mod driver;

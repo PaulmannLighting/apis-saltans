@@ -307,6 +307,10 @@ already occupied, the new request is logged and dropped rather than allowing wor
 bound. A recognized request is dispatched only when the hardware backend marks its ZDO response as
 application-owned; otherwise the NCP remains responsible for any response.
 
+Extended address discovery uses the NCP snapshot returned by `NcpHandle::address_discovery`.
+The server starts at the requested index in the snapshot's End Device entries and sizes the page
+to the unfragmented APS payload budget for the response destination.
+
 `server_operations::ServerOperations` owns inbound task admission, operation IDs, completion
 retirement, and cancellation. `submission::Submissions` separately owns outbound handoff admission,
 IDs, caller channels, and correlation cleanup. Both retain their ID counters across cancellation

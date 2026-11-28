@@ -69,6 +69,12 @@ destination, source endpoint, status, and backend-defined transmission timestamp
 The common `Error` type implements `std::error::Error`. Backend-specific failures retain their
 source, while a stopped driver actor is represented by `Error::ActorUnavailable`.
 
+Backends that ask the coordinator to answer ZDP Network Address and IEEE Address requests can
+implement `Driver::address_discovery`. Return the local IEEE address, the neighbor table's End
+Device entries in report order, and the maximum unfragmented APS payload for a ZDP reply to the
+given destination. This enables the coordinator to build extended replies within the NCP's payload
+budget. Firmware that serves these requests itself can leave the optional method at its default.
+
 ### Hardware Events
 
 Hardware events are grouped by their protocol responsibility:

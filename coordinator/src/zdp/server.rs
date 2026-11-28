@@ -7,7 +7,7 @@ use zb_aps::apsde::{IndividualEndpoint, NetworkAddress, NetworkDestination, Requ
 use zb_core::node::Descriptor;
 use zb_core::short_id::Device;
 use zb_core::{ByteSizedVec, ClusterSpecific, Endpoint, IeeeAddress, Profile};
-use zb_hw::NcpHandle;
+use zb_hw::{AddressDiscovery, NcpHandle, Operation};
 use zb_zdp::{
     ActiveEpReq, ActiveEpRsp, AddressResponseFailure, Command, DeviceAndServiceDiscovery, Frame,
     IeeeAddrReq, IeeeAddrRsp, IeeeAddrRspResponse, MatchDescReq, MatchDescRsp,
@@ -19,8 +19,8 @@ use zb_zdp::{
 
 use super::Message;
 use super::discovery::{
-    DescriptorTarget, LOCAL_NWK_ADDRESS, active_endpoints, descriptor_target, matching_server_mask,
-    simple_descriptor,
+    DescriptorTarget, LOCAL_NWK_ADDRESS, active_endpoints, associated_device_page,
+    descriptor_target, matching_server_mask, simple_descriptor,
 };
 use super::match_desc::{
     Action as MatchDescAction, action as match_desc_action, local_response as local_match_response,
@@ -79,7 +79,8 @@ impl Server {
 
         match command {
             Command::DeviceAndServiceDiscovery(DeviceAndServiceDiscovery::NwkAddrReq(request)) => {
-                self.handle_nwk_addr_req(source, sequence, *request).await;
+                self.handle_nwk_addr_req(source, request_was_broadcast, sequence, *request)
+                    .await;
             }
             Command::DeviceAndServiceDiscovery(DeviceAndServiceDiscovery::IeeeAddrReq(request)) => {
                 self.handle_ieee_addr_req(source, sequence, *request).await;
@@ -175,61 +176,141 @@ impl Server {
         }
     }
 
-    async fn handle_nwk_addr_req(&self, source: NetworkAddress, seq: u8, request: NwkAddrReq) {
+    async fn handle_nwk_addr_req(
+        &self,
+        source: NetworkAddress,
+        broadcast: bool,
+        seq: u8,
+        request: NwkAddrReq,
+    ) {
         let ieee_addr_remote_dev = request.ieee_addr();
-        let address = self.resolve_nwk_address(ieee_addr_remote_dev).await;
+        let discovery = self.address_discovery(source).await;
+        let address = if let Some(discovery) = &discovery {
+            if ieee_addr_remote_dev == discovery.local_ieee_address {
+                Ok(LOCAL_NWK_ADDRESS)
+            } else {
+                discovery
+                    .associated_devices
+                    .iter()
+                    .find(|device| device.ieee_address == ieee_addr_remote_dev)
+                    .map(|device| device.short_id.as_u16())
+                    .ok_or(Status::DeviceNotFound)
+            }
+        } else {
+            self.resolve_nwk_address(ieee_addr_remote_dev).await
+        };
         let response = match (address, request.request_type()) {
+            (Err(_), _) | (_, Err(_)) if broadcast => return,
+            (Err(status), _) => Err(AddressResponseFailure {
+                status,
+                ieee_addr_remote_dev,
+                nwk_addr_remote_dev: AddressResponseFailure::UNKNOWN_NETWORK_ADDRESS,
+            }),
+            (Ok(nwk_addr_remote_dev), Err(_)) => Err(AddressResponseFailure {
+                status: Status::InvalidRequestType,
+                ieee_addr_remote_dev,
+                nwk_addr_remote_dev,
+            }),
             (Ok(nwk_addr_remote_dev), Ok(RequestType::SingleDeviceResponse)) => {
                 Ok(NwkAddrRspResponse::Single {
                     ieee_addr_remote_dev,
                     nwk_addr_remote_dev,
                 })
             }
-            (address, request_type) => Err(AddressResponseFailure {
-                status: match (address, request_type) {
-                    (Err(status), _) => status,
-                    (_, Ok(RequestType::ExtendedResponse)) => Status::NotSupported,
-                    _ => Status::InvalidRequestType,
-                },
-                ieee_addr_remote_dev,
-                nwk_addr_remote_dev: address
-                    .unwrap_or(AddressResponseFailure::UNKNOWN_NETWORK_ADDRESS),
-            }),
+            (Ok(_), Ok(RequestType::ExtendedResponse)) => {
+                let Some(discovery) = discovery.as_ref() else {
+                    warn!("NCP address discovery is unavailable for an extended NWK_addr_rsp");
+                    return;
+                };
+                let start_index = request.start_index();
+                let Some(devices) = associated_device_page(discovery, start_index) else {
+                    return;
+                };
+                Ok(NwkAddrRspResponse::Extended {
+                    ieee_addr_remote_dev: discovery.local_ieee_address,
+                    nwk_addr_remote_dev: LOCAL_NWK_ADDRESS,
+                    start_index,
+                    nwk_addr_assoc_dev_list: devices,
+                })
+            }
         };
 
-        self.respond_to_source(source, seq, NwkAddrRsp::new(response), "NWK_addr_rsp")
+        self.respond_to_source(source, seq, NwkAddrRsp::new(response), NwkAddrRsp::NAME)
             .await;
     }
 
     async fn handle_ieee_addr_req(&self, source: NetworkAddress, seq: u8, request: IeeeAddrReq) {
         let nwk_addr_remote_dev = request.nwk_addr_of_interest();
-        let address = self.resolve_ieee_address(nwk_addr_remote_dev).await;
+        let discovery = self.address_discovery(source).await;
+        let address = if let Some(discovery) = &discovery {
+            if nwk_addr_remote_dev == LOCAL_NWK_ADDRESS {
+                Ok(discovery.local_ieee_address)
+            } else {
+                discovery
+                    .associated_devices
+                    .iter()
+                    .find(|device| device.short_id.as_u16() == nwk_addr_remote_dev)
+                    .map(|device| device.ieee_address)
+                    .ok_or(Status::DeviceNotFound)
+            }
+        } else {
+            self.resolve_ieee_address(nwk_addr_remote_dev).await
+        };
         let response = match (address, RequestType::try_from(request.request_type())) {
+            (Err(status), _) => Err(AddressResponseFailure {
+                status,
+                ieee_addr_remote_dev: AddressResponseFailure::UNKNOWN_IEEE_ADDRESS,
+                nwk_addr_remote_dev,
+            }),
+            (Ok(_), Err(_)) => Err(AddressResponseFailure {
+                status: Status::InvalidRequestType,
+                ieee_addr_remote_dev: if let Some(discovery) = &discovery {
+                    discovery.local_ieee_address
+                } else {
+                    self.ncp
+                        .get_ieee_address()
+                        .await
+                        .unwrap_or(AddressResponseFailure::UNKNOWN_IEEE_ADDRESS)
+                },
+                nwk_addr_remote_dev: LOCAL_NWK_ADDRESS,
+            }),
             (Ok(ieee_addr_remote_dev), Ok(RequestType::SingleDeviceResponse)) => {
                 Ok(IeeeAddrRspResponse::Single {
                     ieee_addr_remote_dev,
                     nwk_addr_remote_dev,
                 })
             }
-            (Ok(_), Err(_)) => Err(AddressResponseFailure {
-                status: Status::InvalidRequestType,
-                ieee_addr_remote_dev: self
-                    .ncp
-                    .get_ieee_address()
-                    .await
-                    .unwrap_or(AddressResponseFailure::UNKNOWN_IEEE_ADDRESS),
-                nwk_addr_remote_dev: LOCAL_NWK_ADDRESS,
-            }),
-            (address, _) => Err(AddressResponseFailure {
-                status: address.err().unwrap_or(Status::NotSupported),
-                ieee_addr_remote_dev: address
-                    .unwrap_or(AddressResponseFailure::UNKNOWN_IEEE_ADDRESS),
-                nwk_addr_remote_dev,
-            }),
+            (Ok(_), Ok(RequestType::ExtendedResponse)) => {
+                let Some(discovery) = discovery.as_ref() else {
+                    warn!("NCP address discovery is unavailable for an extended IEEE_addr_rsp");
+                    return;
+                };
+                let start_index = request.start_index();
+                let Some(devices) = associated_device_page(discovery, start_index) else {
+                    return;
+                };
+                Ok(IeeeAddrRspResponse::Extended {
+                    ieee_addr_remote_dev: discovery.local_ieee_address,
+                    nwk_addr_remote_dev: LOCAL_NWK_ADDRESS,
+                    start_index,
+                    nwk_addr_assoc_dev_list: devices,
+                })
+            }
         };
 
-        self.respond_to_source(source, seq, IeeeAddrRsp::new(response), "IEEE_addr_rsp")
+        self.respond_to_source(source, seq, IeeeAddrRsp::new(response), IeeeAddrRsp::NAME)
             .await;
+    }
+
+    async fn address_discovery(&self, source: NetworkAddress) -> Option<AddressDiscovery> {
+        match self.ncp.address_discovery(source).await {
+            Ok(discovery) => Some(discovery),
+            Err(zb_hw::Error::Unsupported(Operation::AddressDiscovery)) => None,
+            Err(error) => {
+                warn!("Failed to read NCP address discovery data: {error}");
+                None
+            }
+        }
     }
 
     async fn handle_power_desc_req(&self, source: NetworkAddress, seq: u8, request: PowerDescReq) {
@@ -337,7 +418,7 @@ impl Server {
         match descriptor_target(nwk_address) {
             DescriptorTarget::Local => self.ncp.get_ieee_address().await,
             DescriptorTarget::Remote(device) => self.ncp.short_id_to_ieee_address(device).await,
-            DescriptorTarget::Invalid => return Err(Status::InvalidRequestType),
+            DescriptorTarget::Invalid => return Err(Status::DeviceNotFound),
         }
         .map_err(|_| Status::DeviceNotFound)
     }

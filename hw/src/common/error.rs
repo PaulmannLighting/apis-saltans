@@ -41,6 +41,9 @@ pub enum Operation {
     /// Resolving an IEEE address to a short address.
     IeeeAddressToShortId,
 
+    /// Reading the neighbor table and reply payload budget for address discovery.
+    AddressDiscovery,
+
     /// Exporting core network state.
     DumpNetwork,
 
@@ -63,6 +66,7 @@ impl Display for Operation {
             Self::RouteRequest => "route request",
             Self::ShortIdToIeeeAddress => "short ID to IEEE address translation",
             Self::IeeeAddressToShortId => "IEEE address to short ID translation",
+            Self::AddressDiscovery => "address discovery",
             Self::DumpNetwork => "dump network",
             Self::RestoreNetwork => "restore network",
             Self::Transmit => "APS transmission",

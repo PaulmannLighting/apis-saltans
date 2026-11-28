@@ -3,10 +3,16 @@
 use zb_core::node::{Descriptor, ServerMask};
 use zb_core::short_id::{Device, ShortId};
 use zb_core::{ByteSizedVec, Endpoint};
+use zb_hw::AddressDiscovery;
 use zb_zdp::{SimpleDescriptor, Status};
 
 /// Coordinator network address.
 pub(super) const LOCAL_NWK_ADDRESS: u16 = ShortId::Coordinator.as_u16();
+
+// Sequence number, status, IEEE address, network address, and count.
+const EMPTY_ADDRESS_RESPONSE_LENGTH: usize = 1 + 1 + 8 + 2 + 1;
+const START_INDEX_LENGTH: usize = 1;
+const SHORT_ADDRESS_LENGTH: usize = 2;
 
 /// The node targeted by a descriptor discovery request.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -19,6 +25,26 @@ pub(super) enum DescriptorTarget {
 
     /// The request contains a reserved or broadcast address.
     Invalid,
+}
+
+/// Select complete End Device entries that fit in a single extended address response.
+pub(super) fn associated_device_page(
+    discovery: &AddressDiscovery,
+    start_index: u8,
+) -> Option<Box<ByteSizedVec<u16>>> {
+    let remaining = discovery
+        .max_asdu_length
+        .get()
+        .checked_sub(EMPTY_ADDRESS_RESPONSE_LENGTH)?;
+    let capacity = remaining.saturating_sub(START_INDEX_LENGTH) / SHORT_ADDRESS_LENGTH;
+    let devices = discovery
+        .associated_devices
+        .iter()
+        .skip(usize::from(start_index))
+        .take(capacity.min(usize::from(u8::MAX)))
+        .map(|device| device.short_id.as_u16())
+        .collect();
+    Some(Box::new(devices))
 }
 
 /// Classify a descriptor request's network address of interest.

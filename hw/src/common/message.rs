@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use tokio::sync::oneshot::Sender;
-use zb_aps::apsde::DataRequest;
+use zb_aps::apsde::{DataRequest, NetworkAddress};
 use zb_core::IeeeAddress;
 use zb_core::short_id::Device;
 use zb_zdp::SimpleDescriptor;
@@ -13,7 +13,7 @@ pub use self::found_network::{FoundNetwork, NetworkDescriptor};
 pub use self::scan_duration::ScanDuration;
 pub use self::scanned_channel::ScannedChannel;
 use crate::common::Error;
-use crate::{BackupCapabilities, NetworkBackup, RestoreOptions, RestoreReport};
+use crate::{AddressDiscovery, BackupCapabilities, NetworkBackup, RestoreOptions, RestoreReport};
 
 mod channel;
 mod channel_mask;
@@ -51,6 +51,14 @@ pub enum Message {
     GetEndpoints {
         /// One-shot channel used to return local simple descriptors or a driver error.
         response: Sender<Result<Box<[SimpleDescriptor]>, Error>>,
+    },
+
+    /// Read the local neighbor table and APS payload budget for an address response.
+    AddressDiscovery {
+        /// Destination of the ZDP address response.
+        destination: NetworkAddress,
+        /// One-shot lookup result.
+        response: Sender<Result<AddressDiscovery, Error>>,
     },
 
     /// Return the PAN ID.

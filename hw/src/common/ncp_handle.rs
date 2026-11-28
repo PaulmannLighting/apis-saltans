@@ -11,7 +11,7 @@ use tokio::sync::mpsc::{Sender, WeakSender};
 #[cfg(feature = "coordinator")]
 use tokio::sync::oneshot::channel;
 #[cfg(feature = "coordinator")]
-use zb_aps::apsde::DataRequest;
+use zb_aps::apsde::{DataRequest, NetworkAddress};
 #[cfg(feature = "coordinator")]
 use zb_core::IeeeAddress;
 #[cfg(feature = "coordinator")]
@@ -25,7 +25,9 @@ use super::message::RestoreRequest;
 #[cfg(feature = "coordinator")]
 use super::message::{ChannelMask, FoundNetwork, ScanDuration, ScannedChannel};
 #[cfg(feature = "coordinator")]
-use crate::{BackupCapabilities, Error, NetworkBackup, RestoreOptions, RestoreReport};
+use crate::{
+    AddressDiscovery, BackupCapabilities, Error, NetworkBackup, RestoreOptions, RestoreReport,
+};
 
 /// A handle on the NCP driver actor.
 #[derive(Clone, Debug)]
@@ -218,6 +220,25 @@ impl NcpHandle {
         let (response, receiver) = channel();
         self.send(Message::RouteRequest { radius, response })
             .await?;
+        receiver.await?
+    }
+
+    /// Read the local neighbor table and APS payload budget for a ZDP address response.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the operation is unavailable or fails.
+    #[cfg(feature = "coordinator")]
+    pub async fn address_discovery(
+        &self,
+        destination: NetworkAddress,
+    ) -> Result<AddressDiscovery, Error> {
+        let (response, receiver) = channel();
+        self.send(Message::AddressDiscovery {
+            destination,
+            response,
+        })
+        .await?;
         receiver.await?
     }
 
