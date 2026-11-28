@@ -2,11 +2,11 @@
 
 use zb_core::Cluster;
 use zb_core::types::{String, Uint8, Uint16};
-use zb_core::units::Mireds;
 
 pub use self::color_capabilities::ColorCapabilities;
 pub use self::color_loop_direction::ColorLoopDirection;
 pub use self::color_mode::ColorMode;
+pub use self::color_temperature_mireds::ColorTemperatureMireds;
 pub use self::drift_compensation::DriftCompensation;
 pub use self::enhanced_color_mode::EnhancedColorMode;
 pub use self::options::Options;
@@ -16,6 +16,7 @@ use crate::macros::zcl_attributes;
 mod color_capabilities;
 mod color_loop_direction;
 mod color_mode;
+mod color_temperature_mireds;
 mod drift_compensation;
 mod enhanced_color_mode;
 mod options;
@@ -39,7 +40,7 @@ zcl_attributes! {
     /// The drift compensation text for the light.
     CompensationText = 0x0006: String<254> { R },
     /// The color temperature of the light in mireds.
-    ColorTemperature = 0x0007: Mireds { R, P, S },
+    ColorTemperature = 0x0007: ColorTemperatureMireds { R, P, S },
     /// The color mode of the light.
     ColorMode = 0x0008: ColorMode { R },
     /// Commissioning options.
