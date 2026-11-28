@@ -148,10 +148,12 @@ impl Coordinator {
         if ncp.basic_network_update_mode() == BasicNetworkUpdateMode::Unavailable {
             return Err(Error::Unsupported(Operation::BasicNetworkUpdate));
         }
+        let aps_owner = ncp.claim_aps_session()?;
+        let aps_session = aps_owner.session();
         let events = EventSink::new(events_out);
-        let runtime = CoordinatorRuntime::new(events.clone());
+        let runtime = CoordinatorRuntime::new_with_aps_session(events.clone(), Some(aps_owner));
         let coordinator = runtime.enter(|| {
-            let aps = aps::Transceiver::spawn(ncp.clone(), &config);
+            let aps = aps::Transceiver::spawn(ncp.clone(), aps_session, &config);
             let zcl = zcl::Transceiver::spawn(aps.clone(), events.clone(), &config);
             let ota = Server::spawn(ncp.clone(), zcl.clone(), &config);
             let zdp = zdp::Transceiver::spawn(

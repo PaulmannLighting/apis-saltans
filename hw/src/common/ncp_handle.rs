@@ -25,16 +25,22 @@ use super::message::RestoreRequest;
 #[cfg(feature = "coordinator")]
 use super::message::{ChannelMask, FoundNetwork, ScanDuration, ScannedChannel};
 #[cfg(feature = "coordinator")]
+use super::{aps_session::ApsSessions, message::ReservedApsRequest};
+#[cfg(feature = "coordinator")]
 use crate::{
     AddressDiscovery, AddressDiscoveryRequest, BackupCapabilities, Error, NetworkBackup,
     NetworkUpdateOutcome, NetworkUpdateRequest, RestoreOptions, RestoreReport,
 };
 use crate::{AddressDiscoveryMode, BasicNetworkUpdateMode, ZdpOperationScope};
+#[cfg(feature = "coordinator")]
+use crate::{ApsReservation, ApsSessionGuard};
 
 /// A handle on the NCP driver actor.
 #[derive(Clone, Debug)]
 pub struct NcpHandle {
     sender: Sender<Message>,
+    #[cfg(feature = "coordinator")]
+    aps_sessions: ApsSessions,
     address_discovery_mode: AddressDiscoveryMode,
     basic_network_update_mode: BasicNetworkUpdateMode,
     zdp_operation_scope: Option<ZdpOperationScope>,
@@ -50,6 +56,8 @@ impl NcpHandle {
         let (sender, receiver) = tokio::sync::mpsc::channel(capacity.get());
         let handle = Self {
             sender,
+            #[cfg(feature = "coordinator")]
+            aps_sessions: ApsSessions::default(),
             address_discovery_mode,
             basic_network_update_mode,
             zdp_operation_scope: None,
@@ -67,6 +75,8 @@ impl NcpHandle {
     pub fn downgrade(&self) -> WeakNcpHandle {
         WeakNcpHandle {
             sender: self.sender.downgrade(),
+            #[cfg(feature = "coordinator")]
+            aps_sessions: self.aps_sessions.clone(),
             address_discovery_mode: self.address_discovery_mode,
             basic_network_update_mode: self.basic_network_update_mode,
             zdp_operation_scope: self.zdp_operation_scope.clone(),
@@ -377,6 +387,8 @@ impl NcpHandle {
     ///
     /// Returns an error if the command cannot be handed to the driver actor or the backend rejects
     /// the request. A scoped reply also fails if its network was revoked before driver admission.
+    /// Callers assigning their own counters are responsible for synchronizing with any other use of
+    /// this NCP, including outstanding confirmations before handing it to a managed coordinator.
     #[cfg(feature = "coordinator")]
     pub async fn transmit(&self, request: DataRequest<Bytes>, counter: u8) -> Result<(), Error> {
         let (response, receiver) = channel();
@@ -397,12 +409,49 @@ impl NcpHandle {
         receiver.await??;
         Ok(())
     }
+
+    /// Claim the NCP's managed APS session for one coordinator runtime.
+    ///
+    /// # Errors
+    /// Returns an error while another coordinator owns the session.
+    #[cfg(feature = "coordinator")]
+    pub fn claim_aps_session(&self) -> Result<ApsSessionGuard, Error> {
+        self.aps_sessions.claim()
+    }
+
+    /// Submit an APS request with a reservation that survives the calling coordinator.
+    ///
+    /// # Errors
+    /// Returns an error if the submission is cancelled, rejected, or the driver is unavailable.
+    #[cfg(feature = "coordinator")]
+    pub async fn transmit_reserved(
+        &self,
+        request: DataRequest<Bytes>,
+        reservation: ApsReservation,
+    ) -> Result<(), Error> {
+        if !self.aps_sessions.owns(&reservation) {
+            return Err(Error::InvalidApsReservation);
+        }
+        let (response, receiver) = channel();
+        self.send(Message::TransmitReserved {
+            request: Box::new(ReservedApsRequest {
+                request,
+                reservation,
+                scope: self.zdp_operation_scope.clone(),
+            }),
+            response,
+        })
+        .await?;
+        receiver.await?
+    }
 }
 
 /// A weak handle on the NCP that does not keep the driver actor channel open.
 #[derive(Clone, Debug)]
 pub struct WeakNcpHandle {
     sender: WeakSender<Message>,
+    #[cfg(feature = "coordinator")]
+    aps_sessions: ApsSessions,
     address_discovery_mode: AddressDiscoveryMode,
     basic_network_update_mode: BasicNetworkUpdateMode,
     zdp_operation_scope: Option<ZdpOperationScope>,
@@ -414,6 +463,8 @@ impl WeakNcpHandle {
     pub fn upgrade(&self) -> Option<NcpHandle> {
         Some(NcpHandle {
             sender: self.sender.upgrade()?,
+            #[cfg(feature = "coordinator")]
+            aps_sessions: self.aps_sessions.clone(),
             address_discovery_mode: self.address_discovery_mode,
             basic_network_update_mode: self.basic_network_update_mode,
             zdp_operation_scope: self.zdp_operation_scope.clone(),

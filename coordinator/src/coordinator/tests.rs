@@ -34,6 +34,7 @@ struct TestDriver {
     events: Sender<HardwareEvent<(), ()>>,
     recovery: backup::RecoveryState,
     suppress_next_confirmation: bool,
+    deferred_confirmations: Option<Sender<HardwareEvent>>,
 }
 
 impl TestDriver {
@@ -42,6 +43,7 @@ impl TestDriver {
             events,
             recovery: backup::RecoveryState::default(),
             suppress_next_confirmation: false,
+            deferred_confirmations: None,
         }
     }
 }
@@ -108,7 +110,9 @@ impl Driver for TestDriver {
         if std::mem::take(&mut self.suppress_next_confirmation) {
             return Ok(());
         }
-        self.events
+        self.deferred_confirmations
+            .as_ref()
+            .unwrap_or(&self.events)
             .send(HardwareEvent::Apsde(ApsdeEvent::DataConfirm {
                 counter,
                 confirmation: DataConfirm::new(
@@ -227,6 +231,60 @@ fn managed_coordinator_keeps_transmitting_after_an_aps_confirmation_timeout() {
             RuntimeExit::Shutdown
         );
         drop(coordinator);
+        timeout(DEADLINE, driver).await.unwrap().unwrap();
+    });
+}
+
+#[test]
+fn restarted_coordinator_skips_a_counter_with_an_old_confirmation() {
+    Runtime::new().unwrap().block_on(async {
+        let (old_hardware, old_incoming) = channel(CAPACITY);
+        let (deferred, mut replies) = channel(CAPACITY);
+        let (events, _received) = channel(CAPACITY);
+        let mut test_driver = TestDriver::new(old_hardware);
+        test_driver.deferred_confirmations = Some(deferred);
+        let (ncp, driver) = test_driver.into_actor(NonZeroUsize::MIN);
+        let driver = tokio::spawn(driver);
+        let config = CoordinatorConfig::default();
+        let (old, old_runtime) = Coordinator::start_managed(
+            ncp.clone(), Descriptor::default(), old_incoming, events.clone(), config,
+        ).unwrap();
+        let task = tokio::spawn(async move { old.on(destination().into(), source_endpoint()).await });
+        let old_confirmation = timeout(DEADLINE, replies.recv()).await.unwrap().unwrap();
+        let HardwareEvent::Apsde(ApsdeEvent::DataConfirm { counter: old_counter, .. }) = &old_confirmation else {
+            panic!("expected old APS confirmation");
+        };
+        let (hardware, incoming) = channel(CAPACITY);
+        let (_concurrent, concurrent_incoming) = channel::<HardwareEvent>(CAPACITY);
+        assert!(matches!(Coordinator::start_managed(
+            ncp.clone(), Descriptor::default(), concurrent_incoming, events.clone(), config,
+        ), Err(HardwareError::ApsSessionInUse)));
+        assert_eq!(old_runtime.shutdown().await, RuntimeExit::Shutdown);
+        assert!(task.await.unwrap().is_err());
+
+        let (fresh, runtime) = Coordinator::start_managed(
+            ncp, Descriptor::default(), incoming, events, config,
+        ).unwrap();
+        let task = tokio::spawn(async move { fresh.off(destination().into(), source_endpoint()).await });
+        let fresh_confirmation = timeout(DEADLINE, replies.recv()).await.unwrap().unwrap();
+        let HardwareEvent::Apsde(ApsdeEvent::DataConfirm { counter: fresh_counter, .. }) = &fresh_confirmation else {
+            panic!("expected fresh APS confirmation");
+        };
+        assert_ne!(old_counter, fresh_counter);
+        hardware.send(old_confirmation).await.unwrap();
+        // A response with a distinct status proves only the fresh confirmation completes the task.
+        let status = ConfirmStatus::Aps(zb_aps::apsde::Status::NoAcknowledgement);
+        hardware.send(HardwareEvent::Apsde(ApsdeEvent::DataConfirm {
+            counter: *fresh_counter,
+            confirmation: DataConfirm::new(
+                Destination::Network { address: NetworkAddress::new(ADDRESS).unwrap(), endpoint: source_endpoint().get() },
+                source_endpoint(), status, (),
+            ),
+        })).await.unwrap();
+        assert!(matches!(timeout(DEADLINE, task).await.unwrap().unwrap(),
+            Err(Error::Hardware(HardwareError::Transmission(TransmissionError::Confirmation(actual)))) if actual == status
+        ));
+        assert_eq!(runtime.shutdown().await, RuntimeExit::Shutdown);
         timeout(DEADLINE, driver).await.unwrap().unwrap();
     });
 }

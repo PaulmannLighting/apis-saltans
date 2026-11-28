@@ -358,7 +358,7 @@ fn routes_data_confirmation_to_aps() {
                 aps_messages.recv().await,
                 Some(ApsMessage::Confirm {
                     counter: APS_COUNTER,
-                    status
+                    status, ..
                 }) if status.is_success()
             ));
         });
@@ -410,7 +410,7 @@ fn full_application_event_channel_does_not_block_hardware_event_routing() {
                 aps_receiver.recv().await,
                 Some(ApsMessage::Confirm {
                     counter: APS_COUNTER,
-                    status
+                    status, ..
                 }) if status.is_success()
             ));
         });
@@ -484,7 +484,7 @@ fn full_zdp_inbox_does_not_delay_aps_confirmation() {
                 aps_receiver.recv().await,
                 Some(ApsMessage::Confirm {
                     counter: APS_COUNTER,
-                    status
+                    status, ..
                 }) if status.is_success()
             ));
             assert!(matches!(

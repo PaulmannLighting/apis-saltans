@@ -12,7 +12,7 @@ use zb_aps::TxOptions;
 use zb_aps::apsde::{
     ConfirmStatus, DataRequest, IndividualEndpoint, RequestDestination, RequestParameters,
 };
-use zb_hw::{NcpHandle, TransmissionError, ZdpOperationScope};
+use zb_hw::{ApsReservation, ApsSession, NcpHandle, TransmissionError, ZdpOperationScope};
 
 pub use self::message::Message;
 pub use self::metadata::Metadata;
@@ -69,13 +69,14 @@ const fn acknowledged<T>(request: &DataRequest<T>) -> bool {
 
 /// Handle for sending commands to the APS actor.
 #[derive(Clone, Debug)]
-pub struct Aps(Sender<Message>);
+pub struct Aps(Sender<Message>, Option<ApsSession>);
 
 impl Aps {
-    /// Wrap an APS actor sender.
+    /// Wrap a test APS actor sender.
+    #[cfg(test)]
     #[must_use]
     pub const fn new(sender: Sender<Message>) -> Self {
-        Self(sender)
+        Self(sender, None)
     }
 
     /// Queue an APS frame and return its deferred transmission result.
@@ -113,8 +114,20 @@ impl Aps {
 
     /// Forward a hardware APS data confirmation to the APS actor.
     pub async fn confirm(&self, counter: u8, status: ConfirmStatus) -> Result<(), zb_hw::Error> {
+        let generation = if let Some(session) = &self.1 {
+            let Some(generation) = session.confirm(counter) else {
+                return Ok(());
+            };
+            Some(generation)
+        } else {
+            None
+        };
         self.0
-            .send(Message::Confirm { counter, status })
+            .send(Message::Confirm {
+                counter,
+                generation,
+                status,
+            })
             .await
             .map_err(|_| zb_hw::Error::ActorUnavailable)
     }
@@ -140,6 +153,7 @@ impl Aps {
 #[derive(Debug)]
 pub struct Transceiver {
     ncp: NcpHandle,
+    session: ApsSession,
     state: TransmissionState,
     confirmation_timeout: Duration,
     inbox: WeakSender<Message>,
@@ -273,7 +287,10 @@ impl TransmissionState {
     }
 
     /// Allocate a counter that cannot be confused with a pending or late confirmation.
-    fn allocate(&mut self) -> Option<TransmissionToken> {
+    fn allocate_with<T, F>(&mut self, mut reserve: F) -> Option<(TransmissionToken, T)>
+    where
+        F: FnMut(TransmissionToken) -> Option<T>,
+    {
         for _ in 0..APS_COUNTER_COUNT {
             let counter = self.next_counter;
             self.next_counter = self.next_counter.wrapping_add(1);
@@ -282,12 +299,19 @@ impl TransmissionState {
                     counter,
                     generation: self.next_generation,
                 };
-                self.next_generation = self.next_generation.wrapping_add(1);
-                return Some(token);
+                if let Some(reservation) = reserve(token) {
+                    self.next_generation = self.next_generation.wrapping_add(1);
+                    return Some((token, reservation));
+                }
             }
         }
 
         None
+    }
+
+    #[cfg(test)]
+    fn allocate(&mut self) -> Option<TransmissionToken> {
+        self.allocate_with(|_| Some(())).map(|(token, ())| token)
     }
 
     fn handle_confirm(&mut self, counter: u8, status: ConfirmStatus) {
@@ -448,9 +472,10 @@ impl TransmissionState {
 impl Transceiver {
     /// Create an APS actor with its Zigbee APS counter allocator initialized to zero.
     #[must_use]
-    pub const fn new(ncp: NcpHandle, inbox: WeakSender<Message>) -> Self {
+    pub const fn new(ncp: NcpHandle, session: ApsSession, inbox: WeakSender<Message>) -> Self {
         Self {
             ncp,
+            session,
             state: TransmissionState::new(),
             confirmation_timeout: DEFAULT_CONFIRMATION_TIMEOUT,
             inbox,
@@ -480,8 +505,19 @@ impl Transceiver {
                     self.schedule_confirmation_timeout(token);
                 }
             }
-            Message::Confirm { counter, status } => {
-                self.state.handle_confirm(counter, status);
+            Message::Confirm {
+                counter,
+                generation,
+                status,
+            } => {
+                if generation.is_none_or(|generation| {
+                    self.state.pending_generation_matches(TransmissionToken {
+                        counter,
+                        generation,
+                    }) || self.state.quarantined.get(&counter) == Some(&generation)
+                }) {
+                    self.state.handle_confirm(counter, status);
+                }
             }
             Message::NetworkDown => {
                 self.state.network_down(
@@ -516,7 +552,10 @@ impl Transceiver {
         response: OneshotSender<Result<TransmissionResponse, crate::Error>>,
     ) {
         let acknowledged = acknowledged(&request);
-        let Some(token) = self.state.allocate() else {
+        let Some((token, reservation)) = self.state.allocate_with(|token| {
+            self.session
+                .reserve(token.counter, token.generation, acknowledged)
+        }) else {
             response
                 .send(Err(crate::Error::ApsCounterExhausted))
                 .unwrap_or_else(drop);
@@ -530,7 +569,7 @@ impl Transceiver {
         }
 
         self.state.store_submission(token, acknowledged, completion);
-        self.spawn_transmission(request, token, scope);
+        self.spawn_transmission(request, token, scope, reservation);
     }
 
     fn spawn_transmission(
@@ -538,6 +577,7 @@ impl Transceiver {
         request: DataRequest<Bytes>,
         token: TransmissionToken,
         scope: Option<ZdpOperationScope>,
+        reservation: ApsReservation,
     ) {
         let mut ncp = self.ncp.clone();
         if let Some(scope) = scope {
@@ -545,7 +585,7 @@ impl Transceiver {
         }
         let inbox = self.inbox.clone();
         spawn(async move {
-            let result = ncp.transmit(request, token.counter).await;
+            let result = ncp.transmit_reserved(request, reservation).await;
             let Some(inbox) = inbox.upgrade() else {
                 return;
             };
@@ -576,12 +616,12 @@ impl Transceiver {
     }
 
     /// Spawn the APS actor.
-    pub fn spawn(ncp: NcpHandle, config: &CoordinatorConfig) -> Aps {
+    pub fn spawn(ncp: NcpHandle, session: ApsSession, config: &CoordinatorConfig) -> Aps {
         let (aps_tx, aps_rx) = tokio::sync::mpsc::channel(config.inbox_capacity.get());
-        let mut actor = Self::new(ncp, aps_tx.downgrade());
+        let mut actor = Self::new(ncp, session.clone(), aps_tx.downgrade());
         actor.confirmation_timeout = config.aps_confirmation_timeout;
         crate::runtime::spawn_actor("APS", actor.run(aps_rx));
-        Aps::new(aps_tx)
+        Aps(aps_tx, Some(session))
     }
 }
 

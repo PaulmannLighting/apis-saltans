@@ -74,6 +74,13 @@ mailbox slot size. The driver actor checks its network lifetime at admission. A 
 reply fails without a driver call, so APS can release its counter. If the driver was already
 called, its acceptance result still determines how APS tracks that counter.
 
+Managed coordinators claim an exclusive APS session on their NCP handle. The boxed managed
+submit message carries the reservation and optional ZDP network scope. The driver actor records
+backend acceptance even if the coordinator has stopped. An accepted acknowledged counter stays
+reserved on that NCP until its confirmation is observed. A later coordinator can consume a
+retired session's confirmation and release the counter. Callers using the raw counter API
+coordinate their own submissions and confirmations before switching to managed APS use.
+
 ## Other Commands
 
 Every command carries a required response channel. `NcpHandle` creates the one-shot pair, enqueues

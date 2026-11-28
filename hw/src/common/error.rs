@@ -164,6 +164,14 @@ pub enum Error {
     #[error("Driver actor unavailable")]
     ActorUnavailable,
 
+    /// A coordinator runtime still owns this NCP's managed APS session.
+    #[error("The NCP already has an active coordinator APS session")]
+    ApsSessionInUse,
+
+    /// A managed APS reservation belongs to a different NCP.
+    #[error("APS reservation belongs to a different NCP")]
+    InvalidApsReservation,
+
     /// A delegated ZDP operation's network scope has ended.
     #[error("Delegated ZDP operation cancelled")]
     ZdpOperationCancelled,

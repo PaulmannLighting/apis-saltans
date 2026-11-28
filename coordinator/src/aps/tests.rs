@@ -41,6 +41,7 @@ const TEST_TIMEOUT: Duration = Duration::from_millis(100);
 #[derive(Debug)]
 struct DelayedDriver {
     acceptance: Option<Receiver<()>>,
+    started: Option<tokio::sync::oneshot::Sender<()>>,
 }
 
 impl Driver for DelayedDriver {
@@ -99,6 +100,9 @@ impl Driver for DelayedDriver {
         _request: DataRequest<Bytes>,
         _counter: u8,
     ) -> Result<(), HardwareError> {
+        if let Some(started) = self.started.take() {
+            started.send(()).unwrap();
+        }
         self.acceptance
             .take()
             .expect("test driver receives one transmission")
@@ -363,12 +367,16 @@ fn actor_routes_confirmation_while_backend_acceptance_is_pending() {
         .expect("runtime must be available")
         .block_on(async {
             let (acceptance, accepted) = tokio::sync::oneshot::channel();
+            let (started, wait_for_start) = tokio::sync::oneshot::channel();
             let (ncp, driver) = DelayedDriver {
                 acceptance: Some(accepted),
+                started: Some(started),
             }
             .into_actor(NCP_CHANNEL_SIZE);
             let driver = tokio::spawn(driver);
-            let aps = Transceiver::spawn(ncp, &crate::CoordinatorConfig::default());
+            let owner = ncp.claim_aps_session().unwrap();
+            let aps =
+                Transceiver::spawn(ncp, owner.session(), &crate::CoordinatorConfig::default());
             let transmission = aps
                 .transmit(request(
                     unicast_destination(),
@@ -377,6 +385,10 @@ fn actor_routes_confirmation_while_backend_acceptance_is_pending() {
                 ))
                 .await
                 .expect("APS actor accepts the transmission");
+            tokio::time::timeout(TEST_TIMEOUT, wait_for_start)
+                .await
+                .unwrap()
+                .unwrap();
 
             tokio::time::timeout(
                 TEST_TIMEOUT,
@@ -407,6 +419,7 @@ fn configured_confirmation_deadline_expires_without_hardware_confirmation() {
         let (acceptance, accepted) = tokio::sync::oneshot::channel();
         let (ncp, driver) = DelayedDriver {
             acceptance: Some(accepted),
+            started: None,
         }
         .into_actor(NCP_CHANNEL_SIZE);
         let driver = tokio::spawn(driver);
@@ -414,7 +427,8 @@ fn configured_confirmation_deadline_expires_without_hardware_confirmation() {
             aps_confirmation_timeout: Duration::ZERO,
             ..crate::CoordinatorConfig::default()
         };
-        let aps = Transceiver::spawn(ncp, &config);
+        let owner = ncp.claim_aps_session().unwrap();
+        let aps = Transceiver::spawn(ncp, owner.session(), &config);
         let transmission = aps
             .transmit(request(
                 unicast_destination(),
@@ -575,10 +589,13 @@ fn revoked_aps_reply_skips_driver_and_releases_counter() {
         let (acceptance, accepted) = tokio::sync::oneshot::channel();
         let (ncp, driver) = DelayedDriver {
             acceptance: Some(accepted),
+            started: None,
         }
         .into_actor(NCP_CHANNEL_SIZE);
         let (inbox, mut messages) = channel(CHANNEL_SIZE);
-        let mut actor = Transceiver::new(ncp, inbox.downgrade());
+        let owner = ncp.claim_aps_session().unwrap();
+        let session = owner.session();
+        let mut actor = Transceiver::new(ncp, session.clone(), inbox.downgrade());
         let scope = ZdpOperationScope::default();
         let acknowledged_reply = || {
             request(
@@ -634,6 +651,7 @@ fn revoked_aps_reply_skips_driver_and_releases_counter() {
         assert!(actor.handle_actor_message(messages.recv().await.unwrap()));
         assert!(actor.handle_actor_message(Message::Confirm {
             counter,
+            generation: session.confirm(counter),
             status: ConfirmStatus::success(),
         }));
         assert!(fresh_reply.await.is_ok());
@@ -651,6 +669,7 @@ fn an_admitted_scoped_reply_reports_driver_acceptance_after_revocation() {
         let (acceptance, accepted) = tokio::sync::oneshot::channel();
         let (ncp, driver) = DelayedDriver {
             acceptance: Some(accepted),
+            started: None,
         }
         .into_actor(NCP_CHANNEL_SIZE);
         let scope = ZdpOperationScope::default();

@@ -4,6 +4,7 @@ use tokio::sync::watch::{Receiver, Sender, channel};
 use tokio::task::{AbortHandle, JoinHandle, JoinSet};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
+use zb_hw::{ApsSession, ApsSessionGuard};
 
 use crate::event::{DroppedEvents, EventSink};
 
@@ -58,6 +59,7 @@ struct TaskGroup {
     tracker: TaskTracker,
     cancellation: CancellationToken,
     stop: Sender<Option<RuntimeExit>>,
+    aps_session: Option<ApsSession>,
 }
 
 /// Report unwinding separately from task lifetime tracking.
@@ -65,10 +67,18 @@ struct PanicGuard(TaskGroup);
 
 impl CoordinatorRuntime {
     /// Create a task group and start its lifecycle supervisor.
+    #[cfg(test)]
     pub(crate) fn new(events: EventSink) -> Self {
-        let tasks = TaskGroup::new();
+        Self::new_with_aps_session(events, None)
+    }
+
+    pub(crate) fn new_with_aps_session(
+        events: EventSink,
+        aps_owner: Option<ApsSessionGuard>,
+    ) -> Self {
+        let tasks = TaskGroup::new(aps_owner.as_ref().map(ApsSessionGuard::session));
         let (status, receiver) = channel(RuntimeStatus::Running);
-        tokio::spawn(tasks.clone().supervise(status));
+        tokio::spawn(tasks.clone().supervise(status, aps_owner));
         Self {
             tasks,
             status: receiver,
@@ -137,21 +147,23 @@ impl Drop for CoordinatorRuntime {
 
 impl TaskGroup {
     /// Create task tracking, cancellation, and termination notification state.
-    fn new() -> Self {
+    fn new(aps_session: Option<ApsSession>) -> Self {
         Self {
             tracker: TaskTracker::new(),
             cancellation: CancellationToken::new(),
             stop: Sender::new(None),
+            aps_session,
         }
     }
 
     /// Publish lifecycle transitions and await task cleanup after a stop request.
-    async fn supervise(self, status: Sender<RuntimeStatus>) {
+    async fn supervise(self, status: Sender<RuntimeStatus>, aps_owner: Option<ApsSessionGuard>) {
         let reason = self.wait_for_stop().await;
         status.send_replace(RuntimeStatus::Stopping(reason));
         self.cancellation.cancel();
         self.tracker.close();
         self.tracker.wait().await;
+        drop(aps_owner);
         status.send_replace(RuntimeStatus::Stopped(reason));
     }
 
@@ -175,6 +187,9 @@ impl TaskGroup {
             if current.is_some() {
                 false
             } else {
+                if let Some(session) = &self.aps_session {
+                    session.revoke();
+                }
                 *current = Some(reason);
                 true
             }

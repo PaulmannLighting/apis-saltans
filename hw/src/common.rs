@@ -6,6 +6,8 @@ pub use self::address_discovery::{
     AddressDiscovery, AddressDiscoveryCommand, AddressDiscoveryMode, AddressDiscoveryRequest,
     AssociatedDevice,
 };
+#[cfg(feature = "coordinator")]
+pub use self::aps_session::{ApsReservation, ApsSession, ApsSessionGuard};
 pub use self::backup::{
     BackupCapabilities, BackupCoverage, BackupError, BackupExtension, BackupSource, DeviceBackup,
     LinkKeyState, NETWORK_BACKUP_VERSION, NETWORK_KEY_LENGTH, NetworkBackup, NetworkKey,
@@ -29,6 +31,8 @@ pub use self::network_update::{
 pub use self::zdp_operation_scope::ZdpOperationScope;
 
 mod address_discovery;
+#[cfg(feature = "coordinator")]
+mod aps_session;
 mod backup;
 #[cfg(feature = "driver")]
 mod driver;

@@ -12,6 +12,8 @@ pub use self::channel_mask::ChannelMask;
 pub use self::found_network::{FoundNetwork, NetworkDescriptor};
 pub use self::scan_duration::ScanDuration;
 pub use self::scanned_channel::ScannedChannel;
+#[cfg(feature = "coordinator")]
+use crate::ApsReservation;
 use crate::common::Error;
 use crate::{
     AddressDiscovery, AddressDiscoveryRequest, BackupCapabilities, NetworkBackup,
@@ -169,6 +171,27 @@ pub enum Message {
         /// One-shot channel used to report whether the backend accepted the request.
         response: Sender<Result<(), Error>>,
     },
+
+    /// Submit a frame under a managed coordinator APS reservation.
+    #[cfg(feature = "coordinator")]
+    TransmitReserved {
+        /// Boxed payload preserving the NCP mailbox slot size.
+        request: Box<ReservedApsRequest>,
+        /// One-shot backend-acceptance result.
+        response: Sender<Result<(), Error>>,
+    },
+}
+
+/// Data needed to submit a frame under a managed coordinator APS session.
+#[cfg(feature = "coordinator")]
+#[cfg_attr(not(feature = "driver"), allow(dead_code))]
+pub struct ReservedApsRequest {
+    /// Frame to transmit.
+    pub request: DataRequest<Bytes>,
+    /// NCP counter ownership across coordinator instances.
+    pub reservation: ApsReservation,
+    /// Network lifetime for a delegated ZDP reply.
+    pub scope: Option<ZdpOperationScope>,
 }
 
 /// Owned restore payload, allocated only when restoration is requested.

@@ -31,6 +31,8 @@ pub enum Message {
     Confirm {
         /// APS counter of the confirmed transmission.
         counter: u8,
+        /// Allocation generation captured at hardware-event ingress.
+        generation: Option<u64>,
         /// APSDE or propagated NWK completion status.
         status: ConfirmStatus,
     },

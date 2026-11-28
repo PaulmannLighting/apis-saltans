@@ -12,6 +12,8 @@ use zb_zdp::SimpleDescriptor;
 pub use self::backup::{ActorBuilder, BackupDisabled, BackupEnabled, NetworkDump, NetworkRestore};
 use self::backup::{DumpDispatch, RestoreDispatch};
 use crate::common::message::Message;
+#[cfg(feature = "coordinator")]
+use crate::common::message::ReservedApsRequest;
 use crate::{
     AddressDiscovery, AddressDiscoveryMode, AddressDiscoveryRequest, BackupCapabilities,
     BasicNetworkUpdateMode, ChannelMask, Error, FoundNetwork, NcpHandle, NetworkUpdateOutcome,
@@ -250,11 +252,9 @@ where
             Message::DumpNetwork { response } => response
                 .send(Dump::dump(&mut driver).await)
                 .unwrap_or_else(drop),
-            Message::RestoreNetwork { request, response } => {
-                response
-                    .send(Restore::restore(&mut driver, request.backup, request.options).await)
-                    .unwrap_or_else(drop);
-            }
+            Message::RestoreNetwork { request, response } => response
+                .send(Restore::restore(&mut driver, request.backup, request.options).await)
+                .unwrap_or_else(drop),
             Message::GetEndpoints { response } => response
                 .send(driver.get_endpoints().await)
                 .unwrap_or_else(drop),
@@ -323,11 +323,9 @@ where
                 request,
                 counter,
                 response,
-            } => {
-                response
-                    .send(driver.transmit(request, counter).await)
-                    .unwrap_or_else(drop);
-            }
+            } => response
+                .send(driver.transmit(request, counter).await)
+                .unwrap_or_else(drop),
             Message::TransmitZdpReply {
                 request,
                 counter,
@@ -336,6 +334,10 @@ where
             } => response
                 .send(transmit_zdp_reply(&mut driver, *request, counter, &scope).await)
                 .unwrap_or_else(drop),
+            #[cfg(feature = "coordinator")]
+            Message::TransmitReserved { request, response } => {
+                transmit_reserved(&mut driver, *request, response).await;
+            }
         }
     }
 
@@ -344,6 +346,29 @@ where
 
 #[cfg(all(test, feature = "coordinator"))]
 mod tests;
+
+#[cfg(feature = "coordinator")]
+async fn transmit_reserved<D>(
+    driver: &mut D,
+    request: ReservedApsRequest,
+    response: Sender<Result<(), Error>>,
+) where
+    D: Driver,
+{
+    let result = if response.is_closed() {
+        Err(Error::ActorUnavailable)
+    } else if let Err(error) = request.reservation.admit(request.scope.as_ref()) {
+        Err(error)
+    } else {
+        let result = driver
+            .transmit(request.request, request.reservation.counter())
+            .await;
+        request.reservation.finish(result.is_ok());
+        result
+    };
+    drop(request.reservation);
+    response.send(result).unwrap_or_else(drop);
+}
 
 async fn transmit_zdp_reply<D>(
     driver: &mut D,
