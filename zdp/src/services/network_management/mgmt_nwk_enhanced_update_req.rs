@@ -5,6 +5,7 @@ use core::iter::once;
 use zb_core::types::{ChannelList, ConfigurationBitmask};
 
 pub use self::enhanced_update_parameters::EnhancedNwkUpdateParameters;
+use crate::tlv::extensions_have_known_global;
 use crate::{ScanDuration, Status};
 
 mod enhanced_update_parameters;
@@ -91,7 +92,9 @@ crate::zdp_command! {
             self.scan_duration
         }
 
-        /// Returns the configuration bitmask, if present.
+        /// Returns the decoded configuration bitmask, if present.
+        /// An omitted mask implies enhanced active scanning. When both wire layouts are valid,
+        /// prefer the one with a recognized Global TLV, then the explicit mask if still tied.
         #[must_use]
         pub const fn configuration_bitmask(&self) -> Option<&ConfigurationBitmask> {
             self.configuration_bitmask.as_ref()
@@ -115,16 +118,17 @@ crate::zdp_command! {
                 let scan_channels = ChannelList::from_le_stream(&mut bytes)?;
                 let scan_duration = ScanDuration::from_le_stream(&mut bytes)?;
                 let suffix: Vec<_> = bytes.collect();
-                // A complete suffix can also look like an unassigned local TLV. When both
-                // layouts fit, preserve a valid explicit mask and its following TLVs.
-                let configuration_bitmask = suffix.split_first().and_then(|(&mask, extensions)| {
+                let explicit = suffix.split_first().and_then(|(&mask, extensions)| {
                     let mask = ConfigurationBitmask::from_bits(mask)?;
-                    crate::tlv::skip_extensions(extensions.iter().copied())?;
-                    Some(mask)
+                    let known_global = extensions_have_known_global(extensions.iter().copied())?;
+                    Some((mask, known_global))
                 });
-                if configuration_bitmask.is_none() {
-                    crate::tlv::skip_extensions(suffix.iter().copied())?;
-                }
+                let omitted = extensions_have_known_global(suffix.iter().copied());
+                let configuration_bitmask = match (explicit, omitted) {
+                    (Some((_, false)), Some(true)) | (None, Some(_)) => None,
+                    (Some((mask, _)), _) => Some(mask),
+                    (None, None) => return None,
+                };
                 Some(Self { scan_channels, scan_duration, configuration_bitmask })
             }
         }
@@ -233,6 +237,33 @@ mod tests {
         assert!(no_mask.configuration_bitmask().is_none());
         let truncated = request.into_iter().chain([0, 0x40, 1, 0x34]);
         assert!(MgmtNwkEnhancedUpdateReq::from_le_stream(truncated).is_none());
+    }
+
+    #[test]
+    fn an_omitted_configuration_exposes_a_manufacturer_tlv() {
+        const REQUEST: [u8; 7] = [1, 0, 8, 0, 0, 0, 1];
+        const EXTENSIONS: [u8; 7] = [0, 0, 3, 0x40, 1, 0x34, 0x12];
+
+        let decoded =
+            MgmtNwkEnhancedUpdateReq::from_le_stream(REQUEST.into_iter().chain(EXTENSIONS))
+                .unwrap();
+        assert!(decoded.configuration_bitmask().is_none());
+        assert!(decoded.to_le_stream().eq(REQUEST));
+    }
+
+    #[test]
+    fn overlapping_unknown_extensions_preserve_an_explicit_configuration() {
+        const REQUEST: [u8; 7] = [1, 0, 8, 0, 0, 0, 1];
+        const UNKNOWN_EXTENSIONS: [u8; 6] = [0, 3, 2, 1, 0x34, 0x12];
+
+        for mask in [0, 1] {
+            let prefix = REQUEST.into_iter().chain([mask]);
+            let decoded =
+                MgmtNwkEnhancedUpdateReq::from_le_stream(prefix.clone().chain(UNKNOWN_EXTENSIONS))
+                    .unwrap();
+            assert_eq!(decoded.configuration_bitmask().unwrap().bits(), mask);
+            assert!(decoded.to_le_stream().eq(prefix));
+        }
     }
 
     #[test]

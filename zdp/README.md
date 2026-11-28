@@ -174,6 +174,10 @@ TLV lists have no collection length prefix. Decoders validate each TLV envelope 
 reject truncated lists. Command variants use boxed payloads, and `ParentAnnce`
 accepts a slice, a boxed slice, or a vector of IEEE addresses.
 
+An omitted Enhanced Network Update configuration mask implies enhanced active scanning. If the
+bytes could contain either a mask or only extension TLVs, the decoder prefers the layout with a
+recognized Global TLV. When both layouts have equal evidence, it uses the explicit mask.
+
 Core's `ByteSizedVec` fields still hold up to 255 elements. Management binding,
 LQI, and routing responses expose `table_entries()`, `start_index()`,
 `list_count()`, and `list_bytes()`. The decoder checks that the page contains

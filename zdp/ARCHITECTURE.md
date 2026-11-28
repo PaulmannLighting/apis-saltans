@@ -283,6 +283,11 @@ without a collection length prefix. Local tags and value lengths are validated
 against the cluster layout, while global TLVs use the shared core codec. The
 decoder rejects truncated TLV envelopes and duplicate non-repeatable tags.
 
+Enhanced Network Update requests validate the suffix twice when its first byte can be a mask.
+This distinguishes an optional configuration byte from the first TLV tag when only one layout
+contains a recognized Global TLV. An overlap without distinguishing TLVs uses explicit-mask
+precedence, since the wire format has no separate mask-presence indicator.
+
 Binding, LQI, and routing responses share a table codec. It validates each entry
 against the command's record layout and checks the number of complete entries
 against the one-byte count. Binding entries select the destination width by
