@@ -44,6 +44,14 @@ impl SceneName {
         self.0.is_non_value()
     }
 
+    pub(super) fn valid_utf8_name(&self) -> bool {
+        self.try_as_str().is_ok_and(Self::fits_utf8)
+    }
+
+    fn fits_utf8(text: &str) -> bool {
+        text.chars().take(MAX_NAME_CHARACTERS + 1).count() <= MAX_NAME_CHARACTERS
+    }
+
     /// Interprets the encoded name as UTF-8.
     ///
     /// # Errors
@@ -57,7 +65,7 @@ impl TryFrom<&str> for SceneName {
     type Error = InvalidSceneName;
 
     fn try_from(value: &str) -> Result<Self, Self::Error> {
-        if value.chars().take(MAX_NAME_CHARACTERS + 1).count() > MAX_NAME_CHARACTERS {
+        if !Self::fits_utf8(value) {
             return Err(InvalidSceneName);
         }
         String::try_from(value)

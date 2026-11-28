@@ -62,3 +62,16 @@ zcl_command_enum! {
     EnhancedViewSceneResponse(EnhancedViewSceneResponse),
     CopySceneResponse(CopySceneResponse),
 }
+
+impl Command {
+    pub(crate) fn valid_utf8_names(&self) -> bool {
+        let scene = match self {
+            Self::AddScene(command) => Some(command.scene()),
+            Self::EnhancedAddScene(command) => Some(command.scene()),
+            Self::ViewSceneResponse(command) => command.scene(),
+            Self::EnhancedViewSceneResponse(command) => command.scene(),
+            _ => None,
+        };
+        scene.is_none_or(|scene| scene.scene_name().valid_utf8_name())
+    }
+}

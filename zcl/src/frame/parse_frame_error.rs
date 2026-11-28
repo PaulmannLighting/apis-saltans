@@ -19,7 +19,7 @@ pub enum ParseFrameError {
     #[error("Invalid command ID: {0}")]
     InvalidCommandId(u8),
 
-    /// The number of bytes of the payload is not enough.
-    #[error("Insufficient payload bytes")]
+    /// The payload is truncated or contains an invalid field.
+    #[error("Invalid or truncated ZCL payload")]
     InsufficientPayload,
 }

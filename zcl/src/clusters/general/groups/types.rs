@@ -42,10 +42,24 @@ pub type GroupList = heapless::Vec<Uint16, { Uint8::MAX.into_inner() as usize },
 #[cfg_attr(
     feature = "serde",
     derive(serde::Serialize, serde::Deserialize),
-    serde(try_from = "String", into = "String")
+    serde(try_from = "EncodedName", into = "String")
 )]
 #[derive(Clone, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd, ToLeStream)]
 pub struct GroupName(String);
+
+#[cfg(feature = "serde")]
+#[derive(serde::Deserialize)]
+#[serde(transparent)]
+struct EncodedName(String);
+
+#[cfg(feature = "serde")]
+impl TryFrom<EncodedName> for GroupName {
+    type Error = InvalidGroupName;
+
+    fn try_from(value: EncodedName) -> Result<Self, Self::Error> {
+        Self::from_encoded(value.0)
+    }
+}
 
 /// A group name is not valid UTF-8 or exceeds the ZCL name limit.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
@@ -64,6 +78,19 @@ pub enum InvalidGroupName {
 }
 
 impl GroupName {
+    /// Creates a name from octets in the peer's declared character encoding.
+    ///
+    /// The caller checks the length after decoding with that character set.
+    ///
+    /// # Errors
+    /// Returns an error for the ZCL string non-value.
+    pub fn from_encoded(value: String) -> Result<Self, InvalidGroupName> {
+        if value.is_non_value() {
+            return Err(InvalidGroupName::NonValue);
+        }
+        Ok(Self(value))
+    }
+
     /// Interprets the raw name as UTF-8.
     ///
     /// # Errors
@@ -80,7 +107,7 @@ impl GroupName {
         Self::checked_utf8(self.try_as_str()?)
     }
 
-    fn checked_utf8(value: &str) -> Result<&str, InvalidGroupName> {
+    pub(super) fn checked_utf8(value: &str) -> Result<&str, InvalidGroupName> {
         if value.chars().take(MAX_NAME_CHARACTERS + 1).count() > MAX_NAME_CHARACTERS {
             return Err(InvalidGroupName::TooLong);
         }
@@ -111,10 +138,7 @@ impl<const CAPACITY: usize> TryFrom<String<CAPACITY>> for GroupName {
         if value.is_non_value() {
             return Err(InvalidGroupName::NonValue);
         }
-        value
-            .try_resize_capacity()
-            .map(Self)
-            .map_err(|_| InvalidGroupName::TooLong)
+        Self::try_from(value.try_as_str()?)
     }
 }
 
@@ -130,6 +154,6 @@ impl FromLeStream for GroupName {
         I: Iterator<Item = u8>,
     {
         let value: String = String::from_le_stream(bytes)?;
-        (!value.is_non_value()).then_some(Self(value))
+        Self::from_encoded(value).ok()
     }
 }

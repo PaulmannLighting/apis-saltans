@@ -72,12 +72,39 @@ impl<T> Frame<T> {
 
 /// A parsed ZCL frame.
 impl Frame<Cluster> {
-    /// Parse a ZCL frame from a little-endian byte stream.
+    /// Parse a ZCL frame from a little-endian byte stream using UTF-8 for group and scene names.
+    ///
+    /// Use [`Self::parse_with_encoded_names`] if the peer declares a different character set.
     ///
     /// # Errors
     ///
     /// Returns [`ParseFrameError`] if the frame cannot be parsed.
-    pub fn parse<T>(cluster_id: u16, mut bytes: T) -> Result<Self, ParseFrameError>
+    pub fn parse<T>(cluster_id: u16, bytes: T) -> Result<Self, ParseFrameError>
+    where
+        T: Iterator<Item = u8>,
+    {
+        let frame = Self::parse_with_encoded_names(cluster_id, bytes)?;
+        let valid_names = match frame.payload() {
+            Cluster::Groups(command) => command.valid_utf8_names(),
+            Cluster::Scenes(command) => command.valid_utf8_names(),
+            _ => true,
+        };
+        if !valid_names {
+            return Err(ParseFrameError::InsufficientPayload);
+        }
+        Ok(frame)
+    }
+
+    /// Parse a ZCL frame preserving names in the peer's declared character set.
+    ///
+    /// The caller decodes group and scene name octets and checks the character limit.
+    ///
+    /// # Errors
+    /// Returns [`ParseFrameError`] if the frame cannot be parsed.
+    pub fn parse_with_encoded_names<T>(
+        cluster_id: u16,
+        mut bytes: T,
+    ) -> Result<Self, ParseFrameError>
     where
         T: Iterator<Item = u8>,
     {

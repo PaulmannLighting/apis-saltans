@@ -116,6 +116,20 @@ fn scene_names_round_trip_multibyte_characters() {
 }
 
 #[test]
+fn default_scene_parser_rejects_oversized_utf8_names() {
+    use crate::Frame;
+
+    const NAME: &[u8] = b"abcdefghijklmnopq";
+    let wire = [0x01, 0x42, 0x00, 0x34, 0x12, 7, 2, 0, 17]
+        .into_iter()
+        .chain(NAME.iter().copied());
+    assert!(Frame::parse(0x0005, wire.clone()).is_err());
+    let frame = Frame::parse_with_encoded_names(0x0005, wire).unwrap();
+    let scene = AddScene::try_from(frame.into_payload()).unwrap();
+    assert_eq!(scene.scene().scene_name().as_bytes(), Some(NAME));
+}
+
+#[test]
 fn rejects_gaps_before_supplied_scene_fields() {
     for (field, cluster_id) in [
         (TEMPERATURE, 0x0300),

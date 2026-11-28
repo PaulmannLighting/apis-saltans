@@ -388,3 +388,7 @@ powers, and rounding on targets without standard-library math.
 
 CI checks `alloc`/`serde` combinations, bare-metal builds, target dependency
 features, smaller capacities, and independently enabled APS allocation.
+
+For Groups and Scenes, `Frame::parse` checks the default UTF-8 encoding and
+the 16-character name limit. When a peer declares a different encoding, use
+`Frame::parse_with_encoded_names` and check the name length after decoding.

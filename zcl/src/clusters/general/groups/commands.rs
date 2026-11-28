@@ -38,6 +38,19 @@ zcl_command_enum! {
     RemoveGroupResponse(RemoveGroupResponse),
 }
 
+impl Command {
+    pub(crate) fn valid_utf8_names(&self) -> bool {
+        match self {
+            Self::AddGroup(command) => command
+                .group_name()
+                .is_ok_and(|name| super::GroupName::checked_utf8(name).is_ok()),
+            Self::AddGroupIfIdentifying(command) => command.group_name().validate_utf8().is_ok(),
+            Self::ViewGroupResponse(command) => command.group_name().validate_utf8().is_ok(),
+            _ => true,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use le_stream::{FromLeStream, ToLeStream};
@@ -74,12 +87,32 @@ mod tests {
         use crate::{Cluster, Frame};
 
         const WIRE: [u8; 7] = [0x01, 0x42, 0x00, 0x34, 0x12, 1, 0xe9];
-        let frame = Frame::<Cluster>::parse(0x0004, WIRE.into_iter()).unwrap();
+        assert!(Frame::<Cluster>::parse(0x0004, WIRE.into_iter()).is_err());
+        let frame = Frame::<Cluster>::parse_with_encoded_names(0x0004, WIRE.into_iter()).unwrap();
         let command = AddGroup::try_from(frame.into_payload()).unwrap();
         assert_eq!(command.group_name_raw(), [0xe9]);
         assert!(command.group_name().is_err());
         assert!(command.to_le_stream().eq(WIRE[3..].iter().copied()));
         assert!(AddGroup::from_le_stream([0x34, 0x12, 0xff].into_iter()).is_none());
+    }
+
+    #[test]
+    fn default_group_parser_and_checked_constructor_reject_oversized_utf8_names() {
+        use zb_core::GroupId;
+        use zb_core::types::String;
+
+        use crate::Frame;
+
+        const NAME: &[u8] = b"abcdefghijklmnopq";
+        let name = String::<64>::try_from(core::str::from_utf8(NAME).unwrap()).unwrap();
+        let id = GroupId::try_from(0x1234).unwrap();
+        assert_eq!(AddGroup::try_new(id, name), Err(InvalidGroupName::TooLong));
+
+        let wire = [0x01, 0x42, 0x00, 0x34, 0x12, 17]
+            .into_iter()
+            .chain(NAME.iter().copied());
+        assert!(Frame::parse(0x0004, wire.clone()).is_err());
+        assert!(Frame::parse_with_encoded_names(0x0004, wire).is_ok());
     }
 
     #[test]
