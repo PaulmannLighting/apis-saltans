@@ -37,7 +37,7 @@ impl<const CAPACITY: usize> OctStr<CAPACITY> {
     /// Returns the octets, or `None` for the non-value.
     #[must_use]
     pub fn as_bytes(&self) -> Option<&[u8]> {
-        self.0.as_ref().map(|bytes| bytes.as_slice())
+        self.0.as_ref().map(heapless::vec::VecInner::as_slice)
     }
 
     /// Return the length in bytes.
@@ -98,7 +98,7 @@ impl<const CAPACITY: usize> AsMut<[u8]> for OctStr<CAPACITY> {
     fn as_mut(&mut self) -> &mut [u8] {
         self.0
             .as_mut()
-            .map(|bytes| bytes.as_mut_slice())
+            .map(heapless::vec::VecInner::as_mut_slice)
             .unwrap_or_default()
     }
 }

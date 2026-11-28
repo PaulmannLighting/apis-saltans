@@ -28,7 +28,7 @@ macro_rules! collection {
             /// Returns the collection payload, including the count and element types.
             #[must_use]
             pub fn as_bytes(&self) -> &[u8] {
-                self.0.as_slice()
+                self.0.as_ref()
             }
 
             /// Returns the number of elements, or `None` for a collection non-value.

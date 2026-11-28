@@ -125,7 +125,7 @@ impl SceneTableExtension {
             | Self::ColorLoopTime(value)
             | Self::ColorTemperatureMireds(value) => bytes.extend(value.to_le_stream()),
             Self::OccupiedCoolingSetpoint(value) | Self::OccupiedHeatingSetpoint(value) => {
-                bytes.extend(value.to_le_stream())
+                bytes.extend(value.to_le_stream());
             }
             Self::SystemMode(value) | Self::LockState(value) => bytes.extend([value]),
         }

@@ -83,7 +83,7 @@ enum ChangeEncoding {
 }
 
 impl ChangeEncoding {
-    fn classify(datatype: u8) -> Result<Self, InvalidReportingRecord> {
+    const fn classify(datatype: u8) -> Result<Self, InvalidReportingRecord> {
         match super::super::reportable_change_width(datatype) {
             Some(0) => Ok(Self::Discrete),
             Some(_) => Ok(Self::Analog),

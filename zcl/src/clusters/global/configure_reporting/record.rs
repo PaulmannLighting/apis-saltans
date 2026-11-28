@@ -8,6 +8,13 @@ use crate::storage::Records;
 
 /// A record in a Configure Reporting request, selected by its own direction byte.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(
+    not(feature = "alloc"),
+    allow(
+        variant_size_differences,
+        reason = "bounded reportable-change bytes are stored inline"
+    )
+)]
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum ConfigurationRecord {
     /// Configure a device to send reports of one of its attributes.

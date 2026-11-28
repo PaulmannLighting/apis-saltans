@@ -36,7 +36,7 @@ impl LongOctStr {
     /// Returns the octets, or `None` for the non-value.
     #[must_use]
     pub fn as_bytes(&self) -> Option<&[u8]> {
-        self.0.as_ref().map(|octets| octets.as_slice())
+        self.0.as_deref()
     }
 }
 

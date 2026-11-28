@@ -270,6 +270,12 @@ mod tests {
             .chain(SEND_ANALOG)
             .collect();
 
+        #[cfg(not(feature = "alloc"))]
+        if crate::storage::RECORDS_CAPACITY < 3 || crate::storage::REPORTABLE_CHANGE_CAPACITY < 2 {
+            assert!(Send::from_le_stream(payload.into_iter()).is_none());
+            return;
+        }
+
         let command = Send::from_le_stream(payload.iter().copied()).unwrap();
         assert!(matches!(
             command.attributes(),

@@ -44,7 +44,7 @@ pub type GroupList = heapless::Vec<Uint16, { Uint8::MAX.into_inner() as usize },
     serde(try_from = "String<MAX_NAME_OCTETS>", into = "String<MAX_NAME_OCTETS>")
 )]
 #[derive(Clone, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd, ToLeStream)]
-pub struct GroupName(String<MAX_NAME_OCTETS>);
+pub struct GroupName(heapless::String<MAX_NAME_OCTETS, u8>);
 
 /// A group name is not valid UTF-8 or exceeds the ZCL name limit.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
@@ -66,13 +66,13 @@ impl GroupName {
     /// Returns the group name.
     #[must_use]
     pub fn as_str(&self) -> &str {
-        self.0.try_as_str().expect("validated UTF-8 group name")
+        self.0.as_str()
     }
 
     /// Returns the encoded characters.
     #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
-        self.0.as_ref()
+        self.0.as_bytes()
     }
 }
 
@@ -83,9 +83,9 @@ impl TryFrom<&str> for GroupName {
         if value.chars().count() > MAX_NAME_CHARACTERS {
             return Err(InvalidGroupName::TooLong);
         }
-        String::try_from(value)
+        heapless::String::try_from(value)
             .map(Self)
-            .map_err(|()| InvalidGroupName::TooLong)
+            .map_err(|_| InvalidGroupName::TooLong)
     }
 }
 
@@ -102,7 +102,7 @@ impl<const CAPACITY: usize> TryFrom<String<CAPACITY>> for GroupName {
 
 impl From<GroupName> for String<MAX_NAME_OCTETS> {
     fn from(value: GroupName) -> Self {
-        value.0
+        Self::from(value.0)
     }
 }
 

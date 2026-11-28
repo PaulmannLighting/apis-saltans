@@ -107,7 +107,7 @@ mod tests {
         for length in 0..FAILURE.len() {
             assert!(Response::from_le_stream(FAILURE[..length].iter().copied()).is_none());
         }
-        assert!(Response::from_le_stream([0].into_iter().chain(FAILURE)).is_none());
+        assert!(Response::from_le_stream(core::iter::once(0).chain(FAILURE)).is_none());
         assert!(Response::from_le_stream(FAILURE.into_iter().chain([0])).is_none());
         assert!(Status::new(0x86, Some(0x1234), None).is_none());
     }

@@ -19,7 +19,7 @@ const MAX_YEAR: i32 = 9999;
 /// Manufacturer-defined suffix containing up to eight bytes.
 pub type CustomString = heapless::String<MAX_CUSTOM_SIZE>;
 
-/// A Basic cluster DateCode value.
+/// A Basic cluster `DateCode` value.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum DateCode {
@@ -34,7 +34,7 @@ pub enum DateCode {
     Dated(ManufactureDateCode),
 }
 
-/// The nonempty form of a DateCode, with a four-digit year.
+/// The nonempty form of a `DateCode`, with a four-digit year.
 #[cfg_attr(
     feature = "serde",
     derive(serde::Serialize, serde::Deserialize),
@@ -77,7 +77,7 @@ impl TypeId for DateCode {
 }
 
 impl DateCode {
-    /// Create a DateCode for a calendar date with a four-digit year.
+    /// Create a `DateCode` for a calendar date with a four-digit year.
     /// # Errors
     /// Returns an error when the year cannot be represented as four digits.
     pub fn new(date: NaiveDate, custom: CustomString) -> Result<Self, ParseError> {
@@ -150,13 +150,15 @@ impl FromStr for DateCode {
         if text.is_empty() {
             return Ok(Self::Empty);
         }
-        let prefix = text.get(..DATE_LENGTH).ok_or(ParseError::InvalidFormat)?;
+        let (prefix, suffix) = text
+            .split_at_checked(DATE_LENGTH)
+            .ok_or(ParseError::InvalidFormat)?;
         if !prefix.bytes().all(|byte| byte.is_ascii_digit()) {
             return Err(ParseError::InvalidFormat);
         }
         let date = NaiveDate::parse_from_str(prefix, DATE_FORMAT)?;
         let mut custom = CustomString::new();
-        custom.push_str(&text[DATE_LENGTH..])?;
+        custom.push_str(suffix)?;
         Self::new(date, custom)
     }
 }

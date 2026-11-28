@@ -130,8 +130,9 @@ mod tests {
 
     #[test]
     fn selectors_reject_reserved_operations_and_read_only_indicators() {
-        assert!(Selector::new(3, Default::default()).is_none());
-        assert!(Selector::new(16, Default::default()).is_none());
+        let indexes = super::Indexes::default();
+        assert!(Selector::new(3, indexes.clone()).is_none());
+        assert!(Selector::new(16, indexes).is_none());
         assert!(Selector::from_le_stream([0x30].into_iter()).is_none());
         assert!(Record::from_le_stream([0x34, 0x12, 0x10].into_iter()).is_none());
         let read = Record::from_le_stream([0x34, 0x12, 0x01, 0x05, 0x00].into_iter()).unwrap();
