@@ -2,8 +2,8 @@ use zb_core::IeeeAddress;
 
 pub use self::response::NwkAddrRspResponse;
 use super::address_response::{AddressResponse, AddressResponseFailure};
-use crate::Status;
 use crate::storage::unpack;
+use crate::{RequestType, Status};
 
 mod response;
 
@@ -33,6 +33,15 @@ crate::zdp_command! {
         }
     }
     getters {
+        /// Decode a response using the originating request type to resolve optional fields.
+        #[must_use]
+        pub fn decode_for_request<I>(request: RequestType, bytes: I) -> Option<Self>
+        where
+            I: Iterator<Item = u8>,
+        {
+            AddressResponse::decode(bytes, Some(request)).map(|payload| Self { payload })
+        }
+
         /// Return the IEEE and network addresses included in the response.
         #[must_use]
         pub const fn addresses(&self) -> (IeeeAddress, u16) {

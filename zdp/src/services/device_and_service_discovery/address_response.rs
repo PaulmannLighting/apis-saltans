@@ -5,8 +5,8 @@ use alloc::vec::{IntoIter, Vec};
 use le_stream::{FromLeStream, ToLeStream};
 use zb_core::{ByteSizedVec, IeeeAddress};
 
-use crate::Status;
 use crate::storage::Addresses;
+use crate::{RequestType, Status};
 
 const NO_ASSOCIATED_DEVICES: u8 = 0;
 
@@ -92,46 +92,66 @@ impl AddressResponse {
     }
 }
 
-impl FromLeStream for AddressResponse {
-    fn from_le_stream<T>(mut bytes: T) -> Option<Self>
+impl AddressResponse {
+    /// Decode with an optional originating request to disambiguate optional fields.
+    pub(super) fn decode<I>(mut bytes: I, request: Option<RequestType>) -> Option<Self>
     where
-        T: Iterator<Item = u8>,
+        I: Iterator<Item = u8>,
     {
-        let status = <u8 as FromLeStream>::from_le_stream(&mut bytes)?;
+        let status = bytes.next()?;
         let ieee_addr_remote_dev = IeeeAddress::from_le_stream(&mut bytes)?;
         let nwk_addr_remote_dev = u16::from_le_stream(&mut bytes)?;
-        let num_assoc_dev = if status == u8::from(Status::Success) {
-            bytes.next()
-        } else {
-            if bytes.next().is_some() {
-                return None;
-            }
-            None
+        let suffix: Vec<_> = bytes.collect();
+        let single = || {
+            crate::tlv::skip_extensions(suffix.iter().copied())?;
+            Some(Self {
+                status,
+                ..Self::single(ieee_addr_remote_dev, nwk_addr_remote_dev)
+            })
         };
-        let start_index =
-            if num_assoc_dev.is_some_and(|num_assoc_dev| num_assoc_dev > NO_ASSOCIATED_DEVICES) {
-                Some(<u8 as FromLeStream>::from_le_stream(&mut bytes)?)
-            } else {
-                None
-            };
-        let mut nwk_addr_assoc_dev_list =
-            Vec::with_capacity(usize::from(num_assoc_dev.unwrap_or_default()));
 
-        for _ in NO_ASSOCIATED_DEVICES..num_assoc_dev.unwrap_or_default() {
-            let address = <u16 as FromLeStream>::from_le_stream(&mut bytes)?;
-            nwk_addr_assoc_dev_list.push(address);
+        if status != u8::from(Status::Success) || request == Some(RequestType::SingleDeviceResponse)
+        {
+            return single();
         }
 
-        let nwk_addr_assoc_dev_list = nwk_addr_assoc_dev_list.into_boxed_slice();
+        let extended = || {
+            let mut associated = suffix.iter().copied();
+            let count = associated.next()?;
+            let start_index = if count == NO_ASSOCIATED_DEVICES {
+                None
+            } else {
+                Some(associated.next()?)
+            };
+            let list: Option<Vec<_>> = (0..count)
+                .map(|_| u16::from_le_stream(&mut associated))
+                .collect();
+            let list = list?;
+            crate::tlv::skip_extensions(associated)?;
+            Some(Self {
+                num_assoc_dev: Some(count),
+                start_index,
+                nwk_addr_assoc_dev_list: list.into_boxed_slice(),
+                ..Self::single(ieee_addr_remote_dev, nwk_addr_remote_dev)
+            })
+        };
 
-        Some(Self {
-            status,
-            ieee_addr_remote_dev,
-            nwk_addr_remote_dev,
-            num_assoc_dev,
-            start_index,
-            nwk_addr_assoc_dev_list,
-        })
+        if request == Some(RequestType::ExtendedResponse) {
+            return extended().or_else(single);
+        }
+        match (extended(), single()) {
+            (Some(response), None) | (None, Some(response)) => Some(response),
+            _ => None,
+        }
+    }
+}
+
+impl FromLeStream for AddressResponse {
+    fn from_le_stream<I>(bytes: I) -> Option<Self>
+    where
+        I: Iterator<Item = u8>,
+    {
+        Self::decode(bytes, None)
     }
 }
 

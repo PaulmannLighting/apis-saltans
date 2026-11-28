@@ -128,7 +128,7 @@ impl Table {
     {
         let status = bytes.next()?;
         if status != Status::Success as u8 {
-            return Some(Self::failed(status));
+            return crate::tlv::skip_extensions(bytes).map(|()| Self::failed(status));
         }
 
         let total_entries = bytes.next()?;
@@ -137,8 +137,12 @@ impl Table {
         if list_count > layout.max_entries() {
             return None;
         }
-        let (list_bytes, actual_count) = read_entries(bytes, layout, list_count)?;
-        (actual_count == list_count).then_some(Self {
+        let mut list_bytes = TableBytes::new();
+        for _ in 0..list_count {
+            layout.read(&mut bytes, &mut list_bytes)?;
+        }
+        crate::tlv::skip_extensions(bytes)?;
+        Some(Self {
             status,
             total_entries,
             start_index,

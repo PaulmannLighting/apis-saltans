@@ -96,7 +96,7 @@ crate::zdp_command! {
                 } else if !descriptor.is_empty() {
                     return None;
                 }
-                bytes.next().is_none().then_some(Self { status, nwk_addr_of_interest, descriptor })
+                crate::tlv::skip_extensions(bytes).map(|()| Self { status, nwk_addr_of_interest, descriptor })
             }
         }
     }

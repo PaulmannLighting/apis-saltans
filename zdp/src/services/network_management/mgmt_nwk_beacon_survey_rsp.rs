@@ -54,7 +54,7 @@ crate::zdp_command! {
                 if status == u8::from(Status::Success) {
                     return Self::from_success(CommandTlvs::from_le_stream(bytes)?);
                 }
-                bytes.next().is_none().then(|| Self { status, tlvs: CommandTlvs::default() })
+                crate::tlv::skip_extensions(bytes).map(|()| Self { status, tlvs: CommandTlvs::default() })
             }
         }
     }

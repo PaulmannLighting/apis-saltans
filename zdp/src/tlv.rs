@@ -186,6 +186,18 @@ where
     Some(tlvs)
 }
 
+/// Validate trailing global TLVs for commands whose typed payload ends before them.
+pub(crate) fn skip_extensions<I>(bytes: I) -> Option<()>
+where
+    I: Iterator<Item = u8>,
+{
+    let mut bytes = bytes.peekable();
+    if bytes.peek().is_some_and(|tag| *tag < FIRST_GLOBAL_TAG) {
+        return None;
+    }
+    read_tlvs::<Local, _, _>(bytes, |_| false).map(drop)
+}
+
 /// Check the tag rules for a list using the shared binding local TLV type.
 pub(crate) fn validate_shared_tlvs(tlvs: &[Tlv], allow_binding_tag: bool) -> Option<()> {
     let mut seen = SeenTags::default();

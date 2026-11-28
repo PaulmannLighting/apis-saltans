@@ -45,7 +45,7 @@ crate::zdp_command! {
             {
                 let scan_channels = u32::from_le_stream(&mut bytes)?;
                 let scan_duration = ScanDuration::from_le_stream(&mut bytes)?;
-                bytes.next().is_none().then_some(Self::new(scan_channels, scan_duration))
+                crate::tlv::skip_extensions(bytes).map(|()| Self::new(scan_channels, scan_duration))
             }
         }
     }

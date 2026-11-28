@@ -240,3 +240,43 @@ fn discovery_exposes_green_power_as_a_typed_endpoint() {
         crate::SimpleDescriptor::from_le_stream([0xf2, 4, 1, 0, 0, 0, 0, 0].into_iter()).unwrap();
     assert_eq!(simple.endpoint(), Ok(Endpoint::GreenPower));
 }
+
+#[test]
+fn descriptor_and_address_responses_accept_complete_vendor_suffixes() {
+    const VENDOR: [u8; 4] = [64, 1, 0x34, 0x12];
+
+    for bytes in [SINGLE, EMPTY_EXTENDED, EXTENDED, NWK_FAILURE] {
+        let wire = bytes.iter().copied().chain(VENDOR);
+        assert!(NwkAddrRsp::from_le_stream(wire.clone()).is_some());
+        assert!(IeeeAddrRsp::from_le_stream(wire).is_some());
+    }
+    assert!(NwkAddrRsp::from_le_stream(SINGLE.iter().copied().chain([64, 1, 0])).is_none());
+
+    let power = [0, 0x34, 0x12, 0x10, 0xc1];
+    assert!(super::PowerDescRsp::from_le_stream(power.into_iter().chain(VENDOR)).is_some());
+    let simple_error = [0x89, 0x34, 0x12, 0];
+    assert!(super::SimpleDescRsp::from_le_stream(simple_error.into_iter().chain(VENDOR)).is_some());
+    let legacy_node_error = [0x89, 0x34, 0x12];
+    let response = super::NodeDescRsp::from_le_stream(legacy_node_error.into_iter().chain(VENDOR))
+        .expect("legacy response with a vendor extension");
+    assert!(
+        response
+            .to_le_stream()
+            .eq(legacy_node_error.into_iter().chain(VENDOR))
+    );
+}
+
+#[test]
+fn address_response_request_type_resolves_overlapping_wire_layouts() {
+    use super::RequestType;
+
+    let suffix = [64, 127].into_iter().chain([0; 128]);
+    let wire = SINGLE.iter().copied().chain(suffix);
+    assert!(NwkAddrRsp::from_le_stream(wire.clone()).is_none());
+    let single = NwkAddrRsp::decode_for_request(RequestType::SingleDeviceResponse, wire.clone())
+        .expect("vendor extension on a single response");
+    let extended = NwkAddrRsp::decode_for_request(RequestType::ExtendedResponse, wire.clone())
+        .expect("64 associated devices on an extended response");
+    assert!(single.to_le_stream().eq(SINGLE.iter().copied()));
+    assert!(extended.to_le_stream().eq(wire));
+}

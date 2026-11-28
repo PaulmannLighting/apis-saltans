@@ -1,3 +1,4 @@
+use alloc::vec::Vec;
 use core::fmt::Formatter;
 use core::iter::once;
 
@@ -86,10 +87,17 @@ crate::zdp_command! {
             {
                 let scan_channels = ChannelList::from_le_stream(&mut bytes)?;
                 let scan_duration = ScanDuration::from_le_stream(&mut bytes)?;
-                let configuration_bitmask = Option::<ConfigurationBitmask>::from_le_stream(&mut bytes)?;
-                if bytes.next().is_some() || (scan_duration.is_scan() && scan_channels.pages().len() > SINGLE_SCAN_PAGE) {
+                if scan_duration.is_scan() && scan_channels.pages().len() > SINGLE_SCAN_PAGE {
                     return None;
                 }
+                let suffix: Vec<_> = bytes.collect();
+                let configuration_bitmask = if crate::tlv::skip_extensions(suffix.iter().copied()).is_some() {
+                    None
+                } else {
+                    let (&mask, extensions) = suffix.split_first()?;
+                    crate::tlv::skip_extensions(extensions.iter().copied())?;
+                    Some(ConfigurationBitmask::from_le_stream(once(mask))?)
+                };
                 Some(Self { scan_channels, scan_duration, configuration_bitmask })
             }
         }
@@ -133,6 +141,29 @@ mod tests {
             );
             assert_eq!(request.to_le_stream().collect::<Vec<_>>(), bytes);
         }
+    }
+
+    #[test]
+    fn vendor_suffix_is_distinct_from_the_optional_configuration_mask() {
+        let vendor = [64, 1, 0x34, 0x12];
+        let basic = [0, 8, 0, 0, 0, 1];
+        assert!(MgmtNwkUpdateReq::from_le_stream(basic.into_iter().chain(vendor)).is_some());
+
+        let enhanced = [1, 0, 8, 0, 0, 0, 1];
+        let without =
+            MgmtNwkEnhancedUpdateReq::from_le_stream(enhanced.into_iter().chain(vendor)).unwrap();
+        assert!(without.configuration_bitmask().is_none());
+        let with =
+            MgmtNwkEnhancedUpdateReq::from_le_stream(enhanced.into_iter().chain([1]).chain(vendor))
+                .unwrap();
+        assert_eq!(
+            with.configuration_bitmask().map(|value| value.bits()),
+            Some(1)
+        );
+        assert!(
+            MgmtNwkEnhancedUpdateReq::from_le_stream(enhanced.into_iter().chain([64, 1, 0]))
+                .is_none()
+        );
     }
 
     #[test]

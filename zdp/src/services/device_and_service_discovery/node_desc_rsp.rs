@@ -118,8 +118,10 @@ crate::zdp_command! {
                 };
 
                 let tlvs = CommandTlvs::from_le_stream(&mut bytes)?;
-                // Pre-Revision 23 responses omit TLVs and remain valid on reception.
-                if !tlvs.is_empty() && !has_required_tlvs(&tlvs) {
+                // Legacy responses may carry only unrelated global extensions.
+                let has_method = tlvs.has_local(SELECTED_KEY_NEGOTIATION_TAG);
+                let has_fragmentation = has_fragmentation_parameters(&tlvs);
+                if has_method != has_fragmentation {
                     return None;
                 }
 
@@ -167,8 +169,10 @@ crate::zdp_command! {
 }
 
 fn has_required_tlvs(tlvs: &CommandTlvs<0x8002>) -> bool {
-    tlvs.has_local(SELECTED_KEY_NEGOTIATION_TAG)
-        && tlvs
-            .iter()
-            .any(|tlv| matches!(tlv, Tlv::Global(Global::FragmentationParameters(_))))
+    tlvs.has_local(SELECTED_KEY_NEGOTIATION_TAG) && has_fragmentation_parameters(tlvs)
+}
+
+fn has_fragmentation_parameters(tlvs: &CommandTlvs<0x8002>) -> bool {
+    tlvs.iter()
+        .any(|tlv| matches!(tlv, Tlv::Global(Global::FragmentationParameters(_))))
 }

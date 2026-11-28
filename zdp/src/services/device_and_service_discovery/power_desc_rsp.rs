@@ -111,7 +111,7 @@ crate::zdp_command! {
                 } else {
                     None
                 };
-                bytes.next().is_none().then_some(Self { status, nwk_addr_of_interest, power_descriptor })
+                crate::tlv::skip_extensions(bytes).map(|()| Self { status, nwk_addr_of_interest, power_descriptor })
             }
         }
     }
