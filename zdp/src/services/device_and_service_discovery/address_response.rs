@@ -176,6 +176,15 @@ impl AddressResponse {
         }
         match (extended(), single()) {
             (Some(response), None) | (None, Some(response)) => Some(response),
+            // A short page count overlaps the unassigned local TLV range. Preserve the
+            // context-free decoder's page interpretation in that case.
+            (Some(response), Some(_))
+                if suffix
+                    .first()
+                    .is_some_and(|byte| *byte < crate::tlv::FIRST_GLOBAL_TAG) =>
+            {
+                Some(response)
+            }
             _ => None,
         }
     }

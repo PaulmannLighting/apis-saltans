@@ -118,7 +118,7 @@ crate::zdp_command! {
                 } else {
                     let (&mask, extensions) = suffix.split_first()?;
                     crate::tlv::skip_extensions(extensions.iter().copied())?;
-                    Some(ConfigurationBitmask::from_le_stream(once(mask))?)
+                    Some(ConfigurationBitmask::from_bits(mask)?)
                 };
                 Some(Self { scan_channels, scan_duration, configuration_bitmask })
             }
@@ -170,11 +170,23 @@ mod tests {
         let vendor = [64, 1, 0x34, 0x12];
         let basic = [0, 8, 0, 0, 0, 1];
         assert!(MgmtNwkUpdateReq::from_le_stream(basic.into_iter().chain(vendor)).is_some());
+        assert!(
+            MgmtNwkUpdateReq::from_le_stream(basic.into_iter().chain([1, 0, 3]).chain(vendor))
+                .is_some()
+        );
 
         let enhanced = [1, 0, 8, 0, 0, 0, 1];
         let without =
             MgmtNwkEnhancedUpdateReq::from_le_stream(enhanced.into_iter().chain(vendor)).unwrap();
         assert!(without.configuration_bitmask().is_none());
+        let unknown = MgmtNwkEnhancedUpdateReq::from_le_stream(
+            enhanced.into_iter().chain([1, 0, 3]).chain(vendor),
+        )
+        .unwrap();
+        assert!(unknown.configuration_bitmask().is_none());
+        assert!(
+            MgmtNwkEnhancedUpdateReq::from_le_stream(enhanced.into_iter().chain([64])).is_none()
+        );
         let with =
             MgmtNwkEnhancedUpdateReq::from_le_stream(enhanced.into_iter().chain([1]).chain(vendor))
                 .unwrap();

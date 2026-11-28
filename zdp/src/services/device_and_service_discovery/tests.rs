@@ -279,6 +279,39 @@ fn descriptor_and_address_responses_accept_complete_vendor_suffixes() {
 }
 
 #[test]
+fn fixed_payload_suffix_ignores_unknown_local_tags_in_both_orders() {
+    use super::{PowerDescRsp, RequestType};
+
+    let power = [0, 0x34, 0x12, 0x10, 0xc1];
+    let unknown = [1, 0, 0x94];
+    let vendor = [64, 1, 0x34, 0x12];
+    for suffix in [
+        unknown.into_iter().chain(vendor).collect::<Vec<_>>(),
+        vendor.into_iter().chain(unknown).collect(),
+    ] {
+        assert!(PowerDescRsp::from_le_stream(power.into_iter().chain(suffix)).is_some());
+    }
+    let duplicated = power
+        .into_iter()
+        .chain(unknown)
+        .chain(vendor)
+        .chain(unknown);
+    assert!(PowerDescRsp::from_le_stream(duplicated).is_none());
+    let truncated = power.into_iter().chain(vendor).chain([1, 0]);
+    assert!(PowerDescRsp::from_le_stream(truncated).is_none());
+
+    let overlap = SINGLE.iter().copied().chain([1, 1, 0x78, 0x56]);
+    let extended = NwkAddrRsp::from_le_stream(overlap.clone()).unwrap();
+    assert_eq!(
+        extended.associated_devices().unwrap().addresses(),
+        &[ASSOCIATED_ADDRESS]
+    );
+    let single =
+        NwkAddrRsp::decode_for_request(RequestType::SingleDeviceResponse, overlap).unwrap();
+    assert!(single.associated_devices().is_none());
+}
+
+#[test]
 fn requested_extended_address_replies_require_a_count_and_expose_the_page() {
     use super::RequestType;
 

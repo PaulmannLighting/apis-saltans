@@ -9,7 +9,7 @@ use zb_core::types::tlv::{
 
 use crate::storage::Tlvs;
 
-const FIRST_GLOBAL_TAG: u8 = 64;
+pub(crate) const FIRST_GLOBAL_TAG: u8 = 64;
 const LAST_SUPPORTED_GLOBAL_TAG: u8 = 76;
 const TAGS_PER_BITSET_WORD: usize = u32::BITS as usize;
 const TAG_BITSET_WORDS: usize = (u8::MAX as usize + 1) / TAGS_PER_BITSET_WORD;
@@ -188,15 +188,11 @@ where
     Some(tlvs)
 }
 
-/// Validate trailing global TLVs for commands whose typed payload ends before them.
+/// Validate trailing TLVs for commands whose typed payload ends before them.
 pub(crate) fn skip_extensions<I>(bytes: I) -> Option<()>
 where
     I: Iterator<Item = u8>,
 {
-    let mut bytes = bytes.peekable();
-    if bytes.peek().is_some_and(|tag| *tag < FIRST_GLOBAL_TAG) {
-        return None;
-    }
     read_tlvs::<Local, _, _>(bytes, |_| false).map(drop)
 }
 
