@@ -1,5 +1,3 @@
-use core::iter::once;
-
 use either::Either;
 use le_stream::{FromLeStream, ToLeStream};
 #[cfg(feature = "serde")]
@@ -79,6 +77,44 @@ impl ToLeStream for ConfigurationRecord {
     }
 }
 
+/// A Configure Reporting request needs at least one attribute.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
+#[error("Configure Reporting requires at least one attribute")]
+pub struct EmptyConfiguration;
+
+#[cfg_attr(feature = "serde", derive(serde::Serialize), serde(transparent))]
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(super) struct ConfigurationRecords(Records<ConfigurationRecord>);
+
+impl ConfigurationRecords {
+    pub(super) fn try_new(
+        records: Records<ConfigurationRecord>,
+    ) -> Result<Self, EmptyConfiguration> {
+        if records.is_empty() {
+            return Err(EmptyConfiguration);
+        }
+        Ok(Self(records))
+    }
+
+    pub(super) fn as_slice(&self) -> &[ConfigurationRecord] {
+        &self.0
+    }
+
+    pub(super) fn into_records(self) -> Records<ConfigurationRecord> {
+        self.0
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> Deserialize<'de> for ConfigurationRecords {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        Self::try_new(Records::deserialize(deserializer)?).map_err(serde::de::Error::custom)
+    }
+}
+
 pub(super) fn configuration_records<T>(records: Records<T>) -> Records<ConfigurationRecord>
 where
     T: Into<ConfigurationRecord>,
@@ -90,12 +126,11 @@ where
     Records::try_from_iter(records).expect("mapping preserves the number of records")
 }
 
-pub(super) fn read_configuration_records<I>(mut bytes: I) -> Option<Records<ConfigurationRecord>>
+pub(super) fn read_configuration_records<I>(bytes: I) -> Option<ConfigurationRecords>
 where
     I: Iterator<Item = u8>,
 {
-    let first = bytes.next()?;
-    crate::storage::read_records(once(first).chain(bytes))
+    ConfigurationRecords::try_new(crate::storage::read_records(bytes)?).ok()
 }
 
 #[cfg(feature = "serde")]
@@ -185,10 +220,11 @@ struct ReadableRequest {
 #[cfg(feature = "serde")]
 pub(super) fn deserialize_compatible<'de, D>(
     deserializer: D,
-) -> Result<Records<ConfigurationRecord>, D::Error>
+) -> Result<ConfigurationRecords, D::Error>
 where
     D: Deserializer<'de>,
 {
-    ReadableRequest::deserialize(deserializer)
-        .map(|request| configuration_records(request.attributes))
+    let request = ReadableRequest::deserialize(deserializer)?;
+    ConfigurationRecords::try_new(configuration_records(request.attributes))
+        .map_err(serde::de::Error::custom)
 }

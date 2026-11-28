@@ -5,7 +5,7 @@ use zb_core::Direction;
 
 pub use self::attribute_status::AttributeStatus;
 pub use self::receive::Command as Receive;
-pub use self::record::ConfigurationRecord;
+pub use self::record::{ConfigurationRecord, EmptyConfiguration};
 pub use self::send::Command as Send;
 use crate::Status;
 use crate::macros::zcl_command;
@@ -242,6 +242,42 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<Response>(r#"{"status":[]}"#).unwrap(),
             empty
+        );
+    }
+
+    #[test]
+    fn empty_configuration_is_rejected_by_constructors_and_wire_decoders() {
+        use super::EmptyConfiguration;
+
+        assert_eq!(Send::try_new(Default::default()), Err(EmptyConfiguration));
+        assert_eq!(
+            Receive::try_new(Default::default()),
+            Err(EmptyConfiguration)
+        );
+        assert_eq!(
+            Send::try_from_records(Default::default()),
+            Err(EmptyConfiguration)
+        );
+        assert_eq!(
+            Receive::try_from_records(Default::default()),
+            Err(EmptyConfiguration)
+        );
+        assert!(Send::from_le_stream(core::iter::empty()).is_none());
+        assert!(Receive::from_le_stream(core::iter::empty()).is_none());
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn both_serde_paths_reject_empty_configuration_requests() {
+        const EMPTY: &str = r#"{"attributes":[]}"#;
+        assert!(serde_json::from_str::<Send>(EMPTY).is_err());
+        assert!(serde_json::from_str::<Receive>(EMPTY).is_err());
+        assert!(
+            Send::deserialize_compatible(&mut serde_json::Deserializer::from_str(EMPTY)).is_err()
+        );
+        assert!(
+            Receive::deserialize_compatible(&mut serde_json::Deserializer::from_str(EMPTY))
+                .is_err()
         );
     }
 

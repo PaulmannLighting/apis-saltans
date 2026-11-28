@@ -7,15 +7,17 @@ use zb_zcl::global::configure_reporting;
 use crate::ZclRequest;
 
 /// Construct a typed global request with the attributes' cluster and manufacturer context.
-pub fn request<T>(
+pub(super) fn request<T>(
     destination: NetworkDestination,
     source_endpoint: IndividualEndpoint,
     attributes: T,
-) -> ZclRequest<configure_reporting::Send>
+) -> Result<ZclRequest<configure_reporting::Send>, configure_reporting::EmptyConfiguration>
 where
     T: IntoIterator<Item: Reportable>,
 {
-    ZclRequest::new(
+    let command =
+        configure_reporting::Send::try_new(attributes.into_iter().map(Into::into).collect())?;
+    Ok(ZclRequest::new(
         DataRequest::new(
             RequestParameters {
                 destination: destination.into(),
@@ -23,11 +25,11 @@ where
                 cluster_id: <T::Item as ClusterSpecific>::ID,
                 source_endpoint,
             },
-            configure_reporting::Send::new(attributes.into_iter().map(Into::into).collect()),
+            command,
         )
         .with_tx_options(TxOptions::ACKNOWLEDGED_TRANSMISSION),
     )
-    .with_manufacturer_code(<T::Item as Reportable>::MANUFACTURER_CODE)
+    .with_manufacturer_code(<T::Item as Reportable>::MANUFACTURER_CODE))
 }
 
 #[cfg(test)]
@@ -52,6 +54,7 @@ mod tests {
         let endpoint = IndividualEndpoint::new(ENDPOINT).unwrap();
         let destination = NetworkDestination::new(NetworkAddress::new(ADDRESS).unwrap(), endpoint);
         request(destination, endpoint, attributes)
+            .unwrap()
             .as_request()
             .asdu()
             .clone()
@@ -61,6 +64,16 @@ mod tests {
     const TYPE_ID: u8 = 0x10;
     const MINIMUM_REPORTING_INTERVAL: u16 = 10;
     const MAXIMUM_REPORTING_INTERVAL: u16 = 60;
+
+    #[test]
+    fn empty_request_is_rejected_before_an_aps_frame_is_built() {
+        let endpoint = IndividualEndpoint::new(ENDPOINT).unwrap();
+        let destination = NetworkDestination::new(NetworkAddress::new(ADDRESS).unwrap(), endpoint);
+        assert!(matches!(
+            request(destination, endpoint, core::iter::empty::<SendReport>()),
+            Err(super::configure_reporting::EmptyConfiguration)
+        ));
+    }
 
     #[test]
     fn derives_request_metadata_and_attribute_ids_from_reportable() {

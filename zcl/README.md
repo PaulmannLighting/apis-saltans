@@ -342,6 +342,8 @@ Only trailing attributes can be omitted within a field set.
   datatype, threshold width, and bounded storage capacity.
 - `configure_reporting::Response::new` validates the status list.
   Use `Response::from_statuses` to retain failures or produce a single success.
+- Configure Reporting requests require at least one attribute. Use `try_new`
+  or `try_from_records` when the input list may be empty.
 - Configure Reporting command `attributes()` getters return records in wire order
   in both storage modes. Use `configurations()` to iterate over records matching
   the command's nominal direction. Serde uses tagged records for all requests.

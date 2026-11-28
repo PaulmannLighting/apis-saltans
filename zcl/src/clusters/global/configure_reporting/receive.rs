@@ -3,8 +3,8 @@
 use le_stream::{FromLeStream, ToLeStream};
 use zb_core::Direction;
 
-use super::record::{configuration_records, read_configuration_records};
-use super::{ConfigurationRecord, ReportingDirection, Response};
+use super::record::{ConfigurationRecords, configuration_records, read_configuration_records};
+use super::{ConfigurationRecord, EmptyConfiguration, ReportingDirection, Response};
 use crate::macros::zcl_command;
 use crate::storage::Records;
 
@@ -97,14 +97,26 @@ zcl_command! {
         response: Response;
         => crate::global::ConfigureReportingReceive;
         fields {
-            attributes: Records<ConfigurationRecord>,
+            attributes: ConfigurationRecords,
         }
 
         constructor {
-            /// Create a command from configurations of this direction.
+            /// Creates a command from configurations of this direction.
+            ///
+            /// # Panics
+            /// Panics if the list is empty. Use [`Self::try_new`] for unchecked input.
             #[must_use]
+            #[track_caller]
             pub fn new(attributes: Records<AttributeReportingConfiguration>) -> Self {
-                Self::from_records(configuration_records(attributes))
+                Self::try_new(attributes).expect("a Configure Reporting request needs attributes")
+            }
+
+            /// Creates a command from one or more configurations of this direction.
+            ///
+            /// # Errors
+            /// Returns [`EmptyConfiguration`] if the list is empty.
+            pub fn try_new(attributes: Records<AttributeReportingConfiguration>) -> Result<Self, EmptyConfiguration> {
+                Self::try_from_records(configuration_records(attributes))
             }
 
             /// Reads a request containing flat or tagged records from a self-describing format such as JSON.
@@ -116,13 +128,25 @@ zcl_command! {
             where
                 D: serde::Deserializer<'de>,
             {
-                super::record::deserialize_compatible(deserializer).map(Self::from_records)
+                super::record::deserialize_compatible(deserializer).map(|attributes| Self { attributes })
             }
 
-            /// Create a command permitting both record directions.
+            /// Creates a command permitting both record directions.
+            ///
+            /// # Panics
+            /// Panics if the list is empty. Use [`Self::try_from_records`] for unchecked input.
             #[must_use]
-            pub const fn from_records(attributes: Records<ConfigurationRecord>) -> Self {
-                Self { attributes }
+            #[track_caller]
+            pub fn from_records(attributes: Records<ConfigurationRecord>) -> Self {
+                Self::try_from_records(attributes).expect("a Configure Reporting request needs attributes")
+            }
+
+            /// Creates a command from one or more records of either direction.
+            ///
+            /// # Errors
+            /// Returns [`EmptyConfiguration`] if the list is empty.
+            pub fn try_from_records(attributes: Records<ConfigurationRecord>) -> Result<Self, EmptyConfiguration> {
+                ConfigurationRecords::try_new(attributes).map(|attributes| Self { attributes })
             }
         }
 
@@ -130,12 +154,12 @@ zcl_command! {
             /// Returns the configurations in wire order.
             #[must_use]
             pub fn attributes(&self) -> &[ConfigurationRecord] {
-                &self.attributes
+                self.attributes.as_slice()
             }
 
             /// Iterates over receive configurations in wire order.
             pub fn configurations(&self) -> impl Iterator<Item = &AttributeReportingConfiguration> {
-                self.attributes.iter().filter_map(|record| match record {
+                self.attributes.as_slice().iter().filter_map(|record| match record {
                     ConfigurationRecord::Receive(configuration) => Some(configuration),
                     ConfigurationRecord::Send(_) => None,
                 })
@@ -147,7 +171,15 @@ zcl_command! {
             where
                 I: Iterator<Item = u8>,
             {
-                read_configuration_records(bytes).map(Self::from_records)
+                read_configuration_records(bytes).map(|attributes| Self { attributes })
+            }
+        }
+
+        to_le_stream {
+            type Iter = <Records<ConfigurationRecord> as ToLeStream>::Iter;
+
+            fn to_le_stream(self) -> Self::Iter {
+                self.attributes.into_records().to_le_stream()
             }
         }
     }

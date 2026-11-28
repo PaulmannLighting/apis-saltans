@@ -97,13 +97,8 @@ where
     where
         U: IntoIterator<Item: Reportable, IntoIter: Send> + Send,
     {
-        self.communicate_request(configure_reporting_request(
-            destination,
-            source_endpoint,
-            attributes,
-        ))
-        .await?
-        .await
+        let request = configure_reporting_request(destination, source_endpoint, attributes)?;
+        self.communicate_request(request).await?.await
     }
 
     async fn read<U>(

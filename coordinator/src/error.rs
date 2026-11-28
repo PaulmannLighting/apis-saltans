@@ -59,6 +59,10 @@ pub enum Error {
     #[error("Invalid ZCL communication destination: {0:?}")]
     InvalidZclCommunicationDestination(RequestDestination),
 
+    /// A Configure Reporting request contained no attributes.
+    #[error(transparent)]
+    EmptyReportingConfiguration(#[from] zb_zcl::global::configure_reporting::EmptyConfiguration),
+
     /// A supplied group name cannot be encoded as a ZCL group name.
     #[error("Invalid group name: {0}")]
     InvalidGroupName(#[from] zb_zcl::groups::InvalidGroupName),
