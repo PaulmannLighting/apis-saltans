@@ -3,6 +3,10 @@ use core::str::{FromStr, Utf8Error};
 
 use chrono::{Datelike, NaiveDate};
 use either::{Either, Left, Right};
+#[cfg(feature = "serde")]
+use serde::de::{self, MapAccess, Visitor};
+#[cfg(feature = "serde")]
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use zb_core::TypeId;
 use zb_core::types::{String, Type};
 
@@ -20,7 +24,6 @@ const MAX_YEAR: i32 = 9999;
 pub type CustomString = heapless::String<MAX_CUSTOM_SIZE>;
 
 /// A Basic cluster `DateCode` value.
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum DateCode {
     /// The default, zero-length string.
@@ -69,6 +72,98 @@ impl TryFrom<DateCodeFields> for ManufactureDateCode {
 
     fn try_from(fields: DateCodeFields) -> Result<Self, Self::Error> {
         Self::new(fields.date, fields.custom)
+    }
+}
+
+#[cfg(feature = "serde")]
+#[derive(Deserialize)]
+#[serde(rename = "DateCode")]
+enum TaggedDateCode {
+    Empty,
+
+    NonValue,
+
+    Dated(ManufactureDateCode),
+}
+
+#[cfg(feature = "serde")]
+#[derive(Deserialize)]
+struct ReadableDateCode {
+    date: Option<NaiveDate>,
+    custom: Option<CustomString>,
+    #[serde(rename = "Dated")]
+    dated: Option<ManufactureDateCode>,
+}
+
+#[cfg(feature = "serde")]
+struct DateCodeVisitor;
+
+#[cfg(feature = "serde")]
+impl<'de> Visitor<'de> for DateCodeVisitor {
+    type Value = DateCode;
+
+    fn expecting(&self, formatter: &mut Formatter<'_>) -> core::fmt::Result {
+        formatter.write_str("a manufacture date or a DateCode variant")
+    }
+
+    fn visit_str<E>(self, value: &str) -> Result<Self::Value, E>
+    where
+        E: de::Error,
+    {
+        match value {
+            "Empty" => Ok(DateCode::Empty),
+            "NonValue" => Ok(DateCode::NonValue),
+            _ => Err(E::unknown_variant(value, &["Empty", "NonValue"])),
+        }
+    }
+
+    fn visit_map<M>(self, map: M) -> Result<Self::Value, M::Error>
+    where
+        M: MapAccess<'de>,
+    {
+        let fields = ReadableDateCode::deserialize(de::value::MapAccessDeserializer::new(map))?;
+        match (fields.date, fields.custom, fields.dated) {
+            (Some(date), Some(custom), None) => {
+                DateCode::new(date, custom).map_err(de::Error::custom)
+            }
+            (None, None, Some(dated)) => Ok(DateCode::Dated(dated)),
+            _ => Err(de::Error::custom("invalid manufacture date code")),
+        }
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> Deserialize<'de> for DateCode {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        if deserializer.is_human_readable() {
+            deserializer.deserialize_any(DateCodeVisitor)
+        } else {
+            Ok(match TaggedDateCode::deserialize(deserializer)? {
+                TaggedDateCode::Empty => Self::Empty,
+                TaggedDateCode::NonValue => Self::NonValue,
+                TaggedDateCode::Dated(date) => Self::Dated(date),
+            })
+        }
+    }
+}
+
+#[cfg(feature = "serde")]
+impl Serialize for DateCode {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        match self {
+            Self::Empty => serializer.serialize_unit_variant("DateCode", 0, "Empty"),
+            Self::NonValue => serializer.serialize_unit_variant("DateCode", 1, "NonValue"),
+            Self::Dated(value) if serializer.is_human_readable() => value.serialize(serializer),
+            Self::Dated(value) => {
+                serializer.serialize_newtype_variant("DateCode", 2, "Dated", value)
+            }
+        }
     }
 }
 
@@ -215,6 +310,25 @@ mod tests {
             assert_eq!(date.date(), None);
             assert!(Type::from(date).to_le_stream().eq(wire));
         }
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn dated_codes_keep_the_legacy_json_representation() {
+        const DATED: &str = r#"{"date":"2006-08-14","custom":"Custom"}"#;
+        const TAGGED: &str = r#"{"Dated":{"date":"2006-08-14","custom":"Custom"}}"#;
+        let date: DateCode = serde_json::from_str(DATED).unwrap();
+        assert_eq!(date.date(), NaiveDate::from_ymd_opt(2006, 8, 14));
+        assert_eq!(serde_json::from_str::<DateCode>(TAGGED).unwrap(), date);
+        assert_eq!(serde_json::to_string(&date).unwrap(), DATED);
+        for (json, value) in [
+            (r#""Empty""#, DateCode::Empty),
+            (r#""NonValue""#, DateCode::NonValue),
+        ] {
+            assert_eq!(serde_json::from_str::<DateCode>(json).unwrap(), value);
+            assert_eq!(serde_json::to_string(&value).unwrap(), json);
+        }
+        assert!(serde_json::from_str::<DateCode>(&DATED.replace("2006", "+10000")).is_err());
     }
 
     #[test]
