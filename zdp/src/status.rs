@@ -87,6 +87,14 @@ pub enum Status {
     /// Temporary failure.
     #[error("TEMPORARY_FAILURE")]
     TemporaryFailure = 0x92,
+
+    /// A required TLV was absent. This value is shared with the network layer.
+    #[error("MISSING_TLV")]
+    MissingTlv = 0xD6,
+
+    /// A TLV was malformed. This value is shared with the network layer.
+    #[error("INVALID_TLV")]
+    InvalidTlv = 0xD7,
 }
 
 impl Status {
@@ -113,6 +121,8 @@ impl Status {
             Self::FrameTooLarge => "FRAME_TOO_LARGE",
             Self::BadKeyNegotiationMethod => "BAD_KEY_NEGOTIATION_METHOD",
             Self::TemporaryFailure => "TEMPORARY_FAILURE",
+            Self::MissingTlv => "MISSING_TLV",
+            Self::InvalidTlv => "INVALID_TLV",
         }
     }
 }
@@ -126,5 +136,28 @@ impl UpperHex for Status {
 impl LowerHex for Status {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
         LowerHex::fmt(&(*self as u8), f)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use le_stream::{FromLeStream, ToLeStream};
+
+    use super::Status;
+    use crate::MgmtNwkBeaconSurveyRsp;
+
+    #[test]
+    fn zdp_tlv_errors_round_trip_as_typed_status_codes() {
+        for (wire, status, name) in [
+            (0xd6, Status::MissingTlv, "MISSING_TLV"),
+            (0xd7, Status::InvalidTlv, "INVALID_TLV"),
+        ] {
+            assert_eq!(Status::try_from(wire), Ok(status));
+            assert_eq!(status.as_str(), name);
+            let response = MgmtNwkBeaconSurveyRsp::new(Err(status)).expect("error response");
+            assert!(response.to_le_stream().eq([wire]));
+            let decoded = MgmtNwkBeaconSurveyRsp::from_le_stream([wire].into_iter()).unwrap();
+            assert_eq!(decoded.status(), Ok(status));
+        }
     }
 }
