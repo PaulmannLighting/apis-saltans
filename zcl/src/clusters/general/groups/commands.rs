@@ -48,6 +48,28 @@ mod tests {
     use crate::groups::{GroupName, InvalidGroupName};
 
     #[test]
+    fn checked_group_constructors_accept_legacy_zcl_strings() {
+        use zb_core::GroupId;
+        use zb_core::types::String;
+
+        let id = GroupId::try_from(0x1234).unwrap();
+        let raw_id = Uint16::new(id.as_u16());
+        let name = String::<16>::try_from("Room").unwrap();
+        let command = AddGroup::try_new(id, name.clone()).unwrap();
+        assert!(
+            command
+                .to_le_stream()
+                .eq([0x34, 0x12, 4, b'R', b'o', b'o', b'm'])
+        );
+        assert!(AddGroupIfIdentifying::try_new(raw_id, name.clone()).is_ok());
+        assert!(ViewGroupResponse::try_new(Status::Success, raw_id, name).is_ok());
+        assert_eq!(
+            AddGroup::try_new(id, String::<16>::NON_VALUE),
+            Err(InvalidGroupName::NonValue)
+        );
+    }
+
+    #[test]
     fn group_names_use_a_character_limit_and_failures_have_empty_names() {
         let unicode = "é".repeat(16);
         assert_eq!(

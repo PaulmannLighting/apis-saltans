@@ -17,6 +17,25 @@ zcl_command! {
             group_name: GroupName,
         }
 
+        constructor {
+            /// Creates a new command payload.
+            #[must_use]
+            pub const fn new(group_id: Uint16, group_name: GroupName) -> Self {
+                Self { group_id, group_name }
+            }
+
+            /// Creates a command from a name that needs validation.
+            ///
+            /// # Errors
+            /// Returns an error if the supplied group name is invalid.
+            pub fn try_new<T>(group_id: Uint16, group_name: T) -> Result<Self, T::Error>
+            where
+                T: TryInto<GroupName>,
+            {
+                Ok(Self::new(group_id, group_name.try_into()?))
+            }
+        }
+
         getters {
             /// Returns the identifier of the group to be added.
             #[must_use]

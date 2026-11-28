@@ -28,6 +28,17 @@ zcl_command! {
                     group_name,
                 }
             }
+
+            /// Creates a command from a name that needs validation.
+            ///
+            /// # Errors
+            /// Returns an error if the supplied group name is invalid.
+            pub fn try_new<T>(group_id: GroupId, group_name: T) -> Result<Self, T::Error>
+            where
+                T: TryInto<GroupName>,
+            {
+                Ok(Self::new(group_id, group_name.try_into()?))
+            }
         }
 
         getters {
