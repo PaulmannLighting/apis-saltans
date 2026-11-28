@@ -11,9 +11,9 @@ use zb_hw::NcpHandle;
 use zb_zdp::{
     ActiveEpReq, ActiveEpRsp, AddressResponseFailure, Command, DeviceAndServiceDiscovery, Frame,
     IeeeAddrReq, IeeeAddrRsp, IeeeAddrRspResponse, MatchDescReq, MatchDescRsp,
-    MgmtPermitJoiningRsp, NetworkManagement, NodeDescReq, NodeDescRsp, NwkAddrReq, NwkAddrRsp,
-    NwkAddrRspResponse, PowerDescReq, PowerDescRsp, RequestType, SimpleDescReq, SimpleDescRsp,
-    Status, SystemServerDiscoveryReq, SystemServerDiscoveryRsp,
+    MgmtNwkBeaconSurveyRsp, MgmtPermitJoiningRsp, NetworkManagement, NodeDescReq, NodeDescRsp,
+    NwkAddrReq, NwkAddrRsp, NwkAddrRspResponse, PowerDescReq, PowerDescRsp, RequestType,
+    SimpleDescReq, SimpleDescRsp, Status, SystemServerDiscoveryReq, SystemServerDiscoveryRsp,
 };
 
 use super::Message;
@@ -111,6 +111,20 @@ impl Server {
             ) => {
                 self.handle_system_server_discovery_req(source, sequence, *request)
                     .await;
+            }
+            Command::NetworkManagement(NetworkManagement::MgmtNwkBeaconSurveyReq(request)) => {
+                if !request_was_broadcast {
+                    let status = request.validate().err().unwrap_or(Status::NotPermitted);
+                    if let Some(response) = MgmtNwkBeaconSurveyRsp::new(Err(status)) {
+                        self.respond_to_source(
+                            source,
+                            sequence,
+                            response,
+                            "Mgmt_NWK_Beacon_Survey_rsp",
+                        )
+                        .await;
+                    }
+                }
             }
             Command::NetworkManagement(NetworkManagement::MgmtPermitJoiningReq(_)) => {
                 self.handle_mgmt_permit_joining_req(source, request_was_broadcast, sequence)
@@ -517,7 +531,10 @@ pub(super) const fn is_server_request(command: &Command) -> bool {
                 | DeviceAndServiceDiscovery::MatchDescReq(_)
                 | DeviceAndServiceDiscovery::NodeDescReq(_)
                 | DeviceAndServiceDiscovery::SystemServerDiscoveryReq(_)
-        ) | Command::NetworkManagement(NetworkManagement::MgmtPermitJoiningReq(_))
+        ) | Command::NetworkManagement(
+            NetworkManagement::MgmtPermitJoiningReq(_)
+                | NetworkManagement::MgmtNwkBeaconSurveyReq(_)
+        )
     )
 }
 

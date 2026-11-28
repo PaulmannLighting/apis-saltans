@@ -1,7 +1,9 @@
 use core::fmt::Formatter;
 
-use crate::MgmtNwkBeaconSurveyRsp;
 use crate::tlv::CommandTlvs;
+use crate::{MgmtNwkBeaconSurveyRsp, Status};
+
+const BEACON_CONFIGURATION_TAG: u8 = 0;
 
 crate::zdp_command! {
     /// Management Network Beacon Survey Request.
@@ -16,10 +18,24 @@ crate::zdp_command! {
         /// Construct a request containing the Beacon Survey Configuration TLV.
         #[must_use]
         pub fn new(tlvs: CommandTlvs<0x003c>) -> Option<Self> {
-            tlvs.has_local(0).then_some(Self { tlvs })
+            let request = Self { tlvs };
+            request.validate().ok().map(|()| request)
         }
     }
     getters {
+        /// Validate mandatory fields after receiving a request.
+        ///
+        /// # Errors
+        ///
+        /// Returns `MISSING_TLV` if the configuration TLV was absent.
+        pub fn validate(&self) -> Result<(), Status> {
+            if self.tlvs.has_local(BEACON_CONFIGURATION_TAG) {
+                Ok(())
+            } else {
+                Err(Status::MissingTlv)
+            }
+        }
+
         /// Return the command TLVs.
         #[must_use]
         pub const fn tlvs(&self) -> &CommandTlvs<0x003c> {
@@ -40,16 +56,6 @@ crate::zdp_command! {
             }
 
             write!(f, "] }}")
-        }
-    }
-    le_stream {
-        from {
-            fn from_le_stream<I>(bytes: I) -> Option<Self>
-            where
-                I: Iterator<Item = u8>,
-            {
-                Self::new(CommandTlvs::from_le_stream(bytes)?)
-            }
         }
     }
 }

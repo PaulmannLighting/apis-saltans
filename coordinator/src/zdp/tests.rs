@@ -1,5 +1,7 @@
+use std::future::poll_fn;
 use std::num::NonZeroUsize;
 use std::sync::Mutex;
+use std::task::Poll;
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
@@ -15,7 +17,7 @@ use zb_aps::apsde::{
     RequestDestination, Security, Source, Status as ApsStatus,
 };
 use zb_core::node::Descriptor;
-use zb_core::short_id::Device;
+use zb_core::short_id::{Broadcast, Device};
 use zb_core::{ClusterSpecific, Endpoint, IeeeAddress, Profile};
 use zb_hw::{
     ChannelMask, Driver, Error as HardwareError, FoundNetwork, Operation, ScanDuration,
@@ -129,6 +131,65 @@ fn permit_joining_rejects_unicast_and_ignores_broadcast_requests() {
 
     assert_eq!(response.status(), Ok(Status::InvalidRequestType));
     assert!(permit_joining_response(true).is_none());
+}
+
+#[test]
+fn coordinator_replies_to_unicast_beacon_survey_requests() {
+    let configuration = &[SEQUENCE, 0, 5, 1, 0, 8, 0, 0, 1];
+    for (request, expected) in [
+        (&[SEQUENCE][..], Status::MissingTlv),
+        (&configuration[..], Status::NotPermitted),
+    ] {
+        assert_eq!(
+            management_request_response(0x003c, request, false),
+            Some((0x803c, vec![SEQUENCE, expected.into()])),
+        );
+    }
+    assert_eq!(
+        management_request_response(0x003c, configuration, true),
+        None
+    );
+}
+
+fn management_request_response(
+    cluster: u16,
+    bytes: &[u8],
+    broadcast: bool,
+) -> Option<(u16, Vec<u8>)> {
+    Runtime::new().unwrap().block_on(async {
+        let frame = Frame::<Command>::parse_with_cluster_id(cluster, bytes.iter().copied())
+            .unwrap()
+            .expect("structurally valid request");
+        let (aps, mut aps_messages) = channel(CHANNEL_SIZE);
+        let (inbox, mut messages) = channel(CHANNEL_SIZE);
+        let mut actor = bookkeeping_actor(Aps::new(aps), inbox.downgrade());
+        actor.handle_message_received(received_request(frame, broadcast), true);
+
+        let message = timeout(
+            TEST_TIMEOUT,
+            poll_fn(|context| {
+                if let Poll::Ready(message) = aps_messages.poll_recv(context) {
+                    return Poll::Ready(message);
+                }
+                messages.poll_recv(context).map(|message| {
+                    assert!(matches!(
+                        message,
+                        Some(Message::ServerOperationFinished { .. })
+                    ));
+                    None
+                })
+            }),
+        )
+        .await
+        .expect("management server operation completes");
+        message.map(|message| {
+            let ApsMessage::Transmit { request, response } = message else {
+                panic!("expected APS transmit");
+            };
+            response.send(Err(Error::SendError)).unwrap();
+            (request.cluster_id(), request.asdu().to_vec())
+        })
+    })
 }
 
 #[test]
@@ -446,24 +507,36 @@ async fn tracked_reply_failure(error: zb_hw::Error) -> Message {
 
 fn active_endpoint_request() -> ReceivedIndication<Frame<Command>> {
     let command: Command = DeviceAndServiceDiscovery::from(ActiveEpReq::new(LOCAL_ADDRESS)).into();
-    let metadata = IndicationMetadata {
-        destination: ReceivedDestination::Network {
+    received_request(Frame::new(SEQUENCE, command), false)
+}
+
+fn received_request(frame: Frame<Command>, broadcast: bool) -> ReceivedIndication<Frame<Command>> {
+    let destination = if broadcast {
+        ReceivedDestination::Broadcast {
+            address: Broadcast::RxOnWhenIdle,
+            endpoint: Endpoint::Data,
+        }
+    } else {
+        ReceivedDestination::Network {
             address: network_address(LOCAL_ADDRESS),
             endpoint: data_endpoint(),
-        },
+        }
+    };
+    let metadata = IndicationMetadata {
+        destination,
         source: Source::Network {
             address: network_address(REMOTE_ADDRESS),
             endpoint: data_endpoint(),
         },
         profile_id: Profile::Network.as_u16(),
-        cluster_id: command.cluster_id(),
+        cluster_id: frame.data().cluster_id(),
         status: IndicationStatus::success(),
         security: Security::<()>::Unsecured,
         link_quality: LINK_QUALITY,
         rx_time: Instant::now(),
     };
 
-    DataIndication::new(metadata, Frame::new(SEQUENCE, command))
+    DataIndication::new(metadata, frame)
 }
 
 fn communication_request(device: Device) -> DataRequest<Bytes> {
