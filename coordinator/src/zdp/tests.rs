@@ -443,7 +443,7 @@ fn absent_enhanced_server_takes_precedence_over_invalid_parameters() {
 }
 
 #[test]
-fn missing_delegated_basic_network_update_reports_a_local_error() {
+fn missing_delegated_basic_network_update_records_a_runtime_diagnostic() {
     Runtime::new().unwrap().block_on(async {
         for basic_network_update_mode in [
             BasicNetworkUpdateMode::Firmware,
@@ -458,10 +458,16 @@ fn missing_delegated_basic_network_update_reports_a_local_error() {
             let (aps, mut aps_messages) = channel(CHANNEL_SIZE);
             let (inbox, mut messages) = channel(CHANNEL_SIZE);
             let (events, mut event_receiver) = channel(CHANNEL_SIZE);
+            let sink = EventSink::new(events);
+            let runtime = crate::CoordinatorRuntime::new(sink.clone());
+            assert_eq!(
+                runtime.zdp_diagnostics().unsupported_basic_network_updates,
+                0
+            );
             let mut actor = Transceiver::new(
                 ncp,
                 Aps::new(aps),
-                EventSink::new(events),
+                sink,
                 Descriptor::default(),
                 inbox.downgrade(),
             );
@@ -480,13 +486,13 @@ fn missing_delegated_basic_network_update_reports_a_local_error() {
                 timeout(TEST_TIMEOUT, messages.recv()).await.unwrap(),
                 Some(Message::ServerOperationFinished { .. })
             ));
-            assert!(matches!(
-                event_receiver.try_recv().unwrap(),
-                crate::Event::Network(crate::Network::Error(
-                    crate::NetworkError::BasicNetworkUpdateUnavailable
-                ))
-            ));
+            assert_eq!(
+                runtime.zdp_diagnostics().unsupported_basic_network_updates,
+                1
+            );
+            assert!(event_receiver.try_recv().is_err());
             assert!(aps_messages.try_recv().is_err());
+            runtime.shutdown().await;
         }
     });
 }

@@ -90,7 +90,8 @@ delegate basic updates declare `BasicNetworkUpdateMode::Delegated` and implement
 `Driver::network_update`. The coordinator still honors the per-indication flag for existing
 drivers. Declare `Unavailable` if a 2.4 GHz backend lacks both implementations, or `SubGhzOnly`
 if it cannot operate on 2.4 GHz. Coordinator setup rejects `Unavailable`. Delegated basic
-requests that encounter an unsupported hook raise a local coordinator network error.
+requests that encounter an unsupported hook are logged and counted by
+`CoordinatorRuntime::zdp_diagnostics`.
 
 New backends declare their bands with `Driver::network_update_bands` and report Enhanced
 Network Update ownership with `Driver::enhanced_network_update_mode`. A Sub-GHz backend must

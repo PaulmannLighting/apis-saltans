@@ -13,7 +13,7 @@ const EVENT_COUNT_STEP: u64 = 1;
 #[derive(Clone, Debug)]
 pub struct EventSink {
     sender: Sender<Event>,
-    losses: Arc<LossCounters>,
+    counters: Arc<EventCounters>,
 }
 
 /// Application events lost to channel backpressure or closure.
@@ -25,10 +25,19 @@ pub struct DroppedEvents {
     pub closed: u64,
 }
 
+/// Local ZDP diagnostics accumulated during one coordinator runtime.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[non_exhaustive]
+pub struct ZdpDiagnostics {
+    /// Delegated basic Network Updates that the backend could not process.
+    pub unsupported_basic_network_updates: u64,
+}
+
 #[derive(Debug, Default)]
-struct LossCounters {
+struct EventCounters {
     full: AtomicU64,
     closed: AtomicU64,
+    unsupported_basic_network_updates: AtomicU64,
 }
 
 impl EventSink {
@@ -37,16 +46,31 @@ impl EventSink {
     pub fn new(events: Sender<Event>) -> Self {
         Self {
             sender: events,
-            losses: Arc::default(),
+            counters: Arc::default(),
         }
     }
 
     /// Read cumulative losses independently of the event channel.
     pub fn dropped_events(&self) -> DroppedEvents {
         DroppedEvents {
-            full: self.losses.full.load(Ordering::Relaxed),
-            closed: self.losses.closed.load(Ordering::Relaxed),
+            full: self.counters.full.load(Ordering::Relaxed),
+            closed: self.counters.closed.load(Ordering::Relaxed),
         }
+    }
+
+    pub(crate) fn zdp_diagnostics(&self) -> ZdpDiagnostics {
+        ZdpDiagnostics {
+            unsupported_basic_network_updates: self
+                .counters
+                .unsupported_basic_network_updates
+                .load(Ordering::Relaxed),
+        }
+    }
+
+    pub(crate) fn record_unsupported_basic_network_update(&self) {
+        self.counters
+            .unsupported_basic_network_updates
+            .fetch_add(EVENT_COUNT_STEP, Ordering::Relaxed);
     }
 
     /// Deliver an event without allowing application backpressure to stall protocol actors.
@@ -56,13 +80,13 @@ impl EventSink {
         match self.sender.try_send(event) {
             Ok(()) => {}
             Err(TrySendError::Full(_)) => {
-                self.losses
+                self.counters
                     .full
                     .fetch_add(EVENT_COUNT_STEP, Ordering::Relaxed);
                 warn!("Dropping coordinator event because the application event channel is full");
             }
             Err(TrySendError::Closed(_)) => {
-                self.losses
+                self.counters
                     .closed
                     .fetch_add(EVENT_COUNT_STEP, Ordering::Relaxed);
                 debug!(

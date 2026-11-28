@@ -50,6 +50,7 @@ pub use self::coordinator::Coordinator;
 pub use self::error::{Error, Optional, StatusExt};
 pub use self::event::{
     Device, DroppedEvents, Event, KeepAlive, Network, NetworkError, ReceivedIndication,
+    ZdpDiagnostics,
 };
 pub use self::ota::{
     BaseHeaderBytes as OtaBaseHeaderBytes, FieldControl as OtaFieldControl, Header as OtaHeader,

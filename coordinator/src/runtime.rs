@@ -6,7 +6,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use zb_hw::{ApsSession, ApsSessionGuard};
 
-use crate::event::{DroppedEvents, EventSink};
+use crate::event::{DroppedEvents, EventSink, ZdpDiagnostics};
 
 tokio::task_local! {
     static TASKS: TaskGroup;
@@ -115,6 +115,12 @@ impl CoordinatorRuntime {
     #[must_use]
     pub fn dropped_events(&self) -> DroppedEvents {
         self.events.dropped_events()
+    }
+
+    /// Snapshot local ZDP diagnostics without waiting for an application event.
+    #[must_use]
+    pub fn zdp_diagnostics(&self) -> ZdpDiagnostics {
+        self.events.zdp_diagnostics()
     }
 
     /// Cancel coordinator work and wait for all owned tasks to finish cleanup.

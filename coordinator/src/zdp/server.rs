@@ -33,10 +33,10 @@ use super::match_desc::{
 use super::node_desc::{
     Action as NodeDescAction, action as node_desc_action, response_tlvs, unavailable_child_status,
 };
+use crate::Error;
 use crate::aps::{Aps, Metadata, TransmissionResponse};
 use crate::event::EventSink;
 use crate::runtime::spawn;
-use crate::{Error, Event, Network, NetworkError};
 
 /// Cloneable context used by bounded background ZDP request-serving operations.
 #[derive(Clone, Debug)]
@@ -264,9 +264,7 @@ impl Server {
                     error!(
                         "Driver cannot process a delegated basic ZDP Network Update from {source:?}"
                     );
-                    self.events.emit(Event::Network(Network::Error(
-                        NetworkError::BasicNetworkUpdateUnavailable,
-                    )));
+                    self.events.record_unsupported_basic_network_update();
                     return;
                 }
                 Err(error) => {
