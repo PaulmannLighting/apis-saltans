@@ -115,6 +115,12 @@ criteria = "safe-to-deploy"
 delta = "0.24.1 -> 0.25.0"
 notes = "AI-assisted delta audit. Reviewed generic restore dispatch and coverage and activation reporting against published 0.24.1. Test coverage checks rejection before hardware I/O and startup after a verified rejoin. This change introduces no new unsafe code or ambient capabilities."
 
+[[audits.apis-saltans-coordinator]]
+who = "Codex AI"
+criteria = "safe-to-deploy"
+delta = "0.25.0 -> 0.26.0"
+notes = "AI-assisted delta audit against the checksum-verified 0.25.0 crate archive. Reviewed explicit APS source and destination handling, typed scene replies and status propagation, and the group recall path through the existing response-free transport. Confirmed that ungrouped recall requires unicast and the harness checks one transmission. The manifest selects the audited ZCL 0.19.0 release. The changes introduce no unsafe code or new ambient capabilities."
+
 [[audits.apis-saltans-core]]
 who = "Codex AI"
 criteria = "safe-to-deploy"
@@ -252,6 +258,12 @@ who = "Codex AI"
 criteria = "safe-to-deploy"
 delta = "0.18.1 -> 0.18.2"
 notes = "AI-assisted delta audit. Compared with the published 0.18.1 source. Rust sources are unchanged. The release selects the updated APS and core crates."
+
+[[audits.apis-saltans-zcl]]
+who = "Codex AI"
+criteria = "safe-to-deploy"
+delta = "0.18.2 -> 0.19.0"
+notes = "AI-assisted delta audit against the checksum-verified 0.18.2 crate archive. Reviewed length-delimited scene fields, rejection of gaps and partial known attributes, preservation of explicit values, and bounded storage checks. Reviewed optional recall transitions and status-dependent reply payloads in wire and Serde decoding. Confirmed that serde_json is an already audited test-only dependency. The changes introduce no unsafe code or new ambient capabilities."
 
 [[audits.apis-saltans-zdp]]
 who = "Codex AI"
