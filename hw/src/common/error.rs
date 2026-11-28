@@ -47,6 +47,9 @@ pub enum Operation {
     /// Handing a delegated address request back to firmware for native processing.
     HandleAddressDiscovery,
 
+    /// Processing a delegated ZDP Network Update.
+    NetworkUpdate,
+
     /// Exporting core network state.
     DumpNetwork,
 
@@ -71,6 +74,7 @@ impl Display for Operation {
             Self::IeeeAddressToShortId => "IEEE address to short ID translation",
             Self::AddressDiscovery => "address discovery",
             Self::HandleAddressDiscovery => "handle address discovery in firmware",
+            Self::NetworkUpdate => "ZDP network update",
             Self::DumpNetwork => "dump network",
             Self::RestoreNetwork => "restore network",
             Self::Transmit => "APS transmission",

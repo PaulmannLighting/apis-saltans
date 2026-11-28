@@ -18,11 +18,13 @@ use zb_aps::apsde::{
 };
 use zb_core::node::Descriptor;
 use zb_core::short_id::{Broadcast, Device};
+use zb_core::types::ChannelsField;
 use zb_core::{ClusterSpecific, Endpoint, IeeeAddress, Profile};
 use zb_hw::{
     AddressDiscovery, AddressDiscoveryCommand, AddressDiscoveryMode, AddressDiscoveryRequest,
     ApsdeEvent, AssociatedDevice, ChannelMask, Driver, Error as HardwareError, FoundNetwork,
-    Operation, ScanDuration, ScannedChannel, TransmissionError,
+    NetworkUpdateCommand, NetworkUpdateOutcome, NetworkUpdateRejection, NetworkUpdateRequest,
+    NetworkUpdateScan, Operation, ScanDuration, ScannedChannel, TransmissionError,
 };
 use zb_zdp::{
     ActiveEpReq, AppFlags, Clusters, Command, DeviceAndServiceDiscovery, Frame, NwkAddrReq,
@@ -54,6 +56,10 @@ struct DelayedEndpointDriver {
     started: Mutex<Option<Sender<()>>>,
     release: Mutex<Option<Receiver<()>>>,
     discovery: Option<AddressDiscovery>,
+    network_update: Option<(
+        std::sync::mpsc::Sender<NetworkUpdateRequest>,
+        NetworkUpdateOutcome,
+    )>,
     discovery_mode: AddressDiscoveryMode,
     native_discovery: Option<std::sync::mpsc::Sender<AddressDiscoveryRequest>>,
     endpoints: Option<Box<[SimpleDescriptor]>>,
@@ -77,6 +83,18 @@ impl Driver for DelayedEndpointDriver {
             ))?;
         sender.send(request).unwrap();
         Ok(())
+    }
+
+    async fn network_update(
+        &mut self,
+        request: NetworkUpdateRequest,
+    ) -> Result<NetworkUpdateOutcome, HardwareError> {
+        let (sender, outcome) = self
+            .network_update
+            .as_ref()
+            .ok_or(HardwareError::Unsupported(Operation::NetworkUpdate))?;
+        sender.send(request).unwrap();
+        Ok(outcome.clone())
     }
 
     async fn address_discovery(
@@ -220,6 +238,133 @@ fn coordinator_replies_to_invalid_unicast_network_updates() {
         );
         assert_eq!(management_request_response(cluster, request, true), None);
     }
+}
+
+#[test]
+fn coordinator_reports_ncp_energy_measurements_for_delegated_network_updates() {
+    let channels = ChannelsField::SCAN_CHANNEL_11 | ChannelsField::SCAN_CHANNEL_12;
+    assert!(NetworkUpdateScan::new(0, channels, 0, 0, Box::new([0])).is_none());
+    for (cluster, request) in [
+        (0x0038, &[SEQUENCE, 0, 0x18, 0, 0, 3, 1][..]),
+        (0x0039, &[SEQUENCE, 1, 0, 0x18, 0, 0, 3, 1][..]),
+    ] {
+        let (sender, requests) = std::sync::mpsc::channel();
+        let scan =
+            NetworkUpdateScan::new(0, channels, 0x1234, 0x50, Box::new([0x18, 0x71])).unwrap();
+        let driver = DelayedEndpointDriver {
+            network_update: Some((sender, NetworkUpdateOutcome::Scan(scan))),
+            ..DelayedEndpointDriver::default()
+        };
+        assert_eq!(
+            server_request_response(cluster, request, false, true, driver),
+            Some((
+                cluster | 0x8000,
+                vec![
+                    SEQUENCE, 0, 0, 0x18, 0, 0, 0x34, 0x12, 0x50, 0, 2, 0x18, 0x71
+                ]
+            ))
+        );
+        let update = requests.try_recv().unwrap();
+        assert_eq!(update.source, network_address(REMOTE_ADDRESS));
+        assert!(!update.broadcast);
+        assert!(update.command.scan_duration().is_scan());
+    }
+}
+
+#[test]
+fn coordinator_applies_delegated_network_changes_and_routes_rejections() {
+    let attributes = &[SEQUENCE, 0, 8, 0, 0, 0xff, 9, 0, 0];
+    let (sender, requests) = std::sync::mpsc::channel();
+    let driver = DelayedEndpointDriver {
+        network_update: Some((sender, NetworkUpdateOutcome::NoReply)),
+        ..DelayedEndpointDriver::default()
+    };
+    assert_eq!(
+        server_request_response(0x0038, attributes, true, true, driver),
+        None
+    );
+    let NetworkUpdateCommand::Basic(update) = requests.try_recv().unwrap().command else {
+        panic!("expected a basic update");
+    };
+    assert_eq!(update.scan_duration().discriminant(), 0xff);
+
+    let change = &[SEQUENCE, 0, 8, 0, 0, 0xfe, 9];
+    for broadcast in [false, true] {
+        let (sender, requests) = std::sync::mpsc::channel();
+        let driver = DelayedEndpointDriver {
+            network_update: Some((sender, NetworkUpdateOutcome::NoReply)),
+            ..DelayedEndpointDriver::default()
+        };
+        assert_eq!(
+            server_request_response(0x0038, change, broadcast, true, driver),
+            None
+        );
+        let update = requests.try_recv().unwrap();
+        assert_eq!(update.broadcast, broadcast);
+        let NetworkUpdateCommand::Basic(update) = update.command else {
+            panic!("expected a basic update");
+        };
+        assert_eq!(update.scan_channels(), 1 << 11);
+        assert_eq!(update.scan_duration().discriminant(), 0xfe);
+
+        for reason in [
+            NetworkUpdateRejection::UnsupportedChannel,
+            NetworkUpdateRejection::UnauthorizedChannelChange,
+        ] {
+            let (sender, requests) = std::sync::mpsc::channel();
+            let driver = DelayedEndpointDriver {
+                network_update: Some((sender, NetworkUpdateOutcome::Rejected(reason))),
+                ..DelayedEndpointDriver::default()
+            };
+            assert_eq!(
+                server_request_response(0x0038, change, broadcast, true, driver),
+                (!broadcast).then_some((
+                    0x8038,
+                    vec![SEQUENCE, reason.status().into(), 0, 0, 0, 0, 0, 0, 0, 0, 0]
+                )),
+            );
+            assert!(requests.try_recv().is_ok());
+        }
+    }
+}
+
+#[test]
+fn coordinator_does_not_run_broadcast_scans_or_firmware_owned_network_updates() {
+    let (sender, requests) = std::sync::mpsc::channel();
+    let driver = || DelayedEndpointDriver {
+        network_update: Some((sender.clone(), NetworkUpdateOutcome::NoReply)),
+        ..DelayedEndpointDriver::default()
+    };
+    let scan = &[SEQUENCE, 0, 8, 0, 0, 3, 1];
+    assert_eq!(
+        server_request_response(0x0038, scan, true, true, driver()),
+        None
+    );
+    assert_eq!(
+        server_request_response(0x0038, scan, false, false, driver()),
+        None
+    );
+    assert!(requests.try_recv().is_err());
+    assert_eq!(management_request_response(0x0038, scan, false), None);
+    assert_eq!(
+        management_request_response(0x0039, &[SEQUENCE, 1, 0, 8, 0, 0, 3, 1], false),
+        Some((
+            0x8039,
+            vec![
+                SEQUENCE,
+                Status::NotSupported.into(),
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+            ]
+        ))
+    );
 }
 
 fn management_request_response(

@@ -9,7 +9,7 @@ use zb_core::short_id::Device;
 use zb_core::{ByteSizedVec, ClusterSpecific, Endpoint, Profile};
 use zb_hw::{
     AddressDiscovery, AddressDiscoveryCommand, AddressDiscoveryMode, AddressDiscoveryRequest,
-    NcpHandle,
+    NcpHandle, NetworkUpdateCommand, NetworkUpdateOutcome, NetworkUpdateRequest, Operation,
 };
 use zb_zdp::{
     ActiveEpReq, ActiveEpRsp, AddressResponseFailure, Command, DeviceAndServiceDiscovery, Frame,
@@ -159,50 +159,105 @@ impl Server {
                 }
             }
             NetworkManagement::MgmtNwkUpdateReq(request) => {
-                if !request_was_broadcast {
-                    let status = request.validate().err().or_else(|| {
-                        request
-                            .scan_duration()
-                            .is_scan()
-                            .then_some(Status::NotSupported)
-                    });
-                    if let Some(status) = status {
-                        let response =
-                            MgmtNwkUpdateNotify::new(status.into(), 0, 0, 0, ByteSizedVec::new());
-                        self.respond_to_source(
-                            source,
-                            sequence,
-                            response,
-                            MgmtNwkUpdateNotify::NAME,
-                        )
-                        .await;
-                    }
-                }
+                self.handle_network_update(
+                    source,
+                    request_was_broadcast,
+                    sequence,
+                    NetworkUpdateCommand::Basic(request),
+                )
+                .await;
             }
             NetworkManagement::MgmtNwkEnhancedUpdateReq(request) => {
-                if !request_was_broadcast {
-                    let status = request.validate().err().unwrap_or(Status::NotSupported);
-                    let response = MgmtNwkEnhancedUpdateNotify::new(
-                        status.into(),
-                        0,
-                        0,
-                        0,
-                        ByteSizedVec::new(),
-                    );
-                    self.respond_to_source(
-                        source,
-                        sequence,
-                        response,
-                        MgmtNwkEnhancedUpdateNotify::NAME,
-                    )
-                    .await;
-                }
+                self.handle_network_update(
+                    source,
+                    request_was_broadcast,
+                    sequence,
+                    NetworkUpdateCommand::Enhanced(request),
+                )
+                .await;
             }
             NetworkManagement::MgmtPermitJoiningReq(_) => {
                 self.handle_mgmt_permit_joining_req(source, request_was_broadcast, sequence)
                     .await;
             }
             _ => unreachable!("only recognized ZDP management requests are spawned"),
+        }
+    }
+
+    async fn handle_network_update(
+        &self,
+        source: NetworkAddress,
+        broadcast: bool,
+        sequence: u8,
+        command: NetworkUpdateCommand,
+    ) {
+        let enhanced = matches!(command, NetworkUpdateCommand::Enhanced(_));
+        let is_scan = command.scan_duration().is_scan();
+        if broadcast && is_scan {
+            return;
+        }
+
+        let (status, channels, total, failures, energies) = if let Err(status) = command.validate()
+        {
+            (status.into(), 0, 0, 0, ByteSizedVec::new())
+        } else {
+            match self
+                .ncp
+                .network_update(NetworkUpdateRequest {
+                    source,
+                    broadcast,
+                    command,
+                })
+                .await
+            {
+                Ok(NetworkUpdateOutcome::Rejected(reason)) => {
+                    (reason.status().into(), 0, 0, 0, ByteSizedVec::new())
+                }
+                Ok(NetworkUpdateOutcome::Scan(scan)) if is_scan => {
+                    let (total, failures) = scan.transmission_counts();
+                    let energies = scan.energy_values().iter().copied().collect();
+                    (
+                        scan.status(),
+                        scan.scanned_channels().bits(),
+                        total,
+                        failures,
+                        energies,
+                    )
+                }
+                Ok(NetworkUpdateOutcome::Scan(_)) => {
+                    error!("NCP returned an energy scan for a ZDP network change");
+                    return;
+                }
+                Ok(NetworkUpdateOutcome::NoReply) => return,
+                Err(zb_hw::Error::Unsupported(Operation::NetworkUpdate)) if enhanced => {
+                    (Status::NotSupported.into(), 0, 0, 0, ByteSizedVec::new())
+                }
+                Err(error) => {
+                    error!(
+                        "Unable to execute delegated ZDP network update from {source:?}: {error}"
+                    );
+                    return;
+                }
+            }
+        };
+
+        if broadcast {
+            return;
+        }
+        if enhanced {
+            let response =
+                MgmtNwkEnhancedUpdateNotify::new(status, channels, total, failures, energies);
+            self.respond_to_source(
+                source,
+                sequence,
+                response,
+                MgmtNwkEnhancedUpdateNotify::NAME,
+            )
+            .await;
+        } else {
+            let response = MgmtNwkUpdateNotify::new(status, channels, total, failures, energies);
+            self.respond_to_source(source, sequence, response, MgmtNwkUpdateNotify::NAME)
+                .await;
         }
     }
 

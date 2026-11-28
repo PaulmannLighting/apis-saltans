@@ -28,7 +28,7 @@ use crate::AddressDiscoveryMode;
 #[cfg(feature = "coordinator")]
 use crate::{
     AddressDiscovery, AddressDiscoveryRequest, BackupCapabilities, Error, NetworkBackup,
-    RestoreOptions, RestoreReport,
+    NetworkUpdateOutcome, NetworkUpdateRequest, RestoreOptions, RestoreReport,
 };
 
 /// A handle on the NCP driver actor.
@@ -272,6 +272,22 @@ impl NcpHandle {
     ) -> Result<(), Error> {
         let (response, receiver) = channel();
         self.send(Message::HandleAddressDiscovery { request, response })
+            .await?;
+        receiver.await?
+    }
+
+    /// Perform a ZDP Network Update delegated by the NCP.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the backend cannot process the update.
+    #[cfg(feature = "coordinator")]
+    pub async fn network_update(
+        &self,
+        request: NetworkUpdateRequest,
+    ) -> Result<NetworkUpdateOutcome, Error> {
+        let (response, receiver) = channel();
+        self.send(Message::NetworkUpdate { request, response })
             .await?;
         receiver.await?
     }

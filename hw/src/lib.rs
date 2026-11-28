@@ -53,9 +53,10 @@ pub use self::common::{
     ApsdeEvent, AssociatedDevice, BackupCapabilities, BackupCoverage, BackupError, BackupExtension,
     BackupSource, Channel, ChannelMask, DeviceBackup, DeviceEvent, Error, Event, FoundNetwork,
     LinkKeyState, NETWORK_BACKUP_VERSION, NETWORK_KEY_LENGTH, NcpHandle, NetworkBackup,
-    NetworkDescriptor, NetworkEvent, NetworkKey, NetworkKeyState, NetworkParameters, Operation,
-    RestoreFailureState, RestoreNetworkState, RestoreOptions, RestoreReport, RouteError,
-    ScanDuration, ScannedChannel, TransmissionError, WeakNcpHandle,
+    NetworkDescriptor, NetworkEvent, NetworkKey, NetworkKeyState, NetworkParameters,
+    NetworkUpdateCommand, NetworkUpdateOutcome, NetworkUpdateRejection, NetworkUpdateRequest,
+    NetworkUpdateScan, Operation, RestoreFailureState, RestoreNetworkState, RestoreOptions,
+    RestoreReport, RouteError, ScanDuration, ScannedChannel, TransmissionError, WeakNcpHandle,
 };
 #[cfg(feature = "driver")]
 #[cfg_attr(docsrs, doc(cfg(feature = "driver")))]

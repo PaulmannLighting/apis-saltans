@@ -14,8 +14,8 @@ pub use self::scan_duration::ScanDuration;
 pub use self::scanned_channel::ScannedChannel;
 use crate::common::Error;
 use crate::{
-    AddressDiscovery, AddressDiscoveryRequest, BackupCapabilities, NetworkBackup, RestoreOptions,
-    RestoreReport,
+    AddressDiscovery, AddressDiscoveryRequest, BackupCapabilities, NetworkBackup,
+    NetworkUpdateOutcome, NetworkUpdateRequest, RestoreOptions, RestoreReport,
 };
 
 mod channel;
@@ -70,6 +70,14 @@ pub enum Message {
         request: AddressDiscoveryRequest,
         /// One-shot handoff result.
         response: Sender<Result<(), Error>>,
+    },
+
+    /// Perform a ZDP Network Update delegated by the NCP.
+    NetworkUpdate {
+        /// The incoming update and its source information.
+        request: NetworkUpdateRequest,
+        /// One-shot operation result.
+        response: Sender<Result<NetworkUpdateOutcome, Error>>,
     },
 
     /// Return the PAN ID.

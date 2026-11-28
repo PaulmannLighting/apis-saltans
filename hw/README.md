@@ -82,6 +82,12 @@ this operation and records a local error when the handoff fails. Drivers with ne
 firmware server nor the data required by the host select `AddressDiscoveryMode::Unavailable`; the
 coordinator reports the missing capability during setup.
 
+Firmware can serve ZDP Network Update requests and mark their indications as firmware-owned.
+Backends that delegate valid updates implement `Driver::network_update`. The operation uses the
+local network state to check supported channels and authorization before scanning or changing
+settings. Return the MAC energy measurements and transmission counters for a scan, or the
+appropriate outcome for a change. The application RSSI scan API serves a different purpose.
+
 ### Hardware Events
 
 Hardware events are grouped by their protocol responsibility:

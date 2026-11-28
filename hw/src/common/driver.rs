@@ -13,7 +13,8 @@ use self::backup::{DumpDispatch, RestoreDispatch};
 use crate::common::message::Message;
 use crate::{
     AddressDiscovery, AddressDiscoveryMode, AddressDiscoveryRequest, BackupCapabilities,
-    ChannelMask, Error, FoundNetwork, NcpHandle, Operation, ScanDuration, ScannedChannel,
+    ChannelMask, Error, FoundNetwork, NcpHandle, NetworkUpdateOutcome, NetworkUpdateRequest,
+    Operation, ScanDuration, ScannedChannel,
 };
 
 mod backup;
@@ -73,6 +74,24 @@ pub trait Driver: Send + 'static {
         _request: AddressDiscoveryRequest,
     ) -> impl Future<Output = Result<(), Error>> + Send {
         async { Err(Error::Unsupported(Operation::HandleAddressDiscovery)) }
+    }
+
+    /// Process a delegated ZDP Network Update on the local interfaces.
+    ///
+    /// Check supported channels, the pending authorized channel change, and the Trust Center
+    /// network manager restriction according to Zigbee Core section 2.4.3.3.9.2 before mutating
+    /// network state. A successful change or a scan count of zero needs no notification. An energy
+    /// scan report uses the actual MAC status, energy values, and network transmission counters.
+    /// A driver that handles the request in firmware indicates firmware ownership in its APS event.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when this operation is unsupported or cannot be completed by the backend.
+    fn network_update(
+        &mut self,
+        _request: NetworkUpdateRequest,
+    ) -> impl Future<Output = Result<NetworkUpdateOutcome, Error>> + Send {
+        async { Err(Error::Unsupported(Operation::NetworkUpdate)) }
     }
 
     /// Get the PAN ID of the network.
@@ -280,6 +299,11 @@ where
             Message::HandleAddressDiscovery { request, response } => {
                 response
                     .send(driver.handle_address_discovery(request).await)
+                    .unwrap_or_else(drop);
+            }
+            Message::NetworkUpdate { request, response } => {
+                response
+                    .send(driver.network_update(request).await)
                     .unwrap_or_else(drop);
             }
             Message::TranslateIeeeAddress { short_id, response } => {

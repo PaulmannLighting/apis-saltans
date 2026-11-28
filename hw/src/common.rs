@@ -22,6 +22,10 @@ pub use self::message::{
     Channel, ChannelMask, FoundNetwork, NetworkDescriptor, ScanDuration, ScannedChannel,
 };
 pub use self::ncp_handle::{NcpHandle, WeakNcpHandle};
+pub use self::network_update::{
+    NetworkUpdateCommand, NetworkUpdateOutcome, NetworkUpdateRejection, NetworkUpdateRequest,
+    NetworkUpdateScan,
+};
 
 mod address_discovery;
 mod backup;
@@ -31,3 +35,4 @@ mod error;
 mod event;
 pub mod message;
 mod ncp_handle;
+mod network_update;
