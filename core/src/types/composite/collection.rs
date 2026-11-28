@@ -1,5 +1,5 @@
 #[cfg(feature = "alloc")]
-use alloc::collections::BTreeSet;
+use alloc::{borrow::Cow, collections::BTreeSet, vec::Vec};
 
 use le_stream::{FromLeStream, ToLeStream};
 
@@ -217,7 +217,7 @@ where
         #[cfg(not(feature = "alloc"))]
         let elements_start = self.position;
         #[cfg(feature = "alloc")]
-        let mut seen = BTreeSet::<&[u8]>::new();
+        let mut seen = BTreeSet::new();
         for _ in 0..count {
             let start = self.position;
             self.value(datatype, depth + 1)?;
@@ -225,12 +225,12 @@ where
                 let value = encoded.get(start..self.position)?;
                 #[cfg(feature = "alloc")]
                 {
-                    if (is_collection(datatype)
-                        && seen
-                            .iter()
-                            .any(|previous| equivalent(datatype, previous, value)))
-                        || !seen.insert(value)
-                    {
+                    let key = if is_collection(datatype) {
+                        Cow::Owned(canonical_key(datatype, value)?)
+                    } else {
+                        Cow::Borrowed(value)
+                    };
+                    if !seen.insert(key) {
                         return None;
                     }
                 }
@@ -311,6 +311,7 @@ impl<'a> Iterator for Elements<'a> {
     }
 }
 
+#[cfg(not(feature = "alloc"))]
 fn equivalent(datatype: u8, left: &[u8], right: &[u8]) -> bool {
     if left == right {
         return true;
@@ -344,8 +345,55 @@ fn equivalent(datatype: u8, left: &[u8], right: &[u8]) -> bool {
     }
 }
 
+#[cfg(not(feature = "alloc"))]
 fn equal_elements(left: (u8, &[u8]), right: (u8, &[u8])) -> bool {
     left.0 == right.0 && equivalent(left.0, left.1, right.1)
+}
+
+#[cfg(feature = "alloc")]
+fn canonical_key(datatype: u8, payload: &[u8]) -> Option<Vec<u8>> {
+    let mut key = Vec::with_capacity(payload.len());
+    append_canonical(datatype, payload, &mut key)?;
+    Some(key)
+}
+
+#[cfg(feature = "alloc")]
+fn append_canonical(datatype: u8, payload: &[u8], key: &mut Vec<u8>) -> Option<()> {
+    if !is_collection(datatype) {
+        key.extend_from_slice(payload);
+        return Some(());
+    }
+
+    let elements = Elements::new(datatype, payload)?;
+    let header_len = payload.len() - elements.payload.len();
+    key.extend_from_slice(&payload[..header_len]);
+    if matches!(elements.count, 0 | NON_VALUE) || elements.datatype == Some(NO_DATA) {
+        return Some(());
+    }
+
+    if matches!(datatype, SET | BAG) {
+        // Sort references to canonical encodings and preserve the original wire ordering.
+        let mut encoded = Vec::with_capacity(elements.payload.len());
+        let mut ranges = Vec::with_capacity(usize::from(elements.count));
+        for (datatype, payload) in elements {
+            let start = encoded.len();
+            append_canonical(datatype, payload, &mut encoded)?;
+            ranges.push(start..encoded.len());
+        }
+        ranges.sort_unstable_by(|left, right| encoded[left.clone()].cmp(&encoded[right.clone()]));
+        for range in ranges {
+            key.extend_from_slice(&encoded[range]);
+        }
+    } else {
+        let structure = datatype == STRUCTURE;
+        for (datatype, payload) in elements {
+            if structure {
+                key.push(datatype);
+            }
+            append_canonical(datatype, payload, key)?;
+        }
+    }
+    Some(())
 }
 
 fn validate(datatype: u8, payload: &[u8]) -> Option<()> {
@@ -438,6 +486,22 @@ mod tests {
             let set = Set::try_from(*payload).unwrap();
             assert!(set.to_le_stream().eq(payload.iter().copied()));
         }
+    }
+
+    #[cfg(feature = "alloc")]
+    #[test]
+    fn allocating_set_indexes_many_distinct_composite_values() {
+        const COUNT: u16 = 512;
+        let payload = core::iter::once(super::ARRAY)
+            .chain(COUNT.to_le_bytes())
+            .chain(
+                (0..COUNT)
+                    .rev()
+                    .flat_map(|value| [0x21, 1, 0].into_iter().chain(value.to_le_bytes())),
+            );
+        let set = Set::from_le_stream_exact(payload.clone()).unwrap();
+        assert_eq!(set.element_count(), Some(COUNT));
+        assert!(set.to_le_stream().eq(payload));
     }
 
     #[test]
