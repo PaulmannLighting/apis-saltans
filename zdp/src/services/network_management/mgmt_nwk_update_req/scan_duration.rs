@@ -8,10 +8,18 @@ const CHANNEL_CHANGE: u8 = 0xfe;
 const ATTRIBUTE_CHANGE: u8 = 0xff;
 const MAX_SCAN_COUNT: u8 = 1;
 const SCAN_HEADER_LENGTH: usize = 2;
+const RESERVED_HEADER_LENGTH: usize = 1;
 
 /// A reserved scan-duration byte retained from an incoming network update.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct ReservedScanDuration(u8);
+
+/// An out-of-range scan count retained with its duration from an incoming network update.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub struct InvalidScanCount {
+    duration: u8,
+    count: u8,
+}
 
 /// Scan Duration enumeration.
 ///
@@ -57,6 +65,9 @@ pub enum ScanDuration {
     /// A reserved duration retained for the receiver to report `INV_REQUESTTYPE`.
     Reserved(ReservedScanDuration),
 
+    /// An invalid scan count retained for the receiver to report `INV_REQUESTTYPE`.
+    InvalidCount(InvalidScanCount),
+
     /// Channel change request.
     ChannelChange {
         /// Network update ID.
@@ -84,17 +95,27 @@ impl ScanDuration {
             Self::Four { .. } => 0x04,
             Self::Five { .. } => 0x05,
             Self::Reserved(ReservedScanDuration(value)) => value,
+            Self::InvalidCount(count) => count.duration,
             Self::ChannelChange { .. } => CHANNEL_CHANGE,
             Self::AttributeChange { .. } => ATTRIBUTE_CHANGE,
         }
     }
 
-    /// Check whether this duration requests an energy scan.
+    /// Check whether the wire duration and count represent a valid operation.
+    #[must_use]
+    pub const fn is_valid(self) -> bool {
+        !matches!(self, Self::Reserved(_) | Self::InvalidCount(_))
+    }
+
+    /// Check whether this duration is an energy scan variant.
     #[must_use]
     pub const fn is_scan(self) -> bool {
         !matches!(
             self,
-            Self::Reserved(_) | Self::ChannelChange { .. } | Self::AttributeChange { .. }
+            Self::Reserved(_)
+                | Self::InvalidCount(_)
+                | Self::ChannelChange { .. }
+                | Self::AttributeChange { .. }
         )
     }
 }
@@ -111,7 +132,10 @@ impl FromLeStream for ScanDuration {
         let count_or_update_id = bytes.next()?;
         let energy_scan = count_or_update_id == MAX_SCAN_COUNT;
         if duration < CHANNEL_CHANGE && count_or_update_id > MAX_SCAN_COUNT {
-            return None;
+            return Some(Self::InvalidCount(InvalidScanCount {
+                duration,
+                count: count_or_update_id,
+            }));
         }
         match duration {
             0 => Some(Self::Zero { energy_scan }),
@@ -139,29 +163,24 @@ impl ToLeStream for ScanDuration {
     >;
 
     fn to_le_stream(self) -> Self::Iter {
-        if let Self::Reserved(ReservedScanDuration(value)) = self {
-            return [value, 0]
-                .into_iter()
-                .take(1)
-                .chain(None::<u16>.to_le_stream());
-        }
-        let (count_or_update_id, manager) = match self {
+        let (header_length, count_or_update_id, manager) = match self {
             Self::Zero { energy_scan }
             | Self::One { energy_scan }
             | Self::Two { energy_scan }
             | Self::Three { energy_scan }
             | Self::Four { energy_scan }
-            | Self::Five { energy_scan } => (u8::from(energy_scan), None),
-            Self::ChannelChange { nwk_update_id } => (nwk_update_id, None),
-            Self::Reserved(_) => unreachable!("reserved duration already encoded"),
+            | Self::Five { energy_scan } => (SCAN_HEADER_LENGTH, u8::from(energy_scan), None),
+            Self::ChannelChange { nwk_update_id } => (SCAN_HEADER_LENGTH, nwk_update_id, None),
+            Self::Reserved(_) => (RESERVED_HEADER_LENGTH, 0, None),
+            Self::InvalidCount(count) => (SCAN_HEADER_LENGTH, count.count, None),
             Self::AttributeChange {
                 nwk_update_id,
                 nwk_manager_addr,
-            } => (nwk_update_id, Some(nwk_manager_addr)),
+            } => (SCAN_HEADER_LENGTH, nwk_update_id, Some(nwk_manager_addr)),
         };
         [self.discriminant(), count_or_update_id]
             .into_iter()
-            .take(SCAN_HEADER_LENGTH)
+            .take(header_length)
             .chain(manager.to_le_stream())
     }
 }
@@ -188,6 +207,9 @@ impl Display for ScanDuration {
                 write!(f, "Five {{ energy_scan: {energy_scan} }}")
             }
             Self::Reserved(ReservedScanDuration(value)) => write!(f, "Reserved({value:#04X})"),
+            Self::InvalidCount(InvalidScanCount { duration, count }) => {
+                write!(f, "InvalidCount {{ duration: {duration}, count: {count} }}")
+            }
             Self::ChannelChange { nwk_update_id } => {
                 write!(f, "ChannelChange {{ nwk_update_id: {nwk_update_id:#04X} }}")
             }

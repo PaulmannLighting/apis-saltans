@@ -15,9 +15,9 @@ pub use self::device_and_service_discovery::{
     RequestType, SimpleDescReq, SimpleDescRsp, SystemServerDiscoveryReq, SystemServerDiscoveryRsp,
 };
 pub use self::network_management::{
-    EnhancedNwkUpdateParameters, JoiningPolicy, LeaveReqFlags, MgmtBindReq, MgmtBindRsp,
-    MgmtBindRspPayload, MgmtLeaveReq, MgmtLeaveRsp, MgmtLqiReq, MgmtLqiRsp, MgmtLqiRspPayload,
-    MgmtNwkBeaconSurveyReq, MgmtNwkBeaconSurveyRsp, MgmtNwkEnhancedUpdateNotify,
+    EnhancedNwkUpdateParameters, InvalidScanCount, JoiningPolicy, LeaveReqFlags, MgmtBindReq,
+    MgmtBindRsp, MgmtBindRspPayload, MgmtLeaveReq, MgmtLeaveRsp, MgmtLqiReq, MgmtLqiRsp,
+    MgmtLqiRspPayload, MgmtNwkBeaconSurveyReq, MgmtNwkBeaconSurveyRsp, MgmtNwkEnhancedUpdateNotify,
     MgmtNwkEnhancedUpdateReq, MgmtNwkIeeeJoiningListReq, MgmtNwkIeeeJoiningListRsp,
     MgmtNwkIeeeJoiningListRspEntries, MgmtNwkIeeeJoiningListRspPayload,
     MgmtNwkUnsolicitedEnhancedUpdateNotify, MgmtNwkUpdateNotify, MgmtNwkUpdateReq,

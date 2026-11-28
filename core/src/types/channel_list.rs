@@ -21,6 +21,20 @@ impl ChannelList {
         Self { pages }
     }
 
+    /// Check that each channel page occurs at most once.
+    #[must_use]
+    pub fn has_unique_pages(&self) -> bool {
+        let mut seen = 0u32;
+        for page in self.pages() {
+            let bit = 1 << page.page();
+            if seen & bit != 0 {
+                return false;
+            }
+            seen |= bit;
+        }
+        true
+    }
+
     /// Returns the pages.
     #[must_use]
     pub fn pages(&self) -> &[ChannelsField] {

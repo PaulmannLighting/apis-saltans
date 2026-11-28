@@ -1,6 +1,6 @@
 use core::fmt::Formatter;
 
-pub use self::scan_duration::{ReservedScanDuration, ScanDuration};
+pub use self::scan_duration::{InvalidScanCount, ReservedScanDuration, ScanDuration};
 use crate::Status;
 
 mod scan_duration;
@@ -22,7 +22,7 @@ crate::zdp_command! {
         ///
         /// # Errors
         ///
-        /// Returns `INV_REQUESTTYPE` for a reserved duration or invalid channel selection.
+        /// Returns `INV_REQUESTTYPE` for a reserved duration, invalid scan count, or invalid channel selection.
         pub fn new(scan_channels: u32, scan_duration: ScanDuration) -> Result<Self, Status> {
             let request = Self { scan_channels, scan_duration };
             request.validate()?;
@@ -34,10 +34,11 @@ crate::zdp_command! {
         ///
         /// # Errors
         ///
-        /// Returns `INV_REQUESTTYPE` for a reserved duration or invalid channel selection.
+        /// Returns `INV_REQUESTTYPE` for a reserved duration, invalid scan count, or invalid channel selection.
         pub const fn validate(&self) -> Result<(), Status> {
-            if matches!(self.scan_duration, ScanDuration::Reserved(_))
+            if !self.scan_duration.is_valid()
                 || self.scan_channels & !PAGE_ZERO_2_4_GHZ_CHANNELS != 0
+                || (self.scan_duration.is_scan() && self.scan_channels == 0)
                 || (matches!(self.scan_duration, ScanDuration::ChannelChange { .. })
                     && self.scan_channels.count_ones() != SINGLE_CHANNEL)
             {

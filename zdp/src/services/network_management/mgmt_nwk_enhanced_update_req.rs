@@ -62,11 +62,13 @@ crate::zdp_command! {
         ///
         /// # Errors
         ///
-        /// Returns `INV_REQUESTTYPE` for a reserved duration or invalid channel selection.
+        /// Returns `INV_REQUESTTYPE` for a reserved duration, invalid scan count, or invalid channel selection.
         pub fn validate(&self) -> Result<(), Status> {
             let pages = self.scan_channels.pages();
-            if matches!(self.scan_duration, ScanDuration::Reserved(_))
-                || (self.scan_duration.is_scan() && pages.len() != SINGLE_SCAN_PAGE)
+            if !self.scan_duration.is_valid()
+                || !self.scan_channels.has_unique_pages()
+                || (self.scan_duration.is_scan()
+                    && (pages.len() != SINGLE_SCAN_PAGE || pages[0].channels().is_empty()))
                 || (matches!(self.scan_duration, ScanDuration::ChannelChange { .. })
                     && pages.iter().map(|page| page.channels().bits().count_ones()).sum::<u32>()
                         != SINGLE_CHANNEL)
@@ -201,8 +203,8 @@ mod tests {
     }
 
     #[test]
-    fn reject_invalid_counts_and_missing_manager_addresses() {
-        for suffix in [&[0, 2][..], &[0xff, 1], &[0xff, 1, 0]] {
+    fn reject_missing_manager_addresses() {
+        for suffix in [&[0xff, 1][..], &[0xff, 1, 0]] {
             assert!(
                 MgmtNwkUpdateReq::from_le_stream(
                     [0, 8, 0, 0].into_iter().chain(suffix.iter().copied())
@@ -216,6 +218,36 @@ mod tests {
                 .is_none()
             );
         }
+    }
+
+    #[test]
+    fn decoded_network_updates_retain_invalid_counts_and_duplicate_pages_for_status_reporting() {
+        for bytes in [
+            &[2, 0, 8, 0, 0, 0, 16, 0, 0, 0xff, 0, 0, 0][..],
+            &[1, 0, 8, 0, 0, 0, 2],
+            &[1, 0, 0, 0, 0, 0, 1],
+        ] {
+            let request = MgmtNwkEnhancedUpdateReq::from_le_stream(bytes.iter().copied()).unwrap();
+            assert_eq!(request.validate(), Err(Status::InvalidRequestType));
+            assert_eq!(request.to_le_stream().collect::<Vec<_>>(), bytes);
+        }
+        for bytes in [[0, 8, 0, 0, 0, 2], [0, 0, 0, 0, 0, 1]] {
+            let request = MgmtNwkUpdateReq::from_le_stream(bytes.into_iter()).unwrap();
+            assert_eq!(request.validate(), Err(Status::InvalidRequestType));
+            assert_eq!(request.to_le_stream().collect::<Vec<_>>(), bytes);
+        }
+
+        let wire = [2, 0, 8, 0, 0, 0, 16, 0, 0, 0xff, 0, 0, 0];
+        let decoded = MgmtNwkEnhancedUpdateReq::from_le_stream(wire.into_iter()).unwrap();
+        let outgoing = super::EnhancedNwkUpdateParameters::AttributeChange {
+            scan_channels: decoded.scan_channels().clone(),
+            nwk_update_id: 0,
+            nwk_manager_addr: 0,
+        };
+        assert_eq!(
+            MgmtNwkEnhancedUpdateReq::new(outgoing, None),
+            Err(Status::InvalidRequestType)
+        );
     }
 
     #[test]
