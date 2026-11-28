@@ -66,11 +66,9 @@ impl TryFrom<General> for EncapsulatedGlobal {
         let (typ, payload) = general.into_parts();
 
         match typ {
-            ManufacturerSpecific::TAG => {
-                ManufacturerSpecific::from_le_stream(payload.to_le_stream())
-                    .map(Self::ManufacturerSpecific)
-                    .ok_or(typ)
-            }
+            ManufacturerSpecific::TAG => ManufacturerSpecific::from_le_stream(payload.into_iter())
+                .map(Self::ManufacturerSpecific)
+                .ok_or(typ),
             SupportedKeyNegotiation::TAG => {
                 SupportedKeyNegotiation::from_le_stream(payload.to_le_stream())
                     .map(Self::SupportedKeyNegotiationMethods)
