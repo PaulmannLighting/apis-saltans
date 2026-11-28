@@ -53,6 +53,18 @@ crate::zdp_command! {
             )
         }
     }
+    le_stream {
+        from {
+            fn from_le_stream<I>(mut bytes: I) -> Option<Self>
+            where
+                I: Iterator<Item = u8>,
+            {
+                let nwk_addr = u16::from_le_stream(&mut bytes)?;
+                let tlvs = crate::tlv::read_tlvs(bytes, |_| false)?;
+                Some(Self { nwk_addr, tlvs })
+            }
+        }
+    }
 }
 
 impl NodeDescReq {

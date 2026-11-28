@@ -47,4 +47,17 @@ crate::zdp_command! {
             )
         }
     }
+    le_stream {
+        from {
+            fn from_le_stream<I>(mut bytes: I) -> Option<Self>
+            where
+                I: Iterator<Item = u8>,
+            {
+                let duration = bytes.next()?;
+                let tc_significance = bool::from_le_stream(&mut bytes)?;
+                let tlv_data = crate::tlv::read_tlvs(bytes, |_| false)?;
+                Some(Self::new(duration, tc_significance, tlv_data))
+            }
+        }
+    }
 }

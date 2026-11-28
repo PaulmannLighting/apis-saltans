@@ -3,10 +3,15 @@
 use core::ops::Deref;
 
 use le_stream::{FromLeStream, ToLeStream};
-use zb_core::types::tlv::{General, Tlv};
+use zb_core::types::tlv::{General, Global, ManufacturerSpecific, Tag, Tlv};
 
 use crate::storage::{CapacityError, Tlvs};
 
+const FIRST_GLOBAL_TAG: u8 = 64;
+const LAST_SUPPORTED_GLOBAL_TAG: u8 = 76;
+const BDB_ENCAPSULATION_TAG: u8 = 74;
+const TAGS_PER_BITSET_WORD: usize = u32::BITS as usize;
+const TAG_BITSET_WORDS: usize = (u8::MAX as usize + 1) / TAGS_PER_BITSET_WORD;
 const EUI64_BYTES: usize = 8;
 const CHANNEL_PAGE_BYTES: usize = 4;
 const BEACON_RESULTS_TAG: u8 = 1;
@@ -103,7 +108,7 @@ impl<const CLUSTER: u16> FromLeStream for CommandTlvs<CLUSTER> {
     where
         I: Iterator<Item = u8>,
     {
-        Tlvs::from_le_stream(bytes).map(Self)
+        read_tlvs(bytes, |tag| local_scheme(CLUSTER, tag)).map(Self)
     }
 }
 
@@ -113,6 +118,51 @@ impl<const CLUSTER: u16> ToLeStream for CommandTlvs<CLUSTER> {
     fn to_le_stream(self) -> Self::Iter {
         self.0.to_le_stream()
     }
+}
+
+/// Decode complete envelopes, ignoring unrecognized tags and rejecting duplicate tags.
+pub(crate) fn read_tlvs<L, I, F>(mut bytes: I, knows_local: F) -> Option<Tlvs<L>>
+where
+    L: TryFrom<General, Error = u8>,
+    I: Iterator<Item = u8>,
+    F: Fn(u8) -> bool,
+{
+    let mut tlvs = Tlvs::default();
+    let mut seen = [0; TAG_BITSET_WORDS];
+    while let Some(tag) = bytes.next() {
+        let envelope = General::from_le_stream(core::iter::once(tag).chain(&mut bytes))?;
+        if tag != ManufacturerSpecific::TAG {
+            let index = usize::from(tag) / TAGS_PER_BITSET_WORD;
+            let flag = 1 << (usize::from(tag) % TAGS_PER_BITSET_WORD);
+            if seen[index] & flag != 0 {
+                return None;
+            }
+            seen[index] |= flag;
+        }
+
+        let tlv = match tag {
+            FIRST_GLOBAL_TAG..=LAST_SUPPORTED_GLOBAL_TAG if tag != BDB_ENCAPSULATION_TAG => {
+                Tlv::Global(Global::try_from(envelope).ok()?)
+            }
+            local if local < FIRST_GLOBAL_TAG && knows_local(local) => {
+                Tlv::Local(L::try_from(envelope).ok()?)
+            }
+            _ => continue,
+        };
+        #[cfg(feature = "alloc")]
+        tlvs.push(tlv);
+        #[cfg(not(feature = "alloc"))]
+        tlvs.push(tlv).ok()?;
+    }
+    Some(tlvs)
+}
+
+fn local_scheme(cluster: u16, tag: u8) -> bool {
+    matches!(
+        (cluster, tag),
+        (0x003c | 0x0040..=0x0042 | 0x0045..=0x0047 | 0x8002 | 0x8040 | 0x8042 | 0x8043 | 0x8047, 0)
+            | (0x803c, BEACON_RESULTS_TAG | POTENTIAL_PARENTS_TAG)
+    )
 }
 
 fn valid_local_value(cluster: u16, tag: u8, value: &[u8]) -> bool {
@@ -171,6 +221,40 @@ mod tests {
         let challenge = [0, 15, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
         assert!(SecurityChallengeReq::from_le_stream(challenge.into_iter()).is_some());
         assert!(LocalTlv::<0x0047>::new(0, &challenge[2..challenge.len() - 1]).is_none());
+    }
+
+    #[test]
+    fn skips_unknown_envelopes_and_keeps_following_known_tlvs() {
+        let bytes = [0xee, 0, 0x83, 0x02, 1, 0x01, 0x02, 0, 0, 69];
+        let request = SecurityRetrieveAuthenticationTokenReq::from_le_stream(bytes.into_iter())
+            .expect("unknown TLVs are ignored");
+        assert_eq!(request.tlvs().len(), 1);
+        assert_eq!(request.to_le_stream().collect::<Vec<_>>(), [0, 0, 69]);
+        assert!(
+            SecurityRetrieveAuthenticationTokenReq::from_le_stream([0xee, 1, 0].into_iter())
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn rejects_duplicate_tags_except_manufacturer_specific() {
+        let tlv = [64, 1, 0x34, 0x12];
+        let manufacturer = tlv.into_iter().chain(tlv).chain(tlv).chain([0, 0, 69]);
+        let decoded = SecurityRetrieveAuthenticationTokenReq::from_le_stream(manufacturer)
+            .expect("manufacturer TLVs can repeat");
+        assert_eq!(decoded.tlvs().len(), 4);
+        assert!(
+            SecurityRetrieveAuthenticationTokenReq::from_le_stream(
+                [0, 0, 69, 0, 0, 69].into_iter()
+            )
+            .is_none()
+        );
+        assert!(
+            SecurityRetrieveAuthenticationTokenReq::from_le_stream(
+                [0xe0, 0, 1, 0xe0, 0, 2].into_iter()
+            )
+            .is_none()
+        );
     }
 
     #[test]

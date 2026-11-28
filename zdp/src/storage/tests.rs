@@ -93,11 +93,13 @@ fn aps_payload_conversion_works_with_unified_features() {
 #[test]
 fn bounded_tlvs_reject_overflow_without_truncating() {
     use super::{TLV_CAPACITY, Tlvs};
-    let full: Vec<_> = TLV.repeat(TLV_CAPACITY);
+    let manufacturer_tlv = [64, 1, 0, 1];
+    let full = manufacturer_tlv.repeat(TLV_CAPACITY);
     roundtrip::<SecurityChallengeReq>(&full);
-    let excessive = TLV.repeat(TLV_CAPACITY + 1);
+    let excessive = manufacturer_tlv.repeat(TLV_CAPACITY + 1);
     assert!(SecurityChallengeReq::from_le_stream(excessive.iter().copied()).is_none());
-    let tlv = zb_core::types::tlv::Tlv::from_le_stream(TLV.iter().copied()).expect("valid TLV");
+    let tlv: zb_core::types::tlv::Tlv =
+        zb_core::types::tlv::Tlv::from_le_stream(TLV.iter().copied()).expect("valid TLV");
     assert_eq!(
         Tlvs::try_from_iter(core::iter::repeat_n(tlv, TLV_CAPACITY + 1))
             .expect_err("too many")
@@ -110,11 +112,10 @@ fn bounded_tlvs_reject_overflow_without_truncating() {
 #[test]
 fn allocating_public_types_remain_compatible() {
     use alloc::boxed::Box;
-    use alloc::vec;
 
     use zb_core::types::tlv::Tlv;
     let tlv = Tlv::from_le_stream(TLV.iter().copied()).expect("valid TLV");
-    let list: Vec<Tlv> = vec![tlv.clone()];
+    let list: Vec<Tlv> = alloc::vec![tlv];
     assert!(NodeDescReq::new(NETWORK, list).is_some());
     let command_tlv = Tlv::from_le_stream(TLV.iter().copied()).expect("command-scoped TLV");
     let request = SecurityChallengeReq::new(

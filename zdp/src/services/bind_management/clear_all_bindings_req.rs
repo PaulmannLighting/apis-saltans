@@ -1,7 +1,7 @@
 use core::fmt::Formatter;
 
 use zb_core::Eui64;
-use zb_core::types::tlv::{Local, Tlv};
+use zb_core::types::tlv::{ClearAllBindingsReqEui64, Local, Tag, Tlv};
 
 use crate::ClearAllBindingsRsp;
 use crate::storage::TlvSlice;
@@ -42,6 +42,19 @@ crate::zdp_command! {
     display {
         fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
             write!(f, "{} {{ tlvs: {:?} }}", Self::NAME, self.tlvs)
+        }
+    }
+    le_stream {
+        from {
+            fn from_le_stream<I>(bytes: I) -> Option<Self>
+            where
+                I: Iterator<Item = u8>,
+            {
+                let tlvs = crate::tlv::read_tlvs(bytes, |tag| tag == ClearAllBindingsReqEui64::TAG)?;
+                #[cfg(feature = "alloc")]
+                let tlvs = tlvs.into_boxed_slice();
+                Some(Self { tlvs })
+            }
         }
     }
 }
