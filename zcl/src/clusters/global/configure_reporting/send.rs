@@ -3,7 +3,8 @@
 use le_stream::{FromLeStream, ToLeStream};
 use zb_core::{Direction, TypeId};
 
-use super::Response;
+use super::record::{configuration_records, read_configuration_records};
+use super::{ConfigurationRecord, ReportingDirection, Response};
 use crate::attributes::{Analog, Discrete};
 use crate::macros::zcl_command;
 use crate::storage::{Records, ReportableChange};
@@ -12,7 +13,7 @@ const DIRECTION: Direction = Direction::ClientToServer;
 
 /// Configuration for an attribute that the target device shall report.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, FromLeStream, ToLeStream)]
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, ToLeStream)]
 pub struct AttributeReportingConfiguration {
     direction: u8,
     attribute_id: u16,
@@ -42,7 +43,7 @@ impl AttributeReportingConfiguration {
         let reportable_change =
             ReportableChange::try_from_iter(analog.reportable_change.to_le_stream())?;
         let record = Self {
-            direction: DIRECTION as u8,
+            direction: ReportingDirection::Send as u8,
             attribute_id,
             attribute_data_type: T::ID,
             minimum_reporting_interval: analog.minimum_reporting_interval,
@@ -66,13 +67,54 @@ impl AttributeReportingConfiguration {
         T: TypeId,
     {
         Self {
-            direction: DIRECTION as u8,
+            direction: ReportingDirection::Send as u8,
             attribute_id,
             attribute_data_type: T::ID,
             minimum_reporting_interval: discrete.minimum_reporting_interval,
             maximum_reporting_interval: discrete.maximum_reporting_interval,
             reportable_change: ReportableChange::new(),
         }
+    }
+}
+
+impl AttributeReportingConfiguration {
+    pub(super) fn read_fields<I>(mut bytes: I) -> Option<Self>
+    where
+        I: Iterator<Item = u8>,
+    {
+        let attribute_id = u16::from_le_stream(&mut bytes)?;
+        let attribute_data_type = u8::from_le_stream(&mut bytes)?;
+        let minimum_reporting_interval = u16::from_le_stream(&mut bytes)?;
+        let maximum_reporting_interval = u16::from_le_stream(&mut bytes)?;
+        let width = super::super::reportable_change_width(attribute_data_type)?;
+        let reportable_change = ReportableChange::from_le_stream((&mut bytes).take(width))?;
+        if reportable_change.len() != width {
+            return None;
+        }
+        Some(Self {
+            direction: ReportingDirection::Send as u8,
+            attribute_id,
+            attribute_data_type,
+            minimum_reporting_interval,
+            maximum_reporting_interval,
+            reportable_change,
+        })
+    }
+
+    /// Returns the attribute identifier.
+    #[must_use]
+    pub const fn attribute_id(&self) -> u16 {
+        self.attribute_id
+    }
+}
+
+impl FromLeStream for AttributeReportingConfiguration {
+    fn from_le_stream<I>(mut bytes: I) -> Option<Self>
+    where
+        I: Iterator<Item = u8>,
+    {
+        (bytes.next()? == ReportingDirection::Send as u8).then_some(())?;
+        Self::read_fields(bytes)
     }
 }
 
@@ -85,21 +127,38 @@ zcl_command! {
         response: Response;
         => crate::global::ConfigureReportingSend;
         fields {
-            attributes: Records<AttributeReportingConfiguration>,
+            attributes: Records<ConfigurationRecord>,
+        }
+
+        constructor {
+            /// Create a command from configurations of this direction.
+            #[must_use]
+            pub fn new(attributes: Records<AttributeReportingConfiguration>) -> Self {
+                Self::from_records(configuration_records(attributes))
+            }
+
+            /// Create a command permitting both record directions.
+            #[must_use]
+            pub const fn from_records(attributes: Records<ConfigurationRecord>) -> Self {
+                Self { attributes }
+            }
         }
 
         getters {
-            /// Returns the attribute reporting configurations.
+            /// Returns the configurations in wire order.
             #[must_use]
-            #[cfg(feature = "alloc")]
-            pub const fn attributes(&self) -> &[AttributeReportingConfiguration] {
+            pub fn attributes(&self) -> &[ConfigurationRecord] {
                 &self.attributes
             }
-            /// Returns the attribute reporting configurations.
-            #[cfg(not(feature = "alloc"))]
-            #[must_use]
-            pub fn attributes(&self) -> &[AttributeReportingConfiguration] { &self.attributes }
+        }
 
+        from_le_stream {
+            fn from_le_stream<I>(bytes: I) -> Option<Self>
+            where
+                I: Iterator<Item = u8>,
+            {
+                read_configuration_records(bytes).map(Self::from_records)
+            }
         }
     }
 }

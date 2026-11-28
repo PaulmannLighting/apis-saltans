@@ -3,7 +3,8 @@
 use le_stream::{FromLeStream, ToLeStream};
 use zb_core::Direction;
 
-use super::Response;
+use super::record::{configuration_records, read_configuration_records};
+use super::{ConfigurationRecord, ReportingDirection, Response};
 use crate::macros::zcl_command;
 use crate::storage::Records;
 
@@ -11,7 +12,7 @@ const DIRECTION: Direction = Direction::ServerToClient;
 
 /// Configuration for an attribute report that the target device shall receive.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, FromLeStream, ToLeStream)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, ToLeStream)]
 pub struct AttributeReportingConfiguration {
     direction: u8,
     attribute_id: u16,
@@ -23,7 +24,7 @@ impl AttributeReportingConfiguration {
     #[must_use]
     pub const fn new(attribute_id: u16, timeout_period: u16) -> Self {
         Self {
-            direction: DIRECTION as u8,
+            direction: ReportingDirection::Receive as u8,
             attribute_id,
             timeout_period,
         }
@@ -42,6 +43,27 @@ impl AttributeReportingConfiguration {
     }
 }
 
+impl AttributeReportingConfiguration {
+    pub(super) fn read_fields<I>(mut bytes: I) -> Option<Self>
+    where
+        I: Iterator<Item = u8>,
+    {
+        let attribute_id = u16::from_le_stream(&mut bytes)?;
+        let timeout_period = u16::from_le_stream(bytes)?;
+        Some(Self::new(attribute_id, timeout_period))
+    }
+}
+
+impl FromLeStream for AttributeReportingConfiguration {
+    fn from_le_stream<I>(mut bytes: I) -> Option<Self>
+    where
+        I: Iterator<Item = u8>,
+    {
+        (bytes.next()? == ReportingDirection::Receive as u8).then_some(())?;
+        Self::read_fields(bytes)
+    }
+}
+
 zcl_command! {
     /// Command that configures the target to receive attribute reports.
     Command {
@@ -51,21 +73,38 @@ zcl_command! {
         response: Response;
         => crate::global::ConfigureReportingReceive;
         fields {
-            attributes: Records<AttributeReportingConfiguration>,
+            attributes: Records<ConfigurationRecord>,
+        }
+
+        constructor {
+            /// Create a command from configurations of this direction.
+            #[must_use]
+            pub fn new(attributes: Records<AttributeReportingConfiguration>) -> Self {
+                Self::from_records(configuration_records(attributes))
+            }
+
+            /// Create a command permitting both record directions.
+            #[must_use]
+            pub const fn from_records(attributes: Records<ConfigurationRecord>) -> Self {
+                Self { attributes }
+            }
         }
 
         getters {
-            /// Returns the received-attribute reporting configurations.
+            /// Returns the configurations in wire order.
             #[must_use]
-            #[cfg(feature = "alloc")]
-            pub const fn attributes(&self) -> &[AttributeReportingConfiguration] {
+            pub fn attributes(&self) -> &[ConfigurationRecord] {
                 &self.attributes
             }
-            /// Returns the attribute reporting configurations.
-            #[cfg(not(feature = "alloc"))]
-            #[must_use]
-            pub fn attributes(&self) -> &[AttributeReportingConfiguration] { &self.attributes }
+        }
 
+        from_le_stream {
+            fn from_le_stream<I>(bytes: I) -> Option<Self>
+            where
+                I: Iterator<Item = u8>,
+            {
+                read_configuration_records(bytes).map(Self::from_records)
+            }
         }
     }
 }

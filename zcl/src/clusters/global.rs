@@ -55,3 +55,18 @@ zcl_command_enum! {
     DiscoverAttributesExtended(discover_attributes_extended::Command),
     DiscoverAttributesExtendedResponse(discover_attributes_extended::Response),
 }
+
+/// Return the threshold length of a reportable datatype, including zero for discrete types.
+pub(crate) const fn reportable_change_width(datatype: u8) -> Option<usize> {
+    match datatype {
+        0x08..=0x10 | 0x18..=0x1f | 0x30..=0x31 | 0x41..=0x44 | 0xe8..=0xea | 0xf0..=0xf1 => {
+            Some(0)
+        }
+        0x20..=0x27 => Some((datatype - 0x20 + 1) as usize),
+        0x28..=0x2f => Some((datatype - 0x28 + 1) as usize),
+        0x38 => Some(2),
+        0x39 | 0xe0..=0xe2 => Some(4),
+        0x3a => Some(8),
+        _ => None,
+    }
+}

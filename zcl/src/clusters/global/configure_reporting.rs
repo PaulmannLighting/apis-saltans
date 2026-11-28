@@ -1,9 +1,11 @@
 //! Reporting configuration commands for the Global cluster.
 
+use num_enum::TryFromPrimitive;
 use zb_core::Direction;
 
 pub use self::attribute_status::AttributeStatus;
 pub use self::receive::Command as Receive;
+pub use self::record::ConfigurationRecord;
 pub use self::send::Command as Send;
 use crate::Status;
 use crate::macros::zcl_command;
@@ -11,9 +13,22 @@ use crate::storage::Records;
 
 mod attribute_status;
 pub mod receive;
+mod record;
 pub mod send;
 
 const COMMAND_ID: u8 = 0x06;
+
+/// Whether a reporting configuration concerns reports sent or received by the target.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, TryFromPrimitive)]
+#[repr(u8)]
+pub enum ReportingDirection {
+    /// Configure how the target sends reports.
+    Send = 0x00,
+
+    /// Configure how the target receives reports.
+    Receive = 0x01,
+}
 
 zcl_command! {
     /// Configure Reporting response containing success or failed attribute configurations.
@@ -23,6 +38,7 @@ zcl_command! {
         Global;
         command_id: 0x07;
         direction: Direction::ServerToClient;
+        parse_direction: crate::ParseDirection::Both;
         => crate::global::ConfigureReportingResponse;
         fields {
             status: Records<AttributeStatus>,
@@ -64,7 +80,7 @@ mod tests {
     use zb_core::{Direction, TypeId};
 
     use super::receive::AttributeReportingConfiguration;
-    use super::{AttributeStatus, Receive, Response, Send};
+    use super::{AttributeStatus, ConfigurationRecord, Receive, Response, Send};
     use crate::clusters::general::{level, on_off};
     use crate::{Analog, Directed, Discrete, Frame, Status};
 
@@ -209,5 +225,54 @@ mod tests {
 
         assert_eq!(bytes, expected);
         assert_eq!(Receive::from_le_stream(bytes.into_iter()), Some(command));
+    }
+    #[test]
+    fn mixed_reporting_records_are_framed_by_record_direction() {
+        const SEND_DISCRETE: [u8; 8] = [0, 1, 0, 0x10, 2, 0, 60, 0];
+        const RECEIVE: [u8; 5] = [1, 2, 0, 120, 0];
+        const SEND_ANALOG: [u8; 10] = [0, 3, 0, 0x21, 2, 0, 60, 0, 0x34, 0x12];
+        let payload: Vec<_> = SEND_DISCRETE
+            .into_iter()
+            .chain(RECEIVE)
+            .chain(SEND_ANALOG)
+            .collect();
+
+        let command = Send::from_le_stream(payload.iter().copied()).unwrap();
+        assert!(matches!(
+            command.attributes(),
+            [
+                ConfigurationRecord::Send(_),
+                ConfigurationRecord::Receive(_),
+                ConfigurationRecord::Send(_)
+            ]
+        ));
+        assert_eq!(command.to_le_stream().collect::<Vec<_>>(), payload);
+
+        for control in [0x00, 0x08] {
+            let frame = Frame::parse(
+                0x0006,
+                [control, 0x42, 0x06]
+                    .into_iter()
+                    .chain(payload.iter().copied()),
+            )
+            .unwrap();
+            match frame.into_payload() {
+                crate::Cluster::Global(crate::global::Command::ConfigureReportingSend(command)) => {
+                    assert_eq!(control, 0x00);
+                    assert_eq!(command.attributes().len(), 3);
+                }
+                crate::Cluster::Global(crate::global::Command::ConfigureReportingReceive(
+                    command,
+                )) => {
+                    assert_eq!(control, 0x08);
+                    assert_eq!(command.attributes().len(), 3);
+                }
+                _ => panic!("expected reporting configuration"),
+            }
+        }
+
+        assert!(Send::from_le_stream(payload[..payload.len() - 1].iter().copied()).is_none());
+        assert!(Send::from_le_stream([2, 1, 0].into_iter()).is_none());
+        assert!(Frame::parse(0x0006, [0x10, 0x42, 0x07, 0x00].into_iter()).is_ok());
     }
 }
