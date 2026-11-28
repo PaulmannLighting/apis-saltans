@@ -315,9 +315,12 @@ emits a length-delimited field set per cluster. Supply every preceding attribute
 in the cluster's ZCL field order when including a later attribute such as Color
 Control's color temperature.
 
-For Groups and Scenes, `Frame::parse` checks the default UTF-8 encoding and the
-16-character name limit. When a peer declares a different encoding, use
-`Frame::parse_with_encoded_names` and check the name length after decoding.
+Group and scene frame parsing, standalone command decoding, and Serde check
+the default UTF-8 encoding and the 16-character name limit. For a peer-declared
+encoding, pass a decoder to `Frame::parse_with_name_decoder`. Decoded commands
+retain the original octets. For stored names in a known alternate encoding, use
+`GroupName::deserialize_encoded` or `SceneName::deserialize_encoded` and check
+the decoded character count in that encoding.
 
 Scene constructors accept the legacy short string in const contexts. Use
 `new_with_name` with a `SceneName` to construct scenes with longer UTF-8 encodings.
