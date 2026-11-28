@@ -302,6 +302,31 @@ mod tests {
         assert_eq!(Receive::from_le_stream(bytes.into_iter()), Some(command));
     }
     #[test]
+    fn stop_and_default_reporting_zero_the_ignored_threshold() {
+        use crate::ReportingConfiguration;
+
+        const ATTRIBUTE: u16 = 6;
+        const CHANGE: Uint16 = Uint16::new(42);
+        for (minimum, maximum, expected_change) in
+            [(10, u16::MAX, 0), (u16::MAX, 0, 0), (10, 0, 42)]
+        {
+            let prefix = [0, 6, 0, 0x21]
+                .into_iter()
+                .chain(minimum.to_le_bytes())
+                .chain(maximum.to_le_bytes());
+            let expected = prefix.clone().chain([expected_change, 0]);
+            let attribute = Analog::new(minimum, maximum, CHANGE)
+                .into_configuration(ATTRIBUTE)
+                .unwrap();
+            assert!(attribute.to_le_stream().eq(expected.clone()));
+
+            let received = prefix.chain([42, 0]);
+            let command = Send::from_le_stream(received).unwrap();
+            assert!(command.to_le_stream().eq(expected));
+        }
+    }
+
+    #[test]
     fn reporting_parameters_reject_a_mismatched_datatype() {
         use crate::{ConfigurationError, ReportingConfiguration};
 
@@ -331,6 +356,13 @@ mod tests {
         assert_eq!(
             record.to_le_stream().collect::<Vec<_>>(),
             [0, 6, 0, 33, 0, 0, 60, 0, 18, 52]
+        );
+        let stopped = SEND.replace(":60,", ":65535,");
+        let record: ConfigurationRecord = serde_json::from_str(&stopped).unwrap();
+        assert!(
+            record
+                .to_le_stream()
+                .eq([0, 6, 0, 33, 0, 0, 255, 255, 0, 0])
         );
         for invalid in [
             SEND.replace(r#""direction":0"#, r#""direction":1"#),

@@ -1,5 +1,7 @@
 //! Command for configuring a device to send attribute reports.
 
+use core::iter::repeat_n;
+
 use le_stream::{FromLeStream, ToLeStream};
 use zb_core::{Direction, TypeId};
 
@@ -10,6 +12,8 @@ use crate::macros::zcl_command;
 use crate::storage::{Records, ReportableChange};
 
 const DIRECTION: Direction = Direction::ClientToServer;
+const SPECIAL_REPORTING_INTERVAL: u16 = u16::MAX;
+const NO_PERIODIC_REPORTING: u16 = 0;
 
 /// Configuration for an attribute that the target device shall report.
 #[cfg_attr(
@@ -58,7 +62,8 @@ impl TryFrom<ConfigurationFields> for AttributeReportingConfiguration {
             minimum_reporting_interval: fields.minimum_reporting_interval,
             maximum_reporting_interval: fields.maximum_reporting_interval,
             reportable_change: fields.reportable_change,
-        })
+        }
+        .zero_ignored_change())
     }
 }
 
@@ -86,7 +91,8 @@ impl AttributeReportingConfiguration {
             minimum_reporting_interval: analog.minimum_reporting_interval,
             maximum_reporting_interval: analog.maximum_reporting_interval,
             reportable_change,
-        })
+        }
+        .zero_ignored_change())
     }
 
     /// Creates a reporting configuration for a discrete attribute.
@@ -125,14 +131,36 @@ impl AttributeReportingConfiguration {
         if reportable_change.len() != width {
             return None;
         }
-        Some(Self {
-            direction: ReportingDirection::Send as u8,
-            attribute_id,
-            attribute_data_type,
-            minimum_reporting_interval,
-            maximum_reporting_interval,
-            reportable_change,
-        })
+        Some(
+            Self {
+                direction: ReportingDirection::Send as u8,
+                attribute_id,
+                attribute_data_type,
+                minimum_reporting_interval,
+                maximum_reporting_interval,
+                reportable_change,
+            }
+            .zero_ignored_change(),
+        )
+    }
+
+    fn zero_ignored_change(mut self) -> Self {
+        let ignores_change = self.maximum_reporting_interval == SPECIAL_REPORTING_INTERVAL
+            || (self.maximum_reporting_interval == NO_PERIODIC_REPORTING
+                && self.minimum_reporting_interval == SPECIAL_REPORTING_INTERVAL);
+        if ignores_change && self.reportable_change.iter().any(|&byte| byte != 0) {
+            let zeroes = repeat_n(0, self.reportable_change.len());
+            #[cfg(feature = "alloc")]
+            {
+                self.reportable_change = zeroes.collect();
+            }
+            #[cfg(not(feature = "alloc"))]
+            {
+                self.reportable_change = ReportableChange::try_from_iter(zeroes)
+                    .expect("existing threshold length fits");
+            }
+        }
+        self
     }
 
     /// Returns the attribute identifier.
