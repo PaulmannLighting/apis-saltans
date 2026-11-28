@@ -353,7 +353,7 @@ All capacities must be positive; `WIRE_CAPACITY` must be at least 269.
 
 | Environment variable | Default | Storage |
 | --- | ---: | --- |
-| `ZIGBEE_ZCL_RECORDS_CAPACITY` | 5 | Attribute/reporting/discovery records |
+| `ZIGBEE_ZCL_RECORDS_CAPACITY` | 16 | Attribute/reporting/discovery records |
 | `ZIGBEE_ZCL_ATTRIBUTE_IDS_CAPACITY` | 64 | Requested attribute IDs |
 | `ZIGBEE_ZCL_COMMAND_IDS_CAPACITY` | 64 | Discovered command IDs |
 | `ZIGBEE_ZCL_INDEXES_CAPACITY` | 15 | Structured selector indexes |
@@ -363,9 +363,11 @@ All capacities must be positive; `WIRE_CAPACITY` must be at least 269.
 | `ZIGBEE_ZCL_PAYLOAD_CAPACITY` | 1024 | Serialized outgoing command bytes |
 | `ZIGBEE_ZCL_WIRE_CAPACITY` | 269 | Scratch bytes for fixed-size OTA/selector codecs |
 
-Core's `ZIGBEE_ZCL_VALUE_CAPACITY` defaults to 256 bytes per long string
-or composite value in bounded builds. Increasing either that limit or
-`ZIGBEE_ZCL_RECORDS_CAPACITY` increases the inline size of decoded frames.
+Core's `ZIGBEE_ZCL_VALUE_CAPACITY` defaults to 1024 bytes per long string
+or composite value in bounded builds. Both this limit and
+`ZIGBEE_ZCL_RECORDS_CAPACITY` contribute to the inline size of decoded frames.
+On memory-constrained targets, setting them to 256 and 5 respectively reduces
+frame storage and limits the range of incoming payloads.
 
 Protocol limits still apply independently: selectors allow at most 15 indexes,
 and OTA image blocks at most 255 bytes. Smaller storage limits reject input

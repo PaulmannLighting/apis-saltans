@@ -24,7 +24,7 @@ const MAX_RESPONSE_RECORDS: usize = u8::MAX as usize;
 /// Maximum records storage without allocation.
 #[cfg(not(feature = "alloc"))]
 #[env_item("ZIGBEE_ZCL_RECORDS_CAPACITY")]
-pub const RECORDS_CAPACITY: usize = 5;
+pub const RECORDS_CAPACITY: usize = 16;
 
 /// Maximum attribute ids storage without allocation.
 #[cfg(not(feature = "alloc"))]

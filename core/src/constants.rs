@@ -13,7 +13,7 @@ pub const U8_CAPACITY: usize = Uint8::MAX.into_inner() as usize;
 /// Storage in bytes for a long string or collection when allocation is disabled.
 /// Override this bound at build time with `ZIGBEE_ZCL_VALUE_CAPACITY`.
 #[env_item("ZIGBEE_ZCL_VALUE_CAPACITY")]
-pub const ZCL_VALUE_CAPACITY: usize = 256;
+pub const ZCL_VALUE_CAPACITY: usize = 1024;
 
 #[cfg(not(feature = "alloc"))]
 const _: () = assert!(

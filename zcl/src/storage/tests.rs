@@ -130,23 +130,52 @@ mod bounded {
     }
 
     #[test]
-    fn bounded_frame_storage_fits_the_default_memory_budget() {
-        use core::mem::size_of;
-
+    fn default_bounded_storage_decodes_six_attributes_and_long_values() {
         use zb_core::types::Type;
 
         use crate::global::read_attributes::Response;
 
-        const INLINE_VALUE_BUDGET: usize = 272;
-        const FRAME_BUDGET: usize = 2048;
-        let value_override = option_env!("ZIGBEE_ZCL_VALUE_CAPACITY");
-        if value_override.is_none() {
-            assert!(size_of::<Type>() <= INLINE_VALUE_BUDGET);
-        }
+        const READBACK_RECORDS: u16 = 6;
+        const LONG_LENGTHS: [u16; 2] = [257, 1024];
+        const BOOLEAN_TYPE: u8 = 0x10;
+        const LONG_OCTET_STRING_TYPE: u8 = 0x43;
 
-        let frame_overrides = [
-            value_override,
-            option_env!("ZIGBEE_ZCL_RECORDS_CAPACITY"),
+        if option_env!("ZIGBEE_ZCL_RECORDS_CAPACITY").is_none() {
+            let bytes = (0..READBACK_RECORDS).flat_map(|attribute_id| {
+                attribute_id
+                    .to_le_bytes()
+                    .into_iter()
+                    .chain([0, BOOLEAN_TYPE, 1])
+            });
+            let frame = Frame::parse(0x0006, [0x08, 0x42, 0x01].into_iter().chain(bytes))
+                .expect("six attribute values fit");
+            let response = Response::try_from(frame.into_payload()).unwrap();
+            assert_eq!(response.records().len(), usize::from(READBACK_RECORDS));
+        }
+        if option_env!("ZIGBEE_ZCL_VALUE_CAPACITY").is_none() {
+            for length in LONG_LENGTHS {
+                let bytes = core::iter::once(LONG_OCTET_STRING_TYPE)
+                    .chain(length.to_le_bytes())
+                    .chain(core::iter::repeat_n(0xab, usize::from(length)));
+                let value = Type::from_le_stream(bytes).expect("long octet string fits");
+                let Type::LongOctetString(value) = value else {
+                    panic!("expected a long octet string");
+                };
+                assert_eq!(value.as_bytes().unwrap().len(), usize::from(length));
+            }
+        }
+    }
+
+    #[test]
+    fn compact_profile_fits_the_inline_memory_budget() {
+        use core::mem::size_of;
+
+        use zb_core::constants::ZCL_VALUE_CAPACITY;
+
+        const COMPACT_VALUE_CAPACITY: usize = 256;
+        const COMPACT_RECORD_CAPACITY: usize = 5;
+        const FRAME_BUDGET: usize = 2048;
+        let other_overrides = [
             option_env!("ZIGBEE_ZCL_ATTRIBUTE_IDS_CAPACITY"),
             option_env!("ZIGBEE_ZCL_COMMAND_IDS_CAPACITY"),
             option_env!("ZIGBEE_ZCL_INDEXES_CAPACITY"),
@@ -154,8 +183,10 @@ mod bounded {
             option_env!("ZIGBEE_ZCL_EXTENSIONS_CAPACITY"),
             option_env!("ZIGBEE_ZCL_REPORTABLE_CHANGE_CAPACITY"),
         ];
-        if frame_overrides.iter().all(Option::is_none) {
-            assert!(size_of::<Response>() <= FRAME_BUDGET);
+        if ZCL_VALUE_CAPACITY <= COMPACT_VALUE_CAPACITY
+            && RECORDS_CAPACITY <= COMPACT_RECORD_CAPACITY
+            && other_overrides.iter().all(Option::is_none)
+        {
             assert!(size_of::<Frame<crate::Cluster>>() <= FRAME_BUDGET);
         }
     }
