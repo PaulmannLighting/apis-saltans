@@ -530,6 +530,34 @@ mod tests {
     }
 
     #[test]
+    fn a_no_data_record_does_not_hide_the_remaining_configuration() {
+        const ON_OFF_CLUSTER: u16 = 0x0006;
+        const PAYLOAD: [u8; 13] = [0, 6, 0, 0x00, 0, 0, 60, 0, 1, 7, 0, 60, 0];
+        let frame = Frame::parse(
+            ON_OFF_CLUSTER,
+            [0x00, 0x42, 0x06].into_iter().chain(PAYLOAD),
+        )
+        .unwrap();
+        let command = Send::try_from(frame.into_payload()).unwrap();
+        let [
+            ConfigurationRecord::Send(no_data),
+            ConfigurationRecord::Receive(receive),
+        ] = command.attributes()
+        else {
+            panic!("expected two separate records");
+        };
+        assert_eq!(no_data.attribute_id(), 6);
+        assert_eq!(no_data.attribute_data_type(), 0x00);
+        assert_eq!(receive.attribute_id(), 7);
+        #[cfg(feature = "serde")]
+        assert_eq!(
+            serde_json::from_str::<Send>(&serde_json::to_string(&command).unwrap()).unwrap(),
+            command
+        );
+        assert!(command.to_le_stream().eq(PAYLOAD));
+    }
+
+    #[test]
     fn composite_configuration_is_a_separate_unreportable_record() {
         const ATTRIBUTE_ID: u16 = 0x1234;
         const COMPOSITE_DATATYPES: [u8; 4] = [0x48, 0x4c, 0x50, 0x51];

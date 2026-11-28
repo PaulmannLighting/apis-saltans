@@ -12,6 +12,7 @@ use crate::macros::zcl_command;
 use crate::storage::{Records, ReportableChange};
 
 const DIRECTION: Direction = Direction::ClientToServer;
+const NO_DATA: u8 = 0x00;
 const SPECIAL_REPORTING_INTERVAL: u16 = u16::MAX;
 const NO_PERIODIC_REPORTING: u16 = 0;
 
@@ -175,11 +176,11 @@ impl FromLeStream for AttributeReportingConfiguration {
     }
 }
 
-// Composite types carry no change field. The receiver can reject just the record
-// with UNREPORTABLE_ATTRIBUTE after checking whether the attribute is implemented.
+// No Data and composite types carry no change field. Keeping their record
+// boundaries allows the receiver to return the appropriate per-attribute status.
 const fn configuration_change_width(datatype: u8) -> Option<usize> {
     match datatype {
-        0x48 | 0x4c | 0x50 | 0x51 => Some(0),
+        NO_DATA | 0x48 | 0x4c | 0x50 | 0x51 => Some(0),
         _ => super::super::reportable_change_width(datatype),
     }
 }
