@@ -33,7 +33,7 @@ zcl_command_enum! {
     RemoveAllGroups(RemoveAllGroups),
     AddGroupIfIdentifying(AddGroupIfIdentifying, read_with_names),
     AddGroupResponse(AddGroupResponse),
-    ViewGroupResponse(ViewGroupResponse, read_frame_with_names),
+    ViewGroupResponse(ViewGroupResponse, read_with_names),
     GetGroupMembershipResponse(GetGroupMembershipResponse),
     RemoveGroupResponse(RemoveGroupResponse),
 }
@@ -127,6 +127,30 @@ mod tests {
         let mut stream = FAILED.into_iter().chain([TRAILING]);
         assert!(ViewGroupResponse::from_le_stream(&mut stream).is_some());
         assert_eq!(stream.next(), Some(TRAILING));
+    }
+
+    #[test]
+    fn groups_response_frames_reject_bytes_after_the_payload() {
+        use crate::{Frame, ParseFrameError};
+
+        const GROUPS: u16 = 0x0004;
+        const RESPONSES: &[(u8, &[u8])] = &[
+            (0x00, &[0, 0x34, 0x12]),
+            (0x02, &[0, 1, 0x34, 0x12]),
+            (0x03, &[0, 0x34, 0x12]),
+        ];
+        const TRAILING: u8 = 0xaa;
+
+        for &(command_id, payload) in RESPONSES {
+            let wire = [0x09, 0x42, command_id]
+                .into_iter()
+                .chain(payload.iter().copied());
+            assert!(Frame::parse(GROUPS, wire.clone()).is_ok());
+            assert_eq!(
+                Frame::parse(GROUPS, wire.chain([TRAILING])),
+                Err(ParseFrameError::InsufficientPayload)
+            );
+        }
     }
 
     #[test]
