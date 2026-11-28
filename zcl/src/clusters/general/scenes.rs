@@ -13,7 +13,7 @@ pub use self::scene_table::{
     ExtensionFieldSets, ExtensionFieldSetsError, SceneTable, SceneTableExtension,
     SceneTransitionFraction,
 };
-pub use self::types::{SceneData, SceneList};
+pub use self::types::{InvalidSceneName, SceneData, SceneList, SceneName};
 
 mod attributes;
 mod commands;

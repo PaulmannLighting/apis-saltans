@@ -4,10 +4,11 @@ use core::str::Utf8Error;
 use chrono::Duration;
 use le_stream::{FromLeStream, ToLeStream};
 use zb_core::constants::DECI_SECONDS_PER_MILLISECOND;
-use zb_core::types::{String, Uint8, Uint16};
+use zb_core::types::{Uint8, Uint16};
 
 pub use self::extension_field_sets::{ExtensionFieldSets, ExtensionFieldSetsError};
 pub use self::scene_table_extension::SceneTableExtension;
+use super::SceneName;
 
 mod extension_field_sets;
 mod scene_table_extension;
@@ -20,7 +21,7 @@ const MAX_TRANSITION_FRACTION: u8 = 9;
 pub struct SceneTable {
     group_id: Uint16,
     scene_id: Uint8,
-    scene_name: String<16>,
+    scene_name: SceneName,
     transition_time: Uint16,
     extension_field_sets: ExtensionFieldSets,
     transition_time100ms: SceneTransitionFraction,
@@ -56,18 +57,21 @@ impl From<SceneTransitionFraction> for u8 {
 impl SceneTable {
     /// Creates a new `SceneTable` entry.
     #[must_use]
-    pub const fn new(
+    pub fn new<T>(
         group_id: Uint16,
         scene_id: Uint8,
-        scene_name: String<16>,
+        scene_name: T,
         transition_time: Uint16,
         extension_field_sets: ExtensionFieldSets,
         transition_time100ms: SceneTransitionFraction,
-    ) -> Self {
+    ) -> Self
+    where
+        T: Into<SceneName>,
+    {
         Self {
             group_id,
             scene_id,
-            scene_name,
+            scene_name: scene_name.into(),
             transition_time,
             extension_field_sets,
             transition_time100ms,
@@ -93,6 +97,12 @@ impl SceneTable {
     /// Returns an error if the scene name is not valid UTF-8.
     pub fn scene_name(&self) -> Result<&str, Utf8Error> {
         self.scene_name.try_as_str()
+    }
+
+    /// Returns the name octets in the peer's original character encoding.
+    #[must_use]
+    pub fn scene_name_raw(&self) -> Option<&[u8]> {
+        self.scene_name.as_bytes()
     }
 
     /// Returns the transition time.
@@ -123,7 +133,7 @@ impl FromLeStream for SceneTable {
     {
         let group_id = Uint16::from_le_stream(&mut bytes)?;
         let scene_id = Uint8::from_le_stream(&mut bytes)?;
-        let scene_name = String::from_le_stream(&mut bytes)?;
+        let scene_name = SceneName::from_le_stream(&mut bytes)?;
         let transition_time = Uint16::from_le_stream(&mut bytes)?;
 
         // The final transition byte follows the unprefixed extension field sets.

@@ -5,8 +5,8 @@ use zb_core::types::{Bool, Int16, String, Uint8, Uint16};
 
 use super::{
     AddScene, EnhancedAddScene, EnhancedViewSceneResponse, ExtensionFieldSets,
-    ExtensionFieldSetsError, GetSceneMembershipResponse, RecallScene, SceneData, SceneTable,
-    SceneTableExtension, SceneTransitionFraction, ViewSceneResponse,
+    ExtensionFieldSetsError, GetSceneMembershipResponse, RecallScene, SceneData, SceneName,
+    SceneTable, SceneTableExtension, SceneTransitionFraction, ViewSceneResponse,
 };
 use crate::Status;
 
@@ -90,6 +90,29 @@ fn focus_scene_has_one_wire_field_set_per_cluster() {
         .expect("successful enhanced view");
     assert_eq!(view.scene(), Some(&enhanced));
     assert!(view.to_le_stream().eq(view_bytes));
+}
+
+#[test]
+fn scene_names_round_trip_multibyte_characters() {
+    use crate::Frame;
+
+    let text = "é".repeat(16);
+    let name = SceneName::try_from(text.as_str()).unwrap();
+    assert_eq!(name.as_bytes().unwrap().len(), 32);
+    assert!(SceneName::try_from("é".repeat(17).as_str()).is_err());
+    let bytes = [0x34, 0x12, 7, 2, 0, 32].into_iter().chain(text.bytes());
+    let frame = Frame::parse(0x0005, [0x01, 0x42, 0x00].into_iter().chain(bytes.clone())).unwrap();
+    let command = AddScene::try_from(frame.into_payload()).unwrap();
+    assert_eq!(command.scene().scene_name(), &name);
+    assert!(command.to_le_stream().eq(bytes));
+
+    let table_wire = [0x34, 0x12, 7, 32]
+        .into_iter()
+        .chain(text.bytes())
+        .chain([2, 0, 0]);
+    let table = SceneTable::from_le_stream(table_wire.clone()).unwrap();
+    assert_eq!(table.scene_name(), Ok(text.as_str()));
+    assert!(table.to_le_stream().eq(table_wire));
 }
 
 #[test]
