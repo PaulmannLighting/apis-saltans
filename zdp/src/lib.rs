@@ -19,11 +19,11 @@ pub use status::{Displayable, Status};
 pub use self::frame::{Frame, ParseFrameError};
 pub use self::services::{
     ActiveEpReq, ActiveEpRsp, AddressResponseFailure, BindManagement, BindReq, BindRsp,
-    ClearAllBindingsReq, ClearAllBindingsRsp, Command, Destination, DeviceAndServiceDiscovery,
-    DeviceAnnce, EnhancedNwkUpdateParameters, IeeeAddrReq, IeeeAddrRsp, IeeeAddrRspResponse,
-    JoiningPolicy, LeaveReqFlags, MatchDescReq, MatchDescRsp, MgmtBindReq, MgmtBindRsp,
-    MgmtBindRspPayload, MgmtLeaveReq, MgmtLeaveRsp, MgmtLqiReq, MgmtLqiRsp, MgmtLqiRspPayload,
-    MgmtNwkBeaconSurveyReq, MgmtNwkBeaconSurveyRsp, MgmtNwkEnhancedUpdateNotify,
+    BindingEndpoint, ClearAllBindingsReq, ClearAllBindingsRsp, Command, Destination,
+    DeviceAndServiceDiscovery, DeviceAnnce, EnhancedNwkUpdateParameters, IeeeAddrReq, IeeeAddrRsp,
+    IeeeAddrRspResponse, JoiningPolicy, LeaveReqFlags, MatchDescReq, MatchDescRsp, MgmtBindReq,
+    MgmtBindRsp, MgmtBindRspPayload, MgmtLeaveReq, MgmtLeaveRsp, MgmtLqiReq, MgmtLqiRsp,
+    MgmtLqiRspPayload, MgmtNwkBeaconSurveyReq, MgmtNwkBeaconSurveyRsp, MgmtNwkEnhancedUpdateNotify,
     MgmtNwkEnhancedUpdateReq, MgmtNwkIeeeJoiningListReq, MgmtNwkIeeeJoiningListRsp,
     MgmtNwkIeeeJoiningListRspEntries, MgmtNwkIeeeJoiningListRspPayload,
     MgmtNwkUnsolicitedEnhancedUpdateNotify, MgmtNwkUpdateNotify, MgmtNwkUpdateReq,

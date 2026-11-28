@@ -4,8 +4,8 @@
 //! the cluster ID of its contained command, and serialize by dispatching to the contained command.
 
 pub use self::bind_management::{
-    BindManagement, BindReq, BindRsp, ClearAllBindingsReq, ClearAllBindingsRsp, Destination,
-    UnbindReq, UnbindRsp,
+    BindManagement, BindReq, BindRsp, BindingEndpoint, ClearAllBindingsReq, ClearAllBindingsRsp,
+    Destination, UnbindReq, UnbindRsp,
 };
 pub use self::device_and_service_discovery::{
     ActiveEpReq, ActiveEpRsp, AddressResponseFailure, DeviceAndServiceDiscovery, DeviceAnnce,

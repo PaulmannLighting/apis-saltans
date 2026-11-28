@@ -11,11 +11,12 @@ mod application;
 mod reserved;
 
 const DATA: u8 = 0x00;
+const GREEN_POWER: u8 = 0xf2;
 const BROADCAST: u8 = 0xff;
 
 /// A Zigbee endpoint ID.
 ///
-/// Endpoints can be parsed from the exact `Data` or `Broadcast` variant name, a decimal endpoint
+/// Endpoints can be parsed from the exact `Data`, `GreenPower`, or `Broadcast` variant name, a decimal endpoint
 /// ID, or a hexadecimal endpoint ID with a `0x` prefix. Numeric application endpoint IDs produce
 /// [`Endpoint::Application`]; reserved IDs are rejected.
 #[cfg_attr(
@@ -31,6 +32,9 @@ pub enum Endpoint {
     /// Application-specific endpoint.
     Application(Application),
 
+    /// Endpoint assigned to the Zigbee Green Power cluster.
+    GreenPower,
+
     /// Data interface broadcast endpoint.
     Broadcast,
 }
@@ -45,6 +49,7 @@ impl Endpoint {
         match value {
             DATA => Ok(Self::Data),
             Application::MIN_ID..=Application::MAX_ID => Ok(Self::Application(Application(value))),
+            GREEN_POWER => Ok(Self::GreenPower),
             Reserved::MIN_ID..=Reserved::MAX_ID => Err(Reserved(value)),
             BROADCAST => Ok(Self::Broadcast),
         }
@@ -56,6 +61,7 @@ impl Endpoint {
         match self {
             Self::Data => DATA,
             Self::Application(application) => application.as_u8(),
+            Self::GreenPower => GREEN_POWER,
             Self::Broadcast => BROADCAST,
         }
     }
@@ -75,6 +81,7 @@ impl_display_and_hex_via_value!(Endpoint, u8, |value| value.as_u8(), |value, for
             <Application as UpperHex>::fmt(&application, formatter)?;
             formatter.write_str(")")
         }
+        Self::GreenPower => formatter.write_str("GreenPower (0xf2)"),
         Self::Broadcast => formatter.write_str("Broadcast (0xff)"),
     }
 });
@@ -91,6 +98,7 @@ impl FromStr for Endpoint {
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
             "Data" => Ok(Self::Data),
+            "GreenPower" => Ok(Self::GreenPower),
             "Broadcast" => Ok(Self::Broadcast),
             _ => Self::try_from(parse_endpoint_id(value)?).map_err(|_| ParseEndpointError),
         }
@@ -146,10 +154,17 @@ mod tests {
 
     use alloc::string::ToString;
 
-    use super::{Application, Endpoint, ParseEndpointError, Reserved};
+    use super::{Application, Endpoint, GREEN_POWER, ParseEndpointError, Reserved};
 
     const APPLICATION_ID: u8 = 10;
     const APPLICATION_HEX: &str = "0x0A";
+
+    #[test]
+    fn green_power_is_an_assigned_endpoint() {
+        assert_eq!("GreenPower".parse(), Ok(Endpoint::GreenPower));
+        assert_eq!(Endpoint::try_new(GREEN_POWER), Ok(Endpoint::GreenPower));
+        assert_eq!(Endpoint::GreenPower.as_u8(), GREEN_POWER);
+    }
 
     #[test]
     fn parses_variant_names() {

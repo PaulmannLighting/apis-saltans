@@ -1,10 +1,11 @@
 use core::fmt::{Display, Formatter};
 
 use repr_discriminant::ReprDiscriminant;
-use zb_core::{Endpoint, IeeeAddress};
+use zb_core::IeeeAddress;
+
+use crate::BindingEndpoint;
 
 /// Address type for Bind Request.
-#[expect(variant_size_differences)]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, ReprDiscriminant)]
 #[repr(u8)]
 pub enum Destination {
@@ -16,7 +17,7 @@ pub enum Destination {
         /// 64-bit MAC address.
         address: IeeeAddress,
         /// Endpoint on the destination device.
-        endpoint: Endpoint,
+        endpoint: BindingEndpoint,
     } = 0x03,
 }
 

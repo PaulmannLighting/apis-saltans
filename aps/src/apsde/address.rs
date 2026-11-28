@@ -228,7 +228,9 @@ impl IndividualEndpoint {
     pub const fn new(endpoint: Endpoint) -> Option<Self> {
         match endpoint {
             Endpoint::Broadcast => None,
-            Endpoint::Data | Endpoint::Application(_) => Some(Self(endpoint)),
+            Endpoint::Data | Endpoint::Application(_) | Endpoint::GreenPower => {
+                Some(Self(endpoint))
+            }
         }
     }
 

@@ -229,3 +229,14 @@ fn simple_descriptor_follows_status_and_respects_the_wire_length() {
     );
     assert!(SimpleDescRsp::new(NETWORK_ADDRESS, Ok(oversized)).is_none());
 }
+
+#[test]
+fn discovery_exposes_green_power_as_a_typed_endpoint() {
+    use zb_core::Endpoint;
+
+    let active = super::ActiveEpRsp::from_le_stream([0, 0x34, 0x12, 1, 0xf2].into_iter()).unwrap();
+    assert_eq!(active.active_eps().next(), Some(Ok(Endpoint::GreenPower)));
+    let simple =
+        crate::SimpleDescriptor::from_le_stream([0xf2, 4, 1, 0, 0, 0, 0, 0].into_iter()).unwrap();
+    assert_eq!(simple.endpoint(), Ok(Endpoint::GreenPower));
+}

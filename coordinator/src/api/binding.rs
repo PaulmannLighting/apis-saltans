@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use zb_core::endpoint::Application;
 use zb_core::{Cluster, Endpoint, FullAddress};
-use zb_zdp::{BindReq, Destination, SimpleDescriptor};
+use zb_zdp::{BindReq, BindingEndpoint, Destination, SimpleDescriptor, Status};
 
 use crate::{Error, LocalNode, StatusExt, Zdp};
 
@@ -126,6 +126,8 @@ where
         cluster: Cluster,
         destination: Destination,
     ) -> Result<(), Error> {
+        let endpoint = BindingEndpoint::try_from(endpoint)
+            .map_err(|_| Error::Zdp(Ok(Status::InvalidEndpoint)))?;
         self.communicate(
             address.short_id(),
             BindReq::new(

@@ -41,7 +41,9 @@ pub(super) fn active_endpoints(
             continue;
         };
 
-        if !matches!(endpoint, Endpoint::Application(_)) || endpoints.contains(&endpoint) {
+        if !matches!(endpoint, Endpoint::Application(_) | Endpoint::GreenPower)
+            || endpoints.contains(&endpoint)
+        {
             continue;
         }
         if endpoints.push(endpoint).is_err() {
@@ -57,7 +59,7 @@ pub(super) fn simple_descriptor(
     endpoint: Endpoint,
     descriptors: &[SimpleDescriptor],
 ) -> Result<SimpleDescriptor, Status> {
-    if !matches!(endpoint, Endpoint::Application(_)) {
+    if !matches!(endpoint, Endpoint::Application(_) | Endpoint::GreenPower) {
         return Err(Status::InvalidEndpoint);
     }
 
