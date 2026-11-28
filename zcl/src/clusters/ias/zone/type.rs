@@ -1,18 +1,46 @@
-use num_enum::{IntoPrimitive, TryFromPrimitive};
 use zb_core::TypeId;
 use zb_core::types::{Enum16, Type as ZclType, Uint16};
 
 use crate::{Discrete, ReportingType};
 
-/// Zone types.
-///
-/// TODO: Add option for manufacturer-specific types.
-#[derive(
-    Clone, Copy, Debug, Eq, Hash, IntoPrimitive, Ord, PartialEq, PartialOrd, TryFromPrimitive,
+const MANUFACTURER_SPECIFIC_MIN: u16 = 0x8000;
+const MANUFACTURER_SPECIFIC_MAX: u16 = 0xfffe;
+
+macro_rules! zone_types {
+    ($($(#[$doc:meta])* $name:ident = $value:literal,)+) => {
+        impl Type {
+            $(
+                $(#[$doc])*
+                #[allow(non_upper_case_globals, reason = "preserve the existing named zone type constants")]
+                pub const $name: Self = Self($value);
+            )+
+        }
+
+        impl TryFrom<u16> for Type {
+            type Error = u16;
+
+            fn try_from(value: u16) -> Result<Self, Self::Error> {
+                match value {
+                    $($value)|+ | MANUFACTURER_SPECIFIC_MIN..=MANUFACTURER_SPECIFIC_MAX =>
+                        Ok(Self(value)),
+                    _ => Err(value),
+                }
+            }
+        }
+    };
+}
+
+/// A standard, manufacturer-specific, or invalid IAS Zone type.
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(try_from = "u16", into = "u16")
 )]
-#[num_enum(error_type(name = u16, constructor = core::convert::identity))]
-#[repr(u16)]
-pub enum Type {
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[repr(transparent)]
+pub struct Type(u16);
+
+zone_types! {
     /// Standard CIE
     StandardCie = 0x0000,
 
@@ -62,6 +90,20 @@ pub enum Type {
     Invalid = 0xffff,
 }
 
+impl Type {
+    /// Returns whether the identifier belongs to the manufacturer-specific range.
+    #[must_use]
+    pub const fn is_manufacturer_specific(self) -> bool {
+        self.0 >= MANUFACTURER_SPECIFIC_MIN && self.0 <= MANUFACTURER_SPECIFIC_MAX
+    }
+}
+
+impl From<Type> for u16 {
+    fn from(value: Type) -> Self {
+        value.0
+    }
+}
+
 impl TypeId for Type {
     const ID: u8 = <Enum16 as TypeId>::ID;
 }
@@ -94,4 +136,26 @@ impl TryFrom<ZclType> for Type {
 
 impl ReportingType for Type {
     type Configuration = Discrete<Self>;
+}
+
+#[cfg(test)]
+mod tests {
+    use le_stream::{FromLeStream, ToLeStream};
+
+    use super::{Type, ZclType};
+
+    #[test]
+    fn zone_type_preserves_manufacturer_specific_boundaries() {
+        for (wire, custom) in [
+            ([0x31, 0x0d, 0], false),
+            ([0x31, 0, 0x80], true),
+            ([0x31, 0xfe, 0xff], true),
+            ([0x31, 0xff, 0xff], false),
+        ] {
+            let zone = Type::try_from(ZclType::from_le_stream(wire.into_iter()).unwrap()).unwrap();
+            assert_eq!(zone.is_manufacturer_specific(), custom);
+            assert!(ZclType::from(zone).to_le_stream().eq(wire));
+        }
+        assert_eq!(Type::try_from(0x7fff), Err(0x7fff));
+    }
 }
