@@ -30,6 +30,33 @@ impl AddressResponseFailure {
     pub const UNKNOWN_NETWORK_ADDRESS: u16 = u16::MAX;
 }
 
+/// The associated-device page in a successful extended address response.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AssociatedDevicePage<'a> {
+    start_index: Option<u8>,
+    addresses: &'a [u16],
+}
+
+impl<'a> AssociatedDevicePage<'a> {
+    /// Return the number of short addresses reported in this page.
+    #[must_use]
+    pub const fn count(self) -> usize {
+        self.addresses.len()
+    }
+
+    /// Return the reported start index, which is absent for an empty page.
+    #[must_use]
+    pub const fn start_index(self) -> Option<u8> {
+        self.start_index
+    }
+
+    /// Return the associated short addresses in their wire order.
+    #[must_use]
+    pub const fn addresses(self) -> &'a [u16] {
+        self.addresses
+    }
+}
+
 /// Address-response fields shared by the two discovery commands.
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub(super) struct AddressResponse {
@@ -86,6 +113,14 @@ impl AddressResponse {
         (self.ieee_addr_remote_dev, self.nwk_addr_remote_dev)
     }
 
+    /// Return the associated-device page if this was an extended response.
+    pub(super) fn associated_devices(&self) -> Option<AssociatedDevicePage<'_>> {
+        self.num_assoc_dev.map(|_| AssociatedDevicePage {
+            start_index: self.start_index,
+            addresses: &self.nwk_addr_assoc_dev_list,
+        })
+    }
+
     /// Decode the status, preserving unknown values as errors.
     pub(super) fn status(&self) -> Result<Status, u8> {
         self.status.try_into()
@@ -137,7 +172,7 @@ impl AddressResponse {
         };
 
         if request == Some(RequestType::ExtendedResponse) {
-            return extended().or_else(single);
+            return extended();
         }
         match (extended(), single()) {
             (Some(response), None) | (None, Some(response)) => Some(response),

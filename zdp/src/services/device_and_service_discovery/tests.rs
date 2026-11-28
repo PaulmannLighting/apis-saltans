@@ -279,6 +279,27 @@ fn descriptor_and_address_responses_accept_complete_vendor_suffixes() {
 }
 
 #[test]
+fn requested_extended_address_replies_require_a_count_and_expose_the_page() {
+    use super::RequestType;
+
+    let extended = RequestType::ExtendedResponse;
+    assert!(NwkAddrRsp::decode_for_request(extended, SINGLE.iter().copied()).is_none());
+    assert!(IeeeAddrRsp::decode_for_request(extended, SINGLE.iter().copied()).is_none());
+
+    let reply = NwkAddrRsp::decode_for_request(extended, EXTENDED.iter().copied()).unwrap();
+    let page = reply.associated_devices().unwrap();
+    assert_eq!(page.count(), 1);
+    assert_eq!(page.start_index(), Some(START_INDEX));
+    assert_eq!(page.addresses(), &[ASSOCIATED_ADDRESS]);
+
+    let reply = IeeeAddrRsp::decode_for_request(extended, EMPTY_EXTENDED.iter().copied()).unwrap();
+    let page = reply.associated_devices().unwrap();
+    assert_eq!(page.count(), 0);
+    assert_eq!(page.start_index(), None);
+    assert!(page.addresses().is_empty());
+}
+
+#[test]
 fn address_response_request_type_resolves_overlapping_wire_layouts() {
     use super::RequestType;
 

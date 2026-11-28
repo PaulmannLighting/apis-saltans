@@ -2,7 +2,7 @@
 
 pub use self::active_ep_req::ActiveEpReq;
 pub use self::active_ep_rsp::ActiveEpRsp;
-pub use self::address_response::AddressResponseFailure;
+pub use self::address_response::{AddressResponseFailure, AssociatedDevicePage};
 pub use self::device_annce::DeviceAnnce;
 pub use self::ieee_addr_req::IeeeAddrReq;
 pub use self::ieee_addr_rsp::{IeeeAddrRsp, IeeeAddrRspResponse};

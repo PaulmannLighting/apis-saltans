@@ -15,14 +15,14 @@ pub use status::{Displayable, Status};
 
 pub use self::frame::{Frame, ParseFrameError};
 pub use self::services::{
-    ActiveEpReq, ActiveEpRsp, AddressResponseFailure, BindManagement, BindReq, BindRsp,
-    BindingEndpoint, ClearAllBindingsReq, ClearAllBindingsRsp, Command, Destination,
-    DeviceAndServiceDiscovery, DeviceAnnce, EnhancedNwkUpdateParameters, IeeeAddrReq, IeeeAddrRsp,
-    IeeeAddrRspResponse, JoiningPolicy, LeaveReqFlags, MatchDescReq, MatchDescRsp, MgmtBindReq,
-    MgmtBindRsp, MgmtBindRspPayload, MgmtLeaveReq, MgmtLeaveRsp, MgmtLqiReq, MgmtLqiRsp,
-    MgmtLqiRspPayload, MgmtNwkBeaconSurveyReq, MgmtNwkBeaconSurveyRsp, MgmtNwkEnhancedUpdateNotify,
-    MgmtNwkEnhancedUpdateReq, MgmtNwkIeeeJoiningListReq, MgmtNwkIeeeJoiningListRsp,
-    MgmtNwkIeeeJoiningListRspEntries, MgmtNwkIeeeJoiningListRspPayload,
+    ActiveEpReq, ActiveEpRsp, AddressResponseFailure, AssociatedDevicePage, BindManagement,
+    BindReq, BindRsp, BindingEndpoint, ClearAllBindingsReq, ClearAllBindingsRsp, Command,
+    Destination, DeviceAndServiceDiscovery, DeviceAnnce, EnhancedNwkUpdateParameters, IeeeAddrReq,
+    IeeeAddrRsp, IeeeAddrRspResponse, JoiningPolicy, LeaveReqFlags, MatchDescReq, MatchDescRsp,
+    MgmtBindReq, MgmtBindRsp, MgmtBindRspPayload, MgmtLeaveReq, MgmtLeaveRsp, MgmtLqiReq,
+    MgmtLqiRsp, MgmtLqiRspPayload, MgmtNwkBeaconSurveyReq, MgmtNwkBeaconSurveyRsp,
+    MgmtNwkEnhancedUpdateNotify, MgmtNwkEnhancedUpdateReq, MgmtNwkIeeeJoiningListReq,
+    MgmtNwkIeeeJoiningListRsp, MgmtNwkIeeeJoiningListRspEntries, MgmtNwkIeeeJoiningListRspPayload,
     MgmtNwkUnsolicitedEnhancedUpdateNotify, MgmtNwkUpdateNotify, MgmtNwkUpdateReq,
     MgmtPermitJoiningReq, MgmtPermitJoiningRsp, MgmtRtgReq, MgmtRtgRsp, MgmtRtgRspPayload,
     NetworkManagement, NodeDescReq, NodeDescRsp, NwkAddrReq, NwkAddrRsp, NwkAddrRspResponse,

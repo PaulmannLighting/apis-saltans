@@ -1,4 +1,4 @@
-use zb_aps::apsde::{DataIndication, DataRequest, ReceivedDestination, Source};
+use zb_aps::apsde::{DataIndication, DataRequest, IndicationMetadata, ReceivedDestination, Source};
 use zb_core::Endpoint;
 use zb_core::short_id::Device;
 use zb_zdp::{CLUSTER_ID_RESPONSE_MASK, Command, Frame};
@@ -44,10 +44,17 @@ impl ZdpKey {
     pub fn from_indication<T, K>(
         indication: &DataIndication<Frame<Command>, T, K>,
     ) -> Option<Self> {
+        Self::from_metadata(indication.metadata(), indication.asdu().seq())
+    }
+
+    pub(super) fn from_metadata<T, K>(
+        metadata: &IndicationMetadata<T, K>,
+        sequence: u8,
+    ) -> Option<Self> {
         let Source::Network {
             address: source,
             endpoint: source_endpoint,
-        } = indication.metadata().source()
+        } = metadata.source()
         else {
             return None;
         };
@@ -55,7 +62,7 @@ impl ZdpKey {
             return None;
         }
 
-        let destination_endpoint = match indication.metadata().destination() {
+        let destination_endpoint = match metadata.destination() {
             ReceivedDestination::Broadcast { endpoint, .. } => endpoint,
             ReceivedDestination::Network { endpoint, .. }
             | ReceivedDestination::Extended { endpoint, .. } => endpoint.get(),
@@ -69,9 +76,9 @@ impl ZdpKey {
 
         Some(Self {
             short_id: source.as_u16(),
-            cluster_id: indication.metadata().cluster_id() ^ CLUSTER_ID_RESPONSE_MASK,
-            profile_id: indication.metadata().profile_id(),
-            sequence: indication.asdu().seq(),
+            cluster_id: metadata.cluster_id() ^ CLUSTER_ID_RESPONSE_MASK,
+            profile_id: metadata.profile_id(),
+            sequence,
         })
     }
 }

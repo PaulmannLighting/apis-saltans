@@ -12,8 +12,8 @@ use tokio::sync::oneshot;
 use tokio::sync::oneshot::{Receiver, Sender};
 use tokio::time::timeout;
 use zb_aps::apsde::{
-    ConfirmStatus, DataIndication, DataRequest, IndicationMetadata, IndicationStatus,
-    IndividualEndpoint, NetworkAddress, NetworkDestination, ReceivedDestination,
+    ConfirmStatus, DataConfirm, DataIndication, DataRequest, Destination, IndicationMetadata,
+    IndicationStatus, IndividualEndpoint, NetworkAddress, NetworkDestination, ReceivedDestination,
     RequestDestination, Security, Source, Status as ApsStatus,
 };
 use zb_core::node::Descriptor;
@@ -21,12 +21,12 @@ use zb_core::short_id::{Broadcast, Device};
 use zb_core::{ClusterSpecific, Endpoint, IeeeAddress, Profile};
 use zb_hw::{
     AddressDiscovery, AddressDiscoveryCommand, AddressDiscoveryMode, AddressDiscoveryRequest,
-    AssociatedDevice, ChannelMask, Driver, Error as HardwareError, FoundNetwork, Operation,
-    ScanDuration, ScannedChannel, TransmissionError,
+    ApsdeEvent, AssociatedDevice, ChannelMask, Driver, Error as HardwareError, FoundNetwork,
+    Operation, ScanDuration, ScannedChannel, TransmissionError,
 };
 use zb_zdp::{
-    ActiveEpReq, AppFlags, Clusters, Command, DeviceAndServiceDiscovery, Frame, SimpleDescriptor,
-    Status,
+    ActiveEpReq, AppFlags, Clusters, Command, DeviceAndServiceDiscovery, Frame, NwkAddrReq,
+    NwkAddrRsp, RequestType, SimpleDescriptor, Status,
 };
 
 use super::server::{permit_joining_response, track_reply_completion};
@@ -34,7 +34,7 @@ use super::{Message, Transceiver};
 use crate::aps::{Aps, Message as ApsMessage, Metadata, TransmissionResponse};
 use crate::event::EventSink;
 use crate::zdp::ZdpKey;
-use crate::{Error, ReceivedIndication};
+use crate::{Error, ReceivedIndication, Zdp};
 
 const NO_WORK_LIMIT: usize = 0;
 const SEQUENCE_OFFSET: usize = 0;
@@ -57,6 +57,7 @@ struct DelayedEndpointDriver {
     discovery_mode: AddressDiscoveryMode,
     native_discovery: Option<std::sync::mpsc::Sender<AddressDiscoveryRequest>>,
     endpoints: Option<Box<[SimpleDescriptor]>>,
+    transmissions: Option<tokio::sync::mpsc::Sender<(DataRequest<Bytes>, u8)>>,
 }
 
 impl Driver for DelayedEndpointDriver {
@@ -159,10 +160,14 @@ impl Driver for DelayedEndpointDriver {
 
     async fn transmit(
         &mut self,
-        _request: DataRequest<Bytes>,
-        _counter: u8,
+        request: DataRequest<Bytes>,
+        counter: u8,
     ) -> Result<(), HardwareError> {
-        unsupported(Operation::Transmit)
+        let Some(transmissions) = &self.transmissions else {
+            return unsupported(Operation::Transmit);
+        };
+        transmissions.send((request, counter)).await?;
+        Ok(())
     }
 }
 
@@ -586,6 +591,97 @@ fn coordinator_reports_sorted_active_endpoints_and_distinguishes_invalid_from_in
 }
 
 #[test]
+fn coordinator_correlates_address_reply_before_decoding_its_device_page() {
+    Runtime::new().unwrap().block_on(async {
+        let (transmissions, mut wire) = channel(CHANNEL_SIZE);
+        let (ncp, driver) = DelayedEndpointDriver {
+            transmissions: Some(transmissions),
+            ..DelayedEndpointDriver::default()
+        }
+        .into_actor(NCP_CHANNEL_SIZE);
+        let _driver = tokio::spawn(driver);
+        let (hardware, hardware_input) = channel::<zb_hw::Event>(CHANNEL_SIZE);
+        let (output, _events) = channel(CHANNEL_SIZE);
+        let coordinator = crate::Coordinator::start_with_config(
+            ncp,
+            Descriptor::default(),
+            hardware_input,
+            output,
+            crate::CoordinatorConfig {
+                inbox_capacity: NonZeroUsize::new(8).unwrap(),
+                ..crate::CoordinatorConfig::default()
+            },
+        )
+        .unwrap();
+        let device = Device::new(REMOTE_ADDRESS).unwrap();
+        let request = NwkAddrReq::new(TEST_CHILD_IEEE, RequestType::ExtendedResponse, 1);
+        let response = coordinator.communicate(device, request).await.unwrap();
+
+        let (transmitted, counter) = timeout(TEST_TIMEOUT, wire.recv()).await.unwrap().unwrap();
+        let sequence = transmitted.asdu()[SEQUENCE_OFFSET];
+        let confirmation = DataConfirm::new(
+            Destination::Network {
+                address: network_address(REMOTE_ADDRESS),
+                endpoint: Endpoint::Data,
+            },
+            data_endpoint(),
+            ConfirmStatus::success(),
+            (),
+        );
+        hardware
+            .send(zb_hw::Event::Apsde(ApsdeEvent::DataConfirm {
+                counter,
+                confirmation,
+            }))
+            .await
+            .unwrap();
+
+        let metadata = IndicationMetadata {
+            destination: ReceivedDestination::Network {
+                address: network_address(LOCAL_ADDRESS),
+                endpoint: data_endpoint(),
+            },
+            source: Source::Network {
+                address: network_address(REMOTE_ADDRESS),
+                endpoint: data_endpoint(),
+            },
+            profile_id: Profile::Network.as_u16(),
+            cluster_id: NwkAddrRsp::ID,
+            status: IndicationStatus::success(),
+            security: Security::<()>::Unsecured,
+            link_quality: LINK_QUALITY,
+            rx_time: (),
+        };
+        for (seq, page) in [
+            (sequence, &[][..]),
+            (sequence, &[1, 0, 0x11, 0x11]),
+            (sequence.wrapping_add(1), &[1, 1, 0x22, 0x22]),
+            (sequence, &[1, 1, 0x78, 0x56]),
+        ] {
+            let bytes = [seq, 0]
+                .into_iter()
+                .chain(COORDINATOR_IEEE.to_le_stream())
+                .chain(REMOTE_ADDRESS.to_le_bytes())
+                .chain(page.iter().copied())
+                .collect();
+            hardware
+                .send(zb_hw::Event::Apsde(ApsdeEvent::DataIndication {
+                    indication: DataIndication::new(metadata.clone(), bytes),
+                    zdo_response_required: false,
+                }))
+                .await
+                .unwrap();
+        }
+
+        let reply = timeout(TEST_TIMEOUT, response).await.unwrap().unwrap();
+        let page = reply.associated_devices().unwrap();
+        assert_eq!(page.count(), 1);
+        assert_eq!(page.start_index(), Some(1));
+        assert_eq!(page.addresses(), &[0x5678]);
+    });
+}
+
+#[test]
 fn reports_deferred_backend_rejection_through_the_actor_inbox() {
     Runtime::new()
         .expect("runtime must be available")
@@ -759,7 +855,10 @@ fn network_down_quarantines_a_submission_that_completed_outside_the_actor() {
             let request = communication_request(device);
             let (next_sequence, token, _response) = transceiver
                 .responses
-                .register(|sequence| ZdpKey::from_command(device, sequence, &request))
+                .try_register_with_metadata(
+                    |sequence| Ok(ZdpKey::from_command(device, sequence, &request)),
+                    None,
+                )
                 .expect("another transaction sequence remains available");
             assert_ne!(next_sequence, original_sequence);
             transceiver.responses.discard(token);

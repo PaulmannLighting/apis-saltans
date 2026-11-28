@@ -10,7 +10,6 @@ use zb_hw::{
     NetworkEvent as HardwareNetworkEvent,
 };
 use zb_zcl::{Cluster, Frame as ZclFrame};
-use zb_zdp::{Command, Frame as ZdpFrame};
 
 use self::aps_payload::ApsPayload;
 use crate::aps::Aps;
@@ -266,7 +265,15 @@ impl Mux {
                 self.forward_zcl(DataIndication::new(metadata, frame)).await;
             }
             ApsPayload::Zdp(frame) => {
-                self.forward_zdp(DataIndication::new(metadata, frame), zdo_response_required);
+                self.forward_zdp(zdp::Message::Received {
+                    indication: DataIndication::new(metadata, frame),
+                    response_required: zdo_response_required,
+                });
+            }
+            ApsPayload::ZdpAddressReply(asdu) => {
+                self.forward_zdp(zdp::Message::ReceivedAddressReply {
+                    indication: DataIndication::new(metadata, asdu),
+                });
             }
             ApsPayload::KeepAlive => self.handle_keep_alive(metadata.source()),
         }
@@ -282,16 +289,9 @@ impl Mux {
             });
     }
 
-    /// Forward a parsed ZDP frame without allowing inbox pressure to stall hardware events.
-    fn forward_zdp(
-        &self,
-        indication: ReceivedIndication<ZdpFrame<Command>>,
-        response_required: bool,
-    ) {
-        match self.zdp.try_send(zdp::Message::Received {
-            indication,
-            response_required,
-        }) {
+    /// Forward a ZDP frame without allowing inbox pressure to stall hardware events.
+    fn forward_zdp(&self, message: zdp::Message) {
+        match self.zdp.try_send(message) {
             Ok(()) => {}
             Err(TrySendError::Full(_)) => {
                 warn!("Discarding received ZDP frame because the actor inbox is full");

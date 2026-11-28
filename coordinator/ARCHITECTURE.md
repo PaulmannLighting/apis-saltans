@@ -312,7 +312,9 @@ the two address commands. Host-owned requests use the authoritative NCP snapshot
 The server starts at the requested index in the snapshot's End Device entries and sizes the page
 to the unfragmented APS payload budget for the response destination. If the snapshot or budget
 is unavailable, the host offers the delegated request to the driver's native firmware handler.
-A failed handoff is reported locally without transmitting an address response.
+A failed handoff is reported locally without transmitting an address response. Network Address
+and IEEE Address replies received from peers retain their ASDU until the ZDP actor correlates
+them. The pending request's type and start index select and validate the optional page layout.
 
 `server_operations::ServerOperations` owns inbound task admission, operation IDs, completion
 retirement, and cancellation. `submission::Submissions` separately owns outbound handoff admission,

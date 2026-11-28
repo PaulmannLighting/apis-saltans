@@ -22,6 +22,12 @@ pub enum Message {
         response_required: bool,
     },
 
+    /// An address reply whose optional payload is decoded after correlation.
+    ReceivedAddressReply {
+        /// APSDE indication containing the original ZDP frame bytes.
+        indication: ReceivedIndication<Bytes>,
+    },
+
     /// Fail pending protocol responses because the Zigbee network went down.
     NetworkDown,
 

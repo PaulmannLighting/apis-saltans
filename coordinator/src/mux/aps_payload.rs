@@ -1,7 +1,7 @@
 use bytes::Bytes;
 use zb_aps::apsde::{IndicationMetadata, ReceivedDestination};
 use zb_core::{Cluster, Endpoint, Profile};
-use zb_zdp::Command;
+use zb_zdp::{Command, IeeeAddrRsp, NwkAddrRsp};
 
 pub use self::error::ParseApsPayloadError;
 use crate::PeerNameDecoders;
@@ -16,6 +16,9 @@ type ZclFrame = zb_zcl::Frame<zb_zcl::Cluster>;
 pub enum ApsPayload {
     /// A ZDP frame was received.
     Zdp(ZdpFrame),
+
+    /// A ZDP address reply that needs its originating request to decode the page.
+    ZdpAddressReply(Bytes),
 
     /// A ZCL command was received.
     Zcl(ZclFrame),
@@ -97,6 +100,10 @@ impl ApsPayload {
             return Err(ParseApsPayloadError::ZdpDestinationEndpoint(
                 destination_endpoint,
             ));
+        }
+
+        if matches!(metadata.cluster_id(), NwkAddrRsp::ID | IeeeAddrRsp::ID) && !asdu.is_empty() {
+            return Ok(Self::ZdpAddressReply(asdu));
         }
 
         ZdpFrame::parse_with_cluster_id(metadata.cluster_id(), asdu.into_iter())

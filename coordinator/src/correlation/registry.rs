@@ -270,6 +270,7 @@ where
     }
 }
 
+#[cfg(test)]
 impl<K, T> Registry<K, T>
 where
     K: Copy + Ord,

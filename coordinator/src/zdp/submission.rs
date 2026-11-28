@@ -15,7 +15,7 @@ use zb_zdp::Command;
 use super::Message;
 use crate::Error;
 use crate::aps::{Aps, TransmissionResponse};
-use crate::correlation::{Cancellation, CancellationMessage, Registry, Token};
+use crate::correlation::{Cancellation, CancellationMessage, Token};
 use crate::response::ApsProtocolResponse;
 use crate::runtime::spawn;
 use crate::zdp::ZdpKey;
@@ -130,7 +130,7 @@ impl Submissions {
         &mut self,
         id: u64,
         result: Result<TransmissionResponse, Error>,
-        responses: &mut Registry<ZdpKey, Command>,
+        responses: &mut super::Responses,
     ) {
         let Some(submission) = self.pending.remove(&id) else {
             debug!("Ignoring completion for unknown ZDP communication submission {id}");
@@ -150,10 +150,7 @@ impl Submissions {
     }
 
     /// Fail pending handoffs while preserving their exposed sequence numbers in quarantine.
-    pub(super) fn network_down(
-        &mut self,
-        responses: &mut Registry<ZdpKey, Command>,
-    ) -> Vec<Token<ZdpKey>> {
+    pub(super) fn network_down(&mut self, responses: &mut super::Responses) -> Vec<Token<ZdpKey>> {
         let submissions = take(&mut self.pending);
         let protected = submissions
             .values()

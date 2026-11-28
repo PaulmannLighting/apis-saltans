@@ -1,7 +1,7 @@
 use zb_core::IeeeAddress;
 
 pub use self::response::IeeeAddrRspResponse;
-use super::address_response::{AddressResponse, AddressResponseFailure};
+use super::address_response::{AddressResponse, AddressResponseFailure, AssociatedDevicePage};
 use crate::storage::unpack;
 use crate::{RequestType, Status};
 
@@ -48,6 +48,12 @@ crate::zdp_command! {
             self.payload.addresses()
         }
 
+
+        /// Return the associated-device page if this is a successful extended response.
+        #[must_use]
+        pub fn associated_devices(&self) -> Option<AssociatedDevicePage<'_>> {
+            self.payload.associated_devices()
+        }
 
         /// Return the status of the response.
         ///

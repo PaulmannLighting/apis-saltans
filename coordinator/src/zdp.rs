@@ -13,6 +13,7 @@ use zb_core::short_id::Device;
 use zb_hw::NcpHandle;
 use zb_zdp::{Command, DeviceAndServiceDiscovery, DeviceAnnce, Frame};
 
+use self::address_reply::AddressReply;
 pub use self::key::ZdpKey;
 pub use self::message::Message;
 use self::server::{Server, ServerRequest, is_server_request};
@@ -28,6 +29,7 @@ use crate::{
     CoordinatorConfig, Device as DeviceEvent, Event, MPSC_CHANNEL_SIZE, ReceivedIndication,
 };
 
+mod address_reply;
 mod discovery;
 mod key;
 mod match_desc;
@@ -40,12 +42,14 @@ mod submission;
 #[cfg(test)]
 mod tests;
 
+type Responses = Registry<ZdpKey, Command, Option<AddressReply>>;
+
 /// Zigbee transceiver actor.
 #[derive(Debug)]
 pub struct Transceiver {
     server: Server,
     events: EventSink,
-    responses: Registry<ZdpKey, Command>,
+    responses: Responses,
     inbox: WeakSender<Message>,
     submissions: Submissions,
     server_operations: ServerOperations,
@@ -111,6 +115,9 @@ impl Transceiver {
                 response_required,
             } => {
                 self.handle_message_received(indication, response_required);
+            }
+            Message::ReceivedAddressReply { indication } => {
+                self.handle_address_reply(indication);
             }
             Message::NetworkDown => {
                 self.server_operations.abort();
@@ -192,15 +199,46 @@ impl Transceiver {
             return;
         }
 
-        if self.responses.complete(key, command.clone()) {
+        self.complete_response(key, command);
+    }
+
+    fn handle_address_reply(&mut self, indication: ReceivedIndication<Bytes>) {
+        let Some((&sequence, payload)) = indication.asdu().split_first() else {
+            return;
+        };
+        let metadata = indication.metadata();
+        let Some(key) = ZdpKey::from_metadata(metadata, sequence) else {
+            return;
+        };
+        let cluster = metadata.cluster_id();
+        let command = match self.responses.metadata(key).copied().flatten() {
+            Some(context) => context.decode(cluster, payload),
+            None => {
+                Frame::<Command>::parse_with_cluster_id(cluster, indication.asdu().iter().copied())
+                    .ok()
+                    .flatten()
+                    .map(|frame| frame.into_parts().1)
+            }
+        };
+        if let Some(command) = command {
+            self.complete_response(key, command);
+        } else {
+            warn!("Discarding invalid ZDP address reply for {key:?}");
+        }
+    }
+
+    fn complete_response(&mut self, key: ZdpKey, command: Command) {
+        let cluster = command.cluster_id();
+        if self.responses.complete(key, command) {
+            let seq = key.sequence;
             debug!(
                 "Answering ZDP request: seq={seq} cluster_id={:#06X}",
-                command.cluster_id()
+                cluster
             );
         } else if self.responses.release_quarantine(key) {
-            debug!("Discarding late ZDP response with quarantined sequence {seq}");
+            debug!("Discarding late ZDP response with quarantined key {key:?}");
         } else {
-            warn!("Unexpected ZDP response: {command:?}");
+            warn!("Unexpected ZDP response for {key:?}, cluster {cluster:#06X}");
         }
     }
 }
@@ -225,10 +263,11 @@ impl Transceiver {
                 .unwrap_or_else(drop);
             return;
         }
-        let (seq, token, protocol_response) = match self
-            .responses
-            .register(|sequence| ZdpKey::from_command(device, sequence, &request))
-        {
+        let address_reply = AddressReply::from_request(&request);
+        let (seq, token, protocol_response) = match self.responses.try_register_with_metadata(
+            |sequence| Ok(ZdpKey::from_command(device, sequence, &request)),
+            address_reply,
+        ) {
             Ok(registration) => registration,
             Err(error) => {
                 response.send(Err(error)).unwrap_or_else(drop);
