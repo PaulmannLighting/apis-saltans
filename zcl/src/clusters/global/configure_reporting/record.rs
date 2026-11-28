@@ -150,13 +150,19 @@ impl TryFrom<ReadableFields> for ReadableRecord {
 
     fn try_from(fields: ReadableFields) -> Result<Self, Self::Error> {
         const MISSING_FIELD: &str = "missing Configure Reporting field";
+        let has_send_fields = fields.attribute_data_type.is_some()
+            || fields.minimum_reporting_interval.is_some()
+            || fields.maximum_reporting_interval.is_some()
+            || fields.reportable_change.is_some();
+        let has_flat_fields =
+            fields.attribute_id.is_some() || has_send_fields || fields.timeout_period.is_some();
         let record = match (fields.send, fields.receive, fields.direction) {
-            (Some(record), None, None) => record.into(),
-            (None, Some(record), None) => record.into(),
+            (Some(record), None, None) if !has_flat_fields => record.into(),
+            (None, Some(record), None) if !has_flat_fields => record.into(),
             (None, None, Some(direction)) => {
                 let attribute_id = fields.attribute_id.ok_or(MISSING_FIELD)?;
                 match ReportingDirection::try_from(direction) {
-                    Ok(ReportingDirection::Send) => {
+                    Ok(ReportingDirection::Send) if fields.timeout_period.is_none() => {
                         send::AttributeReportingConfiguration::try_from(
                             send::ConfigurationFields {
                                 direction,
@@ -175,7 +181,7 @@ impl TryFrom<ReadableFields> for ReadableRecord {
                         )?
                         .into()
                     }
-                    Ok(ReportingDirection::Receive) => {
+                    Ok(ReportingDirection::Receive) if !has_send_fields => {
                         receive::AttributeReportingConfiguration::try_from(
                             receive::ConfigurationFields {
                                 direction,
@@ -185,7 +191,7 @@ impl TryFrom<ReadableFields> for ReadableRecord {
                         )?
                         .into()
                     }
-                    Err(_) => return Err("invalid Configure Reporting direction"),
+                    _ => return Err("inconsistent Configure Reporting fields and direction"),
                 }
             }
             _ => return Err("invalid Configure Reporting record"),

@@ -494,6 +494,41 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "serde")]
+    #[test]
+    fn nested_legacy_json_imports_and_writes_tagged_data() {
+        use crate::basic::DateCode;
+
+        #[derive(Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+        struct Stored {
+            #[serde(deserialize_with = "Send::deserialize_compatible")]
+            send: Send,
+            #[serde(deserialize_with = "Receive::deserialize_compatible")]
+            receive: Receive,
+            #[serde(deserialize_with = "DateCode::deserialize_compatible")]
+            date: DateCode,
+            revision: u8,
+        }
+
+        const FLAT: &str = r#"{"send":{"attributes":[{"direction":0,"attribute_id":6,"attribute_data_type":16,"minimum_reporting_interval":0,"maximum_reporting_interval":60,"reportable_change":[]}]},"receive":{"attributes":[{"direction":1,"attribute_id":6,"timeout_period":60}]},"date":{"date":"2006-08-14","custom":"Custom"},"revision":1}"#;
+        const TAGGED: &str = r#"{"send":{"attributes":[{"Send":{"direction":0,"attribute_id":6,"attribute_data_type":16,"minimum_reporting_interval":0,"maximum_reporting_interval":60,"reportable_change":[]}}]},"receive":{"attributes":[{"Receive":{"direction":1,"attribute_id":6,"timeout_period":60}}]},"date":{"Dated":{"date":"2006-08-14","custom":"Custom"}},"revision":1}"#;
+
+        let stored: Stored = serde_json::from_str(FLAT).unwrap();
+        assert_eq!(serde_json::from_str::<Stored>(TAGGED).unwrap(), stored);
+        assert_eq!(serde_json::to_string(&stored).unwrap(), TAGGED);
+
+        let conflicting_fields = FLAT.replace(
+            r#""timeout_period":60"#,
+            r#""timeout_period":60,"attribute_data_type":16"#,
+        );
+        assert!(serde_json::from_str::<Stored>(&conflicting_fields).is_err());
+        let conflicting_tag = TAGGED.replace(
+            r#""Receive":{"direction":1"#,
+            r#""attribute_id":1,"Receive":{"direction":1"#,
+        );
+        assert!(serde_json::from_str::<Stored>(&conflicting_tag).is_err());
+    }
+
     #[test]
     fn composite_configuration_is_a_separate_unreportable_record() {
         const ATTRIBUTE_ID: u16 = 0x1234;
