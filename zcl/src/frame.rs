@@ -5,7 +5,7 @@ use zb_aps::{Data, Payload};
 
 pub use self::header::{Control, Direction, Header, Scope};
 pub use self::parse_frame_error::ParseFrameError;
-pub use self::unsequenced::{UnsequencedFrame, UnsequencedHeader};
+pub use self::unsequenced::{EncodeCommandError, UnsequencedFrame, UnsequencedHeader};
 use crate::Cluster;
 
 mod header;

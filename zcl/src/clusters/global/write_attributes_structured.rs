@@ -16,6 +16,7 @@ zcl_command! {
         Global;
         command_id: 0x0f;
         direction: Direction::ClientToServer;
+        parse_direction: crate::ParseDirection::Both;
         response: Response;
         => crate::global::WriteAttributesStructured;
         fields {
@@ -39,6 +40,7 @@ zcl_command! {
         Global;
         command_id: 0x10;
         direction: Direction::ServerToClient;
+        parse_direction: crate::ParseDirection::Both;
         => crate::global::WriteAttributesStructuredResponse;
         fields {
             records: Records<Status>,

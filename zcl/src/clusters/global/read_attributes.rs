@@ -15,6 +15,7 @@ zcl_command! {
         Global;
         command_id: 0x00;
         direction: Direction::ClientToServer;
+        parse_direction: crate::ParseDirection::Both;
         response: Response;
         => crate::global::ReadAttributes;
         fields {
@@ -37,6 +38,7 @@ zcl_command! {
         Global;
         command_id: 0x01;
         direction: Direction::ServerToClient;
+        parse_direction: crate::ParseDirection::Both;
         => crate::global::ReadAttributesResponse;
         fields {
             attribute_values: Records<ReadAttributesStatus>,

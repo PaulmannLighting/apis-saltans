@@ -27,6 +27,7 @@ zcl_command! {
         Global;
         command_id: 0x02;
         direction: Direction::ClientToServer;
+        parse_direction: crate::ParseDirection::Both;
         response: Response;
         => crate::global::WriteAttributes;
         fields {
@@ -49,6 +50,7 @@ zcl_command! {
         Global;
         command_id: 0x04;
         direction: Direction::ServerToClient;
+        parse_direction: crate::ParseDirection::Both;
         => crate::global::WriteAttributesResponse;
         fields {
             #[cfg_attr(feature = "serde", serde(with = "response_records"))]

@@ -331,6 +331,9 @@ Only trailing attributes can be omitted within a field set.
 - `UnsequencedFrame::<storage::Payload>::try_from_command(command)` checks the
   serialized payload size. It works in both modes; the existing `from_command`
   remains available with `alloc`.
+- Use `UnsequencedFrame::try_from_command_in_direction` for bidirectional
+  foundation attribute commands, including requests for client attributes and
+  responses to server-to-client requests.
 - Generated `SendReport` conversions use `TryFrom` without allocation and retain
   `From` with allocation. Use `try_into()` when sharing code across both modes.
 - `ReportingConfiguration::into_configuration` returns `ConfigurationResult`:

@@ -70,3 +70,44 @@ pub(crate) const fn reportable_change_width(datatype: u8) -> Option<usize> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::{Cluster, Frame};
+
+    #[test]
+    fn foundation_attribute_commands_accept_either_frame_direction() {
+        const OTA_CLUSTER: u16 = 0x0019;
+        const IMAGE_UPGRADE_STATUS: [u8; 2] = [0x06, 0x00];
+        const COMMANDS: &[(u8, &[u8])] = &[
+            (0x00, &IMAGE_UPGRADE_STATUS),
+            (0x01, &[0x06, 0x00, 0x00, 0x30, 0x06]),
+            (0x02, &[0x06, 0x00, 0x30, 0x06]),
+            (0x03, &[0x06, 0x00, 0x30, 0x06]),
+            (0x04, &[0x00]),
+            (0x05, &[0x06, 0x00, 0x30, 0x06]),
+            (0x08, &[0x00, 0x06, 0x00]),
+            (0x09, &[0x00, 0x01, 0x06, 0x00, 60, 0]),
+            (0x0c, &[0x06, 0x00, 0x01]),
+            (0x0d, &[0x01, 0x06, 0x00, 0x30]),
+            (0x0e, &[0x06, 0x00, 0x00]),
+            (0x0f, &[0x06, 0x00, 0x00, 0x30, 0x06]),
+            (0x10, &[0x00]),
+            (0x15, &[0x06, 0x00, 0x01]),
+            (0x16, &[0x01, 0x06, 0x00, 0x30, 0x01]),
+        ];
+        for &(id, payload) in COMMANDS {
+            for control in [0x00, 0x08] {
+                let wire = [control, 0x42, id]
+                    .into_iter()
+                    .chain(payload.iter().copied());
+                let frame = Frame::parse(OTA_CLUSTER, wire.clone()).unwrap_or_else(|error| {
+                    panic!("command {id:#04x}, control {control:#04x}: {error}")
+                });
+                assert_eq!(frame.header().command_id(), id);
+                assert_eq!(frame.header().control().bits(), control);
+                assert!(matches!(frame.into_payload(), Cluster::Global(_)));
+            }
+        }
+    }
+}

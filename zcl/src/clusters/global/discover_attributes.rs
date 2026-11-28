@@ -14,6 +14,7 @@ zcl_command! {
         Global;
         command_id: 0x0c;
         direction: Direction::ClientToServer;
+        parse_direction: crate::ParseDirection::Both;
         response: Response;
         => crate::global::DiscoverAttributes;
         fields {
@@ -29,6 +30,7 @@ zcl_command! {
         Global;
         command_id: 0x0d;
         direction: Direction::ServerToClient;
+        parse_direction: crate::ParseDirection::Both;
         => crate::global::DiscoverAttributesResponse;
         fields {
             discovery_complete: u8,

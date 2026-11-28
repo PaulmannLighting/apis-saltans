@@ -6,6 +6,22 @@ use super::{Control, Direction, Frame, Header, Scope};
 use crate::storage::{CapacityError, Payload};
 use crate::{Command, Directed, Scoped};
 
+/// Failure to encode a command in an explicitly selected direction.
+#[allow(
+    variant_size_differences,
+    reason = "capacity errors carry a usize while directions fit in one byte"
+)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
+pub enum EncodeCommandError {
+    /// The command does not support the requested frame direction.
+    #[error("unsupported command direction: {0:?}")]
+    UnsupportedDirection(Direction),
+
+    /// The encoded command exceeds the bounded payload capacity.
+    #[error(transparent)]
+    Capacity(#[from] CapacityError),
+}
+
 /// A ZCL header awaiting assignment of its transaction sequence number.
 ///
 /// This type has no wire representation. Consume it with [`Self::into_header`] when the sender
@@ -151,6 +167,33 @@ impl UnsequencedFrame<Payload> {
     where
         T: Command + Directed + Scoped + ToLeStream,
     {
+        Self::encode_command(command, T::DIRECTION)
+    }
+
+    /// Serialize a command in an explicit frame direction.
+    ///
+    /// Use this for bidirectional commands, such as reading an attribute hosted
+    /// by the client or replying to a server-to-client Configure Reporting command.
+    ///
+    /// # Errors
+    /// Returns an error if the command does not support the direction or its payload is too large.
+    pub fn try_from_command_in_direction<T>(
+        command: T,
+        direction: Direction,
+    ) -> Result<Self, EncodeCommandError>
+    where
+        T: Command + Scoped + ToLeStream,
+    {
+        if !T::PARSE_DIRECTION.accepts(direction) {
+            return Err(EncodeCommandError::UnsupportedDirection(direction));
+        }
+        Ok(Self::encode_command(command, direction)?)
+    }
+
+    fn encode_command<T>(command: T, direction: Direction) -> Result<Self, CapacityError>
+    where
+        T: Command + Scoped + ToLeStream,
+    {
         #[cfg(feature = "alloc")]
         let payload = command.to_le_stream().collect();
         #[cfg(not(feature = "alloc"))]
@@ -158,7 +201,7 @@ impl UnsequencedFrame<Payload> {
         Ok(Self::new(
             UnsequencedHeader::new(
                 T::SCOPE,
-                T::DIRECTION,
+                direction,
                 T::DISABLE_DEFAULT_RESPONSE,
                 T::MANUFACTURER_CODE,
                 <T as Command>::ID,
@@ -242,6 +285,39 @@ mod tests {
         .into_frame(SEQUENCE_NUMBER);
 
         assert!(!frame.header().control().disable_default_response());
+    }
+
+    #[test]
+    fn encodes_the_reply_to_a_server_to_client_reporting_request() {
+        use le_stream::ToLeStream;
+
+        use crate::Frame;
+        use crate::global::configure_reporting::{Receive, Response};
+
+        const CLUSTER: u16 = 0x0006;
+        const REQUEST: [u8; 8] = [0x08, SEQUENCE_NUMBER, 0x06, 1, 6, 0, 60, 0];
+        const RESPONSE: [u8; 4] = [0x10, SEQUENCE_NUMBER, 0x07, 0];
+        let request = Frame::parse(CLUSTER, REQUEST.into_iter()).unwrap();
+        assert!(Receive::try_from(request.into_payload()).is_ok());
+        let response = Response::new(crate::storage::test_records([]));
+        let encoded =
+            UnsequencedFrame::try_from_command_in_direction(response, Direction::ClientToServer)
+                .unwrap()
+                .with_disable_default_response(true)
+                .into_frame(SEQUENCE_NUMBER);
+        assert!(encoded.to_le_stream().eq(RESPONSE));
+        let decoded = Frame::parse(CLUSTER, RESPONSE.into_iter()).unwrap();
+        assert!(
+            Response::try_from(decoded.into_payload())
+                .unwrap()
+                .is_success()
+        );
+        assert_eq!(
+            UnsequencedFrame::try_from_command_in_direction(On, Direction::ServerToClient),
+            Err(super::EncodeCommandError::UnsupportedDirection(
+                Direction::ServerToClient
+            ))
+        );
     }
 
     #[test]
