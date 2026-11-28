@@ -37,3 +37,43 @@ zcl_command_enum! {
     GetGroupMembershipResponse(GetGroupMembershipResponse),
     RemoveGroupResponse(RemoveGroupResponse),
 }
+
+#[cfg(test)]
+mod tests {
+    use le_stream::{FromLeStream, ToLeStream};
+    use zb_core::types::Uint16;
+
+    use super::{AddGroup, AddGroupIfIdentifying, ViewGroupResponse};
+    use crate::Status;
+    use crate::groups::{GroupName, InvalidGroupName};
+
+    #[test]
+    fn group_names_use_a_character_limit_and_failures_have_empty_names() {
+        let unicode = "é".repeat(16);
+        assert_eq!(
+            GroupName::try_from(unicode.as_str())
+                .unwrap()
+                .as_bytes()
+                .len(),
+            32
+        );
+        assert_eq!(
+            GroupName::try_from("abcdefghijklmnopq"),
+            Err(InvalidGroupName::TooLong)
+        );
+        let oversized = [0x34, 0x12, 17].into_iter().chain(*b"abcdefghijklmnopq");
+        assert!(AddGroup::from_le_stream(oversized.clone()).is_none());
+        assert!(AddGroupIfIdentifying::from_le_stream(oversized).is_none());
+
+        let failure = ViewGroupResponse::new(
+            Status::NotFound,
+            Uint16::new(0x1234),
+            GroupName::try_from("Room").unwrap(),
+        );
+        assert!(failure.to_le_stream().eq([0x8b, 0x34, 0x12, 0]));
+        assert!(
+            ViewGroupResponse::from_le_stream([0x8b, 0x34, 0x12, 1, b'X'].into_iter()).is_none()
+        );
+        assert!(ViewGroupResponse::from_le_stream([0x8b, 0x34, 0x12, 0].into_iter()).is_some());
+    }
+}

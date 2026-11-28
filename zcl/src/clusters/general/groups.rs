@@ -6,7 +6,7 @@ pub use self::commands::{
     GetGroupMembershipResponse, RemoveAllGroups, RemoveGroup, RemoveGroupResponse, ViewGroup,
     ViewGroupResponse,
 };
-pub use self::types::Capacity;
+pub use self::types::{Capacity, GroupName, InvalidGroupName};
 
 mod attributes;
 mod commands;

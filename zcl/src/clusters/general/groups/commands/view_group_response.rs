@@ -1,8 +1,15 @@
-use zb_core::types::{String, Uint16};
+use core::iter::{Chain, Once, once};
+
+use le_stream::ToLeStream;
+use zb_core::types::Uint16;
 use zb_core::{Cluster, Direction};
 
 use crate::Status;
+use crate::groups::GroupName;
 use crate::macros::zcl_command;
+
+type ResponseBytes =
+    Chain<Chain<Once<u8>, <Uint16 as ToLeStream>::Iter>, <GroupName as ToLeStream>::Iter>;
 
 zcl_command! {
     /// Represents a response to an `ViewGroup` command.
@@ -14,17 +21,17 @@ zcl_command! {
         fields {
             status: u8,
             group_id: Uint16,
-            group_name: String,
+            group_name: GroupName,
         }
 
         constructor {
             /// Creates a new `ViewGroupResponse` with the given status and group ID.
             #[must_use]
-            pub fn new(status: Status, group_id: Uint16, group_name: String) -> Self {
+            pub fn new(status: Status, group_id: Uint16, group_name: GroupName) -> Self {
                 Self {
                     status: status.into(),
                     group_id,
-                    group_name,
+                    group_name: if status == Status::Success { group_name } else { GroupName::default() },
                 }
             }
         }
@@ -47,8 +54,35 @@ zcl_command! {
 
             /// Returns the name of the group associated with the response.
             #[must_use]
-            pub const fn group_name(&self) -> &String {
+            pub const fn group_name(&self) -> &GroupName {
                 &self.group_name
+            }
+        }
+        from_le_stream {
+            fn from_le_stream<I>(mut bytes: I) -> Option<Self>
+            where
+                I: Iterator<Item = u8>,
+            {
+                let status = u8::from_le_stream(&mut bytes)?;
+                let group_id = Uint16::from_le_stream(&mut bytes)?;
+                let group_name = GroupName::from_le_stream(bytes)?;
+                if status != Status::Success as u8 && !group_name.as_str().is_empty() {
+                    return None;
+                }
+                Some(Self { status, group_id, group_name })
+            }
+        }
+
+        to_le_stream {
+            type Iter = ResponseBytes;
+
+            fn to_le_stream(self) -> Self::Iter {
+                let name = if self.status == Status::Success as u8 {
+                    self.group_name
+                } else {
+                    GroupName::default()
+                };
+                once(self.status).chain(self.group_id.to_le_stream()).chain(name.to_le_stream())
             }
         }
     }

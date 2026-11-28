@@ -1,7 +1,8 @@
-use zb_core::types::{String, Uint16};
+use zb_core::types::Uint16;
 use zb_core::{Cluster, Direction};
 
 use crate::global::default_response::DefaultResponse;
+use crate::groups::GroupName;
 use crate::macros::zcl_command;
 
 zcl_command! {
@@ -13,7 +14,7 @@ zcl_command! {
         response: DefaultResponse;
         fields {
             group_id: Uint16,
-            group_name: String,
+            group_name: GroupName,
         }
 
         getters {
@@ -25,7 +26,7 @@ zcl_command! {
 
             /// Returns the name of the group to be added.
             #[must_use]
-            pub const fn group_name(&self) -> &String {
+            pub const fn group_name(&self) -> &GroupName {
                 &self.group_name
             }
         }

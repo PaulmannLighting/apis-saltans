@@ -1,9 +1,8 @@
-use core::str::Utf8Error;
-
-use zb_core::types::{String, Uint16};
+use zb_core::types::Uint16;
 use zb_core::{Cluster, Direction, GroupId};
 
 use super::AddGroupResponse;
+use crate::groups::GroupName;
 use crate::macros::zcl_command;
 
 zcl_command! {
@@ -17,13 +16,13 @@ zcl_command! {
             /// The identifier of the group to be added.
             group_id: Uint16,
             /// The name of the group to be added, if supported.
-            group_name: String,
+            group_name: GroupName,
         }
 
         constructor {
             /// Creates a new command payload.
             #[must_use]
-            pub const fn new(group_id: GroupId, group_name: String) -> Self {
+            pub const fn new(group_id: GroupId, group_name: GroupName) -> Self {
                 Self {
                     group_id: Uint16::new(group_id.as_u16()),
                     group_name,
@@ -38,19 +37,16 @@ zcl_command! {
                 self.group_id
             }
 
-            /// Returns the name of the group to be added.
-            ///
-            /// # Errors
-            ///
-            /// If the group name is not valid UTF-8, this will return an [`Utf8Error`].
-            pub fn group_name(&self) -> Result<&str, Utf8Error> {
-                self.group_name.try_as_str()
+            /// Returns the validated UTF-8 group name.
+            #[must_use]
+            pub fn group_name(&self) -> &str {
+                self.group_name.as_str()
             }
 
             /// Returns the raw bytes of the group name.
             #[must_use]
             pub fn group_name_raw(&self) -> &[u8] {
-                self.group_name.as_ref()
+                self.group_name.as_bytes()
             }
         }
     }

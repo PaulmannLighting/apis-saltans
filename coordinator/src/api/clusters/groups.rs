@@ -1,7 +1,9 @@
 use zb_aps::apsde::{IndividualEndpoint, NetworkDestination};
 use zb_core::GroupId;
 use zb_core::types::{String, Uint16};
-use zb_zcl::groups::{AddGroup, GetGroupMembership, GetGroupMembershipResponse, RemoveGroup};
+use zb_zcl::groups::{
+    AddGroup, GetGroupMembership, GetGroupMembershipResponse, GroupName, RemoveGroup,
+};
 
 use crate::{Error, StatusExt, Zcl};
 
@@ -24,7 +26,7 @@ pub trait Groups {
 
     /// Adds the device to a group.
     ///
-    /// If `name` is [`None`], an empty group name is sent.
+    /// If `name` is [`None`], an empty group name is sent. Names may contain up to 16 characters.
     ///
     /// # Errors
     ///
@@ -77,11 +79,12 @@ where
         group_id: GroupId,
         name: Option<String>,
     ) -> Result<Uint16, Error> {
+        let name = GroupName::try_from(name.unwrap_or_default())?;
         let response = self
             .communicate_command(
                 destination.into(),
                 source_endpoint,
-                AddGroup::new(group_id, name.unwrap_or_default()),
+                AddGroup::new(group_id, name),
             )
             .await?
             .await?;

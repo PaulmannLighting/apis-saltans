@@ -59,6 +59,10 @@ pub enum Error {
     #[error("Invalid ZCL communication destination: {0:?}")]
     InvalidZclCommunicationDestination(RequestDestination),
 
+    /// A supplied group name cannot be encoded as a ZCL group name.
+    #[error("Invalid group name: {0}")]
+    InvalidGroupName(#[from] zb_zcl::groups::InvalidGroupName),
+
     /// A scene recall used a destination incompatible with its scene group.
     #[error("Invalid scene recall destination: {0:?}")]
     InvalidSceneRecallDestination(RequestDestination),
