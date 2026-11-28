@@ -115,13 +115,16 @@ crate::zdp_command! {
                 let scan_channels = ChannelList::from_le_stream(&mut bytes)?;
                 let scan_duration = ScanDuration::from_le_stream(&mut bytes)?;
                 let suffix: Vec<_> = bytes.collect();
-                let configuration_bitmask = if crate::tlv::skip_extensions(suffix.iter().copied()).is_some() {
-                    None
-                } else {
-                    let (&mask, extensions) = suffix.split_first()?;
+                // A complete suffix can also look like an unassigned local TLV. When both
+                // layouts fit, preserve a valid explicit mask and its following TLVs.
+                let configuration_bitmask = suffix.split_first().and_then(|(&mask, extensions)| {
+                    let mask = ConfigurationBitmask::from_bits(mask)?;
                     crate::tlv::skip_extensions(extensions.iter().copied())?;
-                    Some(ConfigurationBitmask::from_bits(mask)?)
-                };
+                    Some(mask)
+                });
+                if configuration_bitmask.is_none() {
+                    crate::tlv::skip_extensions(suffix.iter().copied())?;
+                }
                 Some(Self { scan_channels, scan_duration, configuration_bitmask })
             }
         }
@@ -182,7 +185,7 @@ mod tests {
             MgmtNwkEnhancedUpdateReq::from_le_stream(enhanced.into_iter().chain(vendor)).unwrap();
         assert!(without.configuration_bitmask().is_none());
         let unknown = MgmtNwkEnhancedUpdateReq::from_le_stream(
-            enhanced.into_iter().chain([1, 0, 3]).chain(vendor),
+            enhanced.into_iter().chain([2, 0, 3]).chain(vendor),
         )
         .unwrap();
         assert!(unknown.configuration_bitmask().is_none());
@@ -200,6 +203,36 @@ mod tests {
             MgmtNwkEnhancedUpdateReq::from_le_stream(enhanced.into_iter().chain([64, 1, 0]))
                 .is_none()
         );
+    }
+
+    #[test]
+    fn an_explicit_configuration_survives_an_overlapping_tlv_suffix() {
+        let request = [1, 0, 8, 0, 0, 0, 1];
+        let manufacturer = || [0x40, 0x3f, 0x34, 0x12].into_iter().chain([0; 62]);
+        for configuration in [0, 1] {
+            let wire = request
+                .into_iter()
+                .chain([configuration])
+                .chain(manufacturer());
+            assert_eq!(wire.clone().count() + 1, 75);
+            let decoded = MgmtNwkEnhancedUpdateReq::from_le_stream(wire).unwrap();
+            assert_eq!(
+                decoded.configuration_bitmask().unwrap().bits(),
+                configuration
+            );
+            assert!(
+                decoded
+                    .to_le_stream()
+                    .eq(request.into_iter().chain([configuration]))
+            );
+        }
+
+        let no_mask =
+            MgmtNwkEnhancedUpdateReq::from_le_stream(request.into_iter().chain(manufacturer()))
+                .unwrap();
+        assert!(no_mask.configuration_bitmask().is_none());
+        let truncated = request.into_iter().chain([0, 0x40, 1, 0x34]);
+        assert!(MgmtNwkEnhancedUpdateReq::from_le_stream(truncated).is_none());
     }
 
     #[test]
