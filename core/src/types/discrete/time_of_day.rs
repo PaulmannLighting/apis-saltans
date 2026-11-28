@@ -9,6 +9,7 @@ mod try_from_naive_time_error;
 mod try_into_naive_time_error;
 
 const NANOS_PER_HUNDREDTHS: u32 = 10_000_000;
+const MILLIS_PER_HUNDREDTH: u32 = 10;
 const NON_VALUE: u8 = 0xff;
 const MAX_HOUR: u8 = 23;
 const MAX_MINUTE: u8 = 59;
@@ -181,18 +182,28 @@ impl TryFrom<NaiveTime> for TimeOfDay {
 impl TryFrom<TimeOfDay> for NaiveTime {
     type Error = TryIntoNaiveTimeError;
 
+    /// Converts a complete ZCL time. Unused fields cannot represent a `NaiveTime`.
+    ///
+    /// # Errors
+    /// Returns an error containing the original fields if any field is unused or out of range.
     fn try_from(value: TimeOfDay) -> Result<Self, Self::Error> {
-        let hour = value.hour().unwrap_or_default();
-        let minute = value.minute().unwrap_or_default();
-        let second = value.second().unwrap_or_default();
-        let hundredths = value.hundredths().unwrap_or_default();
+        let TimeOfDay {
+            hour,
+            minute,
+            second,
+            hundredths,
+        } = value;
+        let invalid = || TryIntoNaiveTimeError::new(hour, minute, second, hundredths);
+        if hundredths > MAX_HUNDREDTHS {
+            return Err(invalid());
+        }
         Self::from_hms_milli_opt(
             u32::from(hour),
             u32::from(minute),
             u32::from(second),
-            u32::from(hundredths) * 10,
+            u32::from(hundredths) * MILLIS_PER_HUNDREDTH,
         )
-        .ok_or_else(|| TryIntoNaiveTimeError::new(hour, minute, second, hundredths))
+        .ok_or_else(invalid)
     }
 }
 
@@ -257,6 +268,30 @@ mod tests {
         assert_eq!(
             naive_time,
             NaiveTime::from_hms_milli_opt(12, 34, 56, 780).unwrap()
+        );
+    }
+
+    #[test]
+    fn chrono_conversion_rejects_unused_fields_without_changing_their_bytes() {
+        const PARTIAL: [[u8; 4]; 5] = [
+            [NON_VALUE, 34, 56, 78],
+            [12, NON_VALUE, 56, 78],
+            [12, 34, NON_VALUE, 78],
+            [12, 34, 56, NON_VALUE],
+            [NON_VALUE; 4],
+        ];
+        for wire in PARTIAL {
+            let value = TimeOfDay::from_le_stream_exact(wire.into_iter()).unwrap();
+            assert!(value.to_le_stream().eq(wire));
+            let [hour, minute, second, hundredths] = wire;
+            assert_eq!(
+                NaiveTime::try_from(value),
+                Err(TryIntoNaiveTimeError::new(hour, minute, second, hundredths))
+            );
+        }
+        assert_eq!(
+            NaiveTime::try_from(TimeOfDay::default()).unwrap(),
+            NaiveTime::MIN,
         );
     }
 

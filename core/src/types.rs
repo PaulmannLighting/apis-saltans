@@ -1,7 +1,6 @@
 //! Common types used across the protocol.
 
 use core::convert::Infallible;
-use core::iter::once;
 
 use le_stream::{FromLeStream, ToLeStream};
 use repr_discriminant::ReprDiscriminant;
@@ -419,7 +418,7 @@ impl Type {
         match datatype {
             Date::ID => Date::read_reportable_change(bytes).map(Self::Date),
             TimeOfDay::ID => TimeOfDay::read_reportable_change(bytes).map(Self::TimeOfDay),
-            _ => Self::from_le_stream(once(datatype).chain(bytes)),
+            _ => Self::from_le_stream(core::iter::once(datatype).chain(bytes)),
         }
     }
 }
