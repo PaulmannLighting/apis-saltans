@@ -30,6 +30,7 @@ pub struct Selector {
 
 #[cfg(feature = "serde")]
 #[derive(serde::Deserialize)]
+#[serde(rename = "Selector")]
 struct SelectorFields {
     operation: u8,
     indexes: Indexes,
