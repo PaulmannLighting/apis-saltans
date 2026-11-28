@@ -247,7 +247,9 @@ ZCL arrays, structures, sets, and bags expose their validated encoded payload th
 `as_bytes()`. Construct them from one complete payload using `try_from(&[u8])`.
 The decoder supports up to 15 nested collections.
 
-Without `alloc`, long strings and collections use up to `ZCL_VALUE_CAPACITY` bytes.
+Without `alloc`, long strings and collections use up to 256 bytes per value by
+default. Set `ZIGBEE_ZCL_VALUE_CAPACITY` at build time to change this inline
+storage budget. It also determines the size of the general ZCL value enum.
 With `alloc`, long strings can use the full 16-bit ZCL length range.
 
 Core supports bare-metal targets with and without Serde. `le-stream` 10.2.1 disables macaddr's

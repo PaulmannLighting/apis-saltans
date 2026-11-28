@@ -130,6 +130,30 @@ mod bounded {
     }
 
     #[test]
+    fn bounded_frame_storage_fits_the_default_memory_budget() {
+        use core::mem::size_of;
+
+        use zb_core::constants::ZCL_VALUE_CAPACITY;
+        use zb_core::types::Type;
+
+        use crate::global::read_attributes::Response;
+
+        const DEFAULT_VALUE_BUDGET: usize = 256;
+        const DEFAULT_RECORD_BUDGET: usize = 5;
+        const INLINE_VALUE_BUDGET: usize = 272;
+        const FRAME_BUDGET: usize = 2048;
+        if ZCL_VALUE_CAPACITY <= DEFAULT_VALUE_BUDGET {
+            assert!(size_of::<Type>() <= INLINE_VALUE_BUDGET);
+            if RECORDS_CAPACITY <= DEFAULT_RECORD_BUDGET
+                && crate::storage::EXTENSIONS_CAPACITY <= 16
+            {
+                assert!(size_of::<Response>() <= FRAME_BUDGET);
+                assert!(size_of::<Frame<crate::Cluster>>() <= FRAME_BUDGET);
+            }
+        }
+    }
+
+    #[test]
     fn command_serialization_checks_payload_capacity() {
         let full = UnsequencedFrame::try_from_command(ArbitraryBytes(PAYLOAD_CAPACITY))
             .expect("exact capacity");

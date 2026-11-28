@@ -45,6 +45,7 @@ dependencies = [
  "bitflags",
  "cfg_eval",
  "chrono",
+ "const_env",
  "heapless",
  "intx",
  "le-stream",

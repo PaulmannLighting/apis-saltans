@@ -517,15 +517,20 @@ mod tests {
 
     #[test]
     fn long_strings_use_little_endian_lengths_and_distinct_non_values() {
-        let wire = [0x43, 0, 1]
+        #[cfg(feature = "alloc")]
+        let length = 256_u16;
+        #[cfg(not(feature = "alloc"))]
+        let length = u16::try_from(crate::constants::ZCL_VALUE_CAPACITY.min(256)).unwrap();
+        let wire = [0x43]
             .into_iter()
-            .chain(core::iter::repeat_n(0x45, 256));
+            .chain(length.to_le_bytes())
+            .chain(core::iter::repeat_n(0x45, usize::from(length)));
         let mut bytes = wire.clone().chain([0xaa]);
         let value = Type::from_le_stream(&mut bytes).unwrap();
         let Type::LongOctetString(octets) = &value else {
             panic!("expected long octet string");
         };
-        assert_eq!(octets.as_bytes().unwrap().len(), 256);
+        assert_eq!(octets.as_bytes().unwrap().len(), usize::from(length));
         assert_eq!(bytes.next(), Some(0xaa));
         assert!(value.to_le_stream().eq(wire));
 
