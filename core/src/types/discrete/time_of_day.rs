@@ -10,13 +10,32 @@ mod try_into_naive_time_error;
 
 const NANOS_PER_HUNDREDTHS: u32 = 10_000_000;
 const NON_VALUE: u8 = 0xff;
+const MAX_HOUR: u8 = 23;
+const MAX_MINUTE: u8 = 59;
+const MAX_SECOND: u8 = 59;
+const MAX_HUNDREDTHS: u8 = 99;
 
 /// Represents a time of day with hour, minute, second, and hundredths of a second.
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(
-    Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd, FromLeStream, ToLeStream,
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(try_from = "TimeOfDayFields")
 )]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd, ToLeStream)]
 pub struct TimeOfDay {
+    hour: u8,
+    minute: u8,
+    second: u8,
+    hundredths: u8,
+}
+
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Deserialize),
+    serde(rename = "TimeOfDay")
+)]
+#[derive(FromLeStream)]
+struct TimeOfDayFields {
     hour: u8,
     minute: u8,
     second: u8,
@@ -65,6 +84,39 @@ impl TimeOfDay {
     }
 }
 
+impl TryFrom<TimeOfDayFields> for TimeOfDay {
+    type Error = &'static str;
+
+    fn try_from(fields: TimeOfDayFields) -> Result<Self, Self::Error> {
+        let value = Self {
+            hour: fields.hour,
+            minute: fields.minute,
+            second: fields.second,
+            hundredths: fields.hundredths,
+        };
+        if value.hour().is_none_or(|hour| hour <= MAX_HOUR)
+            && value.minute().is_none_or(|minute| minute <= MAX_MINUTE)
+            && value.second().is_none_or(|second| second <= MAX_SECOND)
+            && value
+                .hundredths()
+                .is_none_or(|hundredths| hundredths <= MAX_HUNDREDTHS)
+        {
+            Ok(value)
+        } else {
+            Err("ZCL time of day field is out of range")
+        }
+    }
+}
+
+impl FromLeStream for TimeOfDay {
+    fn from_le_stream<I>(bytes: I) -> Option<Self>
+    where
+        I: Iterator<Item = u8>,
+    {
+        Self::try_from(TimeOfDayFields::from_le_stream(bytes)?).ok()
+    }
+}
+
 impl TryFrom<NaiveTime> for TimeOfDay {
     type Error = TryFromNaiveTimeError;
 
@@ -81,13 +133,11 @@ impl TryFrom<NaiveTime> for TimeOfDay {
             return Err(TryFromNaiveTimeError::InvalidSecond(value.second()));
         };
 
-        let hundredths = value.nanosecond() / NANOS_PER_HUNDREDTHS;
-
-        let Ok(hundredths) = hundredths.try_into() else {
-            return Err(TryFromNaiveTimeError::InvalidHundredths(
-                value.nanosecond() / NANOS_PER_HUNDREDTHS,
-            ));
-        };
+        let count = value.nanosecond() / NANOS_PER_HUNDREDTHS;
+        let hundredths = u8::try_from(count)
+            .ok()
+            .filter(|&hundredths| hundredths <= MAX_HUNDREDTHS)
+            .ok_or(TryFromNaiveTimeError::InvalidHundredths(count))?;
 
         let nanos = value.nanosecond() % NANOS_PER_HUNDREDTHS;
 
@@ -126,6 +176,51 @@ impl TryFrom<TimeOfDay> for NaiveTime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wire_time_rejects_out_of_range_fields_and_keeps_non_values() {
+        const VALID: [[u8; 4]; 3] = [[23, 59, 59, 99], [0xff, 59, 0xff, 99], [0xff; 4]];
+        const INVALID: [[u8; 4]; 4] = [[24, 0, 0, 0], [0, 60, 0, 0], [0, 0, 60, 0], [0, 0, 0, 100]];
+        for wire in VALID {
+            let time = TimeOfDay::from_le_stream_exact(wire.into_iter()).unwrap();
+            assert!(time.to_le_stream().eq(wire));
+        }
+        for wire in INVALID {
+            assert!(TimeOfDay::from_le_stream_exact(wire.into_iter()).is_err());
+        }
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn serde_time_validates_its_existing_fields() {
+        use serde::Deserialize;
+        use serde::de::value::{Error, MapDeserializer};
+
+        const PARTIAL: [(&str, u8); 4] = [
+            ("hour", 0xff),
+            ("minute", 59),
+            ("second", 0xff),
+            ("hundredths", 99),
+        ];
+        let time =
+            TimeOfDay::deserialize(MapDeserializer::<_, Error>::new(PARTIAL.into_iter())).unwrap();
+        assert!(time.to_le_stream().eq([0xff, 59, 0xff, 99]));
+        let invalid =
+            PARTIAL.map(|(field, value)| (field, if field == "hour" { 24 } else { value }));
+        assert!(
+            TimeOfDay::deserialize(MapDeserializer::<_, Error>::new(invalid.into_iter())).is_err()
+        );
+    }
+
+    #[test]
+    fn chrono_leap_second_cannot_produce_an_out_of_range_zcl_time() {
+        const NANOS_IN_SECOND: u32 = 1_000_000_000;
+        let leap_second = NaiveTime::from_hms_nano_opt(23, 59, 59, NANOS_IN_SECOND).unwrap();
+        assert_eq!(
+            TimeOfDay::try_from(leap_second),
+            Err(TryFromNaiveTimeError::InvalidHundredths(100))
+        );
+    }
 
     #[test]
     fn try_into_naive_time() {

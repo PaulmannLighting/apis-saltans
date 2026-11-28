@@ -6,7 +6,8 @@ use core::hash::{Hash, Hasher};
 use le_stream::{FromLeStream, ToLeStream};
 
 use super::storage::{ValueBytes, push};
-use crate::types::Type;
+use crate::TypeId;
+use crate::types::{Date, TimeOfDay, Type};
 
 const ARRAY: u8 = 0x48;
 const STRUCTURE: u8 = 0x4c;
@@ -213,6 +214,10 @@ where
     fn value(&mut self, datatype: u8, depth: u8) -> Option<()> {
         match datatype {
             BOOLEAN => crate::types::Bool::try_from(self.byte()?).ok().map(|_| ()),
+            Date::ID => Date::from_le_stream(core::iter::from_fn(|| self.byte())).map(|_| ()),
+            TimeOfDay::ID => {
+                TimeOfDay::from_le_stream(core::iter::from_fn(|| self.byte())).map(|_| ())
+            }
             OCTET_STRING | CHARACTER_STRING => {
                 let count = self.byte()?;
                 if count == SHORT_STRING_LENGTH {
@@ -500,6 +505,8 @@ mod tests {
     use le_stream::{FromLeStream, ToLeStream};
 
     use super::{ARRAY, Array, BAG, NO_DATA, NON_VALUE, SET, STRUCTURE, Set, Type};
+    use crate::TypeId;
+    use crate::types::{Date, TimeOfDay};
 
     const UNKNOWN: u8 = 0xff;
 
@@ -570,6 +577,21 @@ mod tests {
             Type::from_le_stream_exact([UNKNOWN].into_iter()),
             Ok(Type::Unknown)
         );
+    }
+
+    #[test]
+    fn collections_validate_calendar_elements() {
+        const PARTIAL_DATE: [u8; 8] = [STRUCTURE, 1, 0, Date::ID, 0xff, 2, 29, 0xff];
+        let mut stream = PARTIAL_DATE.into_iter().chain([0xaa]);
+        let date = Type::from_le_stream(&mut stream).unwrap();
+        assert!(date.to_le_stream().eq(PARTIAL_DATE));
+        assert_eq!(stream.next(), Some(0xaa));
+        for invalid in [
+            [STRUCTURE, 1, 0, Date::ID, 0xff, 13, 29, 0xff],
+            [ARRAY, TimeOfDay::ID, 1, 0, 24, 0, 0, 0],
+        ] {
+            assert!(Type::from_le_stream_exact(invalid.into_iter()).is_err());
+        }
     }
 
     #[cfg(feature = "serde")]

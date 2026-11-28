@@ -9,11 +9,28 @@ mod try_into_naive_date_error;
 
 const YEAR_OFFSET: u16 = 1900;
 const NON_VALUE: u8 = 0xff;
+const MONTHS_IN_YEAR: u8 = 12;
+const MAX_DAYS_IN_MONTH: u8 = 31;
+const DAYS_IN_WEEK: u8 = 7;
+const LEAP_YEAR: u16 = 2000;
 
 /// Represents a date with year, month, day of the month, and day of the week.
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, Copy, Eq, Hash, Ord, PartialEq, PartialOrd, FromLeStream, ToLeStream)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(try_from = "DateFields")
+)]
+#[derive(Debug, Clone, Copy, Eq, Hash, Ord, PartialEq, PartialOrd, ToLeStream)]
 pub struct Date {
+    year: u8,
+    month: u8,
+    day_of_month: u8,
+    day_of_week: u8,
+}
+
+#[cfg_attr(feature = "serde", derive(serde::Deserialize), serde(rename = "Date"))]
+#[derive(FromLeStream)]
+struct DateFields {
     year: u8,
     month: u8,
     day_of_month: u8,
@@ -91,6 +108,47 @@ impl Date {
     }
 }
 
+impl TryFrom<DateFields> for Date {
+    type Error = &'static str;
+
+    fn try_from(fields: DateFields) -> Result<Self, Self::Error> {
+        let value = Self {
+            year: fields.year,
+            month: fields.month,
+            day_of_month: fields.day_of_month,
+            day_of_week: fields.day_of_week,
+        };
+        if !value
+            .month()
+            .is_none_or(|month| (1..=MONTHS_IN_YEAR).contains(&month))
+            || !value
+                .day_of_month()
+                .is_none_or(|day| (1..=MAX_DAYS_IN_MONTH).contains(&day))
+            || !value
+                .day_of_week()
+                .is_none_or(|day| (1..=DAYS_IN_WEEK).contains(&day))
+        {
+            return Err("ZCL date field is out of range");
+        }
+        if let (Some(month), Some(day)) = (value.month(), value.day_of_month()) {
+            // February 29 is possible when no specific year is known.
+            let year = value.year().unwrap_or(LEAP_YEAR);
+            NaiveDate::from_ymd_opt(year.into(), month.into(), day.into())
+                .ok_or("invalid ZCL calendar date")?;
+        }
+        Ok(value)
+    }
+}
+
+impl FromLeStream for Date {
+    fn from_le_stream<I>(bytes: I) -> Option<Self>
+    where
+        I: Iterator<Item = u8>,
+    {
+        Self::try_from(DateFields::from_le_stream(bytes)?).ok()
+    }
+}
+
 impl TryFrom<Date> for NaiveDate {
     type Error = TryIntoNaiveDateError;
 
@@ -163,6 +221,50 @@ mod tests {
     use chrono::NaiveDate;
 
     use super::*;
+
+    #[test]
+    fn wire_date_rejects_impossible_fields_and_preserves_partial_dates() {
+        const VALID: [[u8; 4]; 4] = [
+            [124, 2, 29, 4],
+            [0xff, 2, 29, 0xff],
+            [124, 0xff, 31, 0xff],
+            [0xff; 4],
+        ];
+        const INVALID: [[u8; 4]; 5] = [
+            [124, 13, 1, 1],
+            [124, 1, 0, 1],
+            [124, 1, 1, 8],
+            [123, 2, 29, 3],
+            [0xff, 4, 31, 0xff],
+        ];
+        for wire in VALID {
+            let date = Date::from_le_stream_exact(wire.into_iter()).unwrap();
+            assert!(date.to_le_stream().eq(wire));
+        }
+        for wire in INVALID {
+            assert!(Date::from_le_stream_exact(wire.into_iter()).is_err());
+        }
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn serde_date_validates_its_existing_fields() {
+        use serde::Deserialize;
+        use serde::de::value::{Error, MapDeserializer};
+
+        const PARTIAL: [(&str, u8); 4] = [
+            ("year", 0xff),
+            ("month", 2),
+            ("day_of_month", 29),
+            ("day_of_week", 0xff),
+        ];
+        let date =
+            Date::deserialize(MapDeserializer::<_, Error>::new(PARTIAL.into_iter())).unwrap();
+        assert!(date.to_le_stream().eq([0xff, 2, 29, 0xff]));
+        let invalid =
+            PARTIAL.map(|(field, value)| (field, if field == "month" { 13 } else { value }));
+        assert!(Date::deserialize(MapDeserializer::<_, Error>::new(invalid.into_iter())).is_err());
+    }
 
     #[test]
     fn into_naive_date() {
