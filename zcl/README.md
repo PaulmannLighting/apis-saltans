@@ -317,11 +317,12 @@ Control's color temperature.
 
 Group and scene frame parsing and standalone wire decoding check the default
 UTF-8 encoding and the 16-character name limit. For a peer-declared encoding,
-pass a decoder to `Frame::parse_with_name_decoder`. Serde preserves the original
-name octets in commands and scene entries. When importing those records, use the
-peer's encoding to validate the character count. Deserializing a standalone
-`GroupName` or `SceneName` uses UTF-8 by default. Use its `deserialize_encoded`
-adapter for standalone names in another encoding.
+use `Frame::parse_with_name_decoder` for frames or
+`SceneTable::from_le_stream_with_name_decoder` for stored entries. Serde
+preserves the original name octets in commands and scene entries. When importing
+those records, use the peer's encoding to validate the character count. Standalone
+`GroupName` and `SceneName` deserialization uses UTF-8 by default. Use the
+`deserialize_encoded` adapter for standalone names in another encoding.
 
 Scene constructors accept the legacy short string in const contexts. Use
 `new_with_name` with a `SceneName` to construct scenes with longer UTF-8 encodings.

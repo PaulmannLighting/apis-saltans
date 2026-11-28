@@ -148,6 +148,26 @@ fn scene_names_round_trip_multibyte_characters() {
 }
 
 #[test]
+fn scene_table_round_trips_a_name_in_the_peers_encoding() {
+    const PREFIX: [u8; 7] = [0x34, 0x12, 7, 1, 0xe9, 2, 0];
+    const TRANSITION_FRACTION: u8 = 8;
+    let wire = PREFIX
+        .into_iter()
+        .chain(FOCUS_FIELDS)
+        .chain([TRANSITION_FRACTION]);
+    let latin1 = |bytes: &[u8]| Some(bytes.len());
+    let table = SceneTable::from_le_stream_with_name_decoder(wire.clone(), &latin1).unwrap();
+    assert_eq!(table.scene_name_raw(), Some([0xe9].as_slice()));
+    assert_eq!(table.extension_field_sets(), FOCUS);
+    assert!(table.to_le_stream().eq(wire.clone()));
+    assert!(SceneTable::from_le_stream(wire.clone()).is_none());
+    assert!(
+        SceneTable::from_le_stream_with_name_decoder(wire.clone(), &|_: &[u8]| Some(17)).is_none()
+    );
+    assert!(SceneTable::from_le_stream_with_name_decoder(wire, &|_: &[u8]| None).is_none());
+}
+
+#[test]
 fn default_scene_parser_rejects_oversized_utf8_names() {
     use crate::Frame;
 

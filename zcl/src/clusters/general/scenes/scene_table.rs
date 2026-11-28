@@ -10,6 +10,8 @@ pub use self::extension_field_sets::{ExtensionFieldSets, ExtensionFieldSetsError
 pub use self::scene_table_extension::SceneTableExtension;
 use super::SceneName;
 use super::types::LEGACY_NAME_OCTETS;
+use crate::NameDecoder;
+use crate::frame::NameValidation;
 
 mod extension_field_sets;
 mod scene_table_extension;
@@ -60,6 +62,17 @@ impl From<SceneTransitionFraction> for u8 {
 }
 
 impl SceneTable {
+    /// Reads a scene table entry using the peer's declared name encoding.
+    ///
+    /// Keeps the original name octets and validates the 16-character limit. Returns `None`
+    /// for a malformed entry or invalid name. The [`FromLeStream`] implementation uses UTF-8.
+    pub fn from_le_stream_with_name_decoder<I>(bytes: I, decoder: &dyn NameDecoder) -> Option<Self>
+    where
+        I: Iterator<Item = u8>,
+    {
+        Self::read_with_names(bytes, NameValidation::Peer(decoder))
+    }
+
     /// Creates a new `SceneTable` entry.
     #[must_use]
     pub const fn new(
@@ -146,16 +159,13 @@ impl SceneTable {
         let milliseconds = u64::from(self.transition_time100ms.0) * DECI_SECONDS_PER_MILLISECOND;
         i64::try_from(milliseconds).ok().map(Duration::milliseconds)
     }
-}
-
-impl FromLeStream for SceneTable {
-    fn from_le_stream<I>(mut bytes: I) -> Option<Self>
+    fn read_with_names<I>(mut bytes: I, names: NameValidation<'_>) -> Option<Self>
     where
         I: Iterator<Item = u8>,
     {
         let group_id = Uint16::from_le_stream(&mut bytes)?;
         let scene_id = Uint8::from_le_stream(&mut bytes)?;
-        let scene_name = SceneName::from_le_stream(&mut bytes)?;
+        let scene_name = SceneName::read_with_names(&mut bytes, names)?;
         let transition_time = Uint16::from_le_stream(&mut bytes)?;
 
         // The final transition byte follows the unprefixed extension field sets.
@@ -172,5 +182,14 @@ impl FromLeStream for SceneTable {
             extension_field_sets,
             transition_time100ms: SceneTransitionFraction::try_from(last).ok()?,
         })
+    }
+}
+
+impl FromLeStream for SceneTable {
+    fn from_le_stream<I>(bytes: I) -> Option<Self>
+    where
+        I: Iterator<Item = u8>,
+    {
+        Self::read_with_names(bytes, NameValidation::Utf8)
     }
 }
