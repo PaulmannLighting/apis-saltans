@@ -13,7 +13,6 @@ const STRUCTURE: u8 = 0x4c;
 const SET: u8 = 0x50;
 const BAG: u8 = 0x51;
 const NO_DATA: u8 = 0x00;
-const UNKNOWN: u8 = 0xff;
 const BOOLEAN: u8 = 0x10;
 const OCTET_STRING: u8 = 0x41;
 const CHARACTER_STRING: u8 = 0x42;
@@ -264,7 +263,7 @@ where
                 || scalar_width(datatype).is_some())
             .then_some(());
         }
-        if matches!(datatype, NO_DATA | UNKNOWN) {
+        if datatype == NO_DATA {
             return (kind != SET || count == 1).then_some(());
         }
 
@@ -402,9 +401,7 @@ fn append_canonical(datatype: u8, payload: &[u8], key: &mut ValueBytes) -> Optio
     let elements = Elements::new(datatype, payload)?;
     let header_len = payload.len() - elements.payload.len();
     extend_key(key, &payload[..header_len])?;
-    if matches!(elements.count, 0 | NON_VALUE)
-        || matches!(elements.datatype, Some(NO_DATA | UNKNOWN))
-    {
+    if matches!(elements.count, 0 | NON_VALUE) || elements.datatype == Some(NO_DATA) {
         return Some(());
     }
 
@@ -484,7 +481,7 @@ where
 
 const fn scalar_width(datatype: u8) -> Option<usize> {
     match datatype {
-        NO_DATA | UNKNOWN => Some(0),
+        NO_DATA => Some(0),
         0x08..=0x0f => Some((datatype - 0x08 + 1) as usize),
         0x18..=0x1f => Some((datatype - 0x18 + 1) as usize),
         0x20..=0x27 => Some((datatype - 0x20 + 1) as usize),
@@ -502,7 +499,9 @@ const fn scalar_width(datatype: u8) -> Option<usize> {
 mod tests {
     use le_stream::{FromLeStream, ToLeStream};
 
-    use super::{ARRAY, Array, BAG, NON_VALUE, SET, Set, Type, UNKNOWN};
+    use super::{ARRAY, Array, BAG, NO_DATA, NON_VALUE, SET, STRUCTURE, Set, Type};
+
+    const UNKNOWN: u8 = 0xff;
 
     #[test]
     fn collections_preserve_nested_values_and_record_boundaries() {
@@ -530,7 +529,7 @@ mod tests {
     #[test]
     fn empty_and_non_value_collections_require_a_defined_element_type() {
         const RESERVED_TYPE: u8 = 0x55;
-        const DEFINED_TYPES: [u8; 5] = [0x00, UNKNOWN, 0x10, 0x42, SET];
+        const DEFINED_TYPES: [u8; 4] = [NO_DATA, 0x10, 0x42, SET];
         for collection_type in [ARRAY, SET, BAG] {
             for count in [0, NON_VALUE] {
                 let bytes = count.to_le_bytes();
@@ -539,20 +538,60 @@ mod tests {
                     let value = Type::from_le_stream_exact(wire.into_iter()).unwrap();
                     assert!(value.to_le_stream().eq(wire));
                 }
-                let reserved = [collection_type, RESERVED_TYPE, bytes[0], bytes[1]];
-                assert!(Type::from_le_stream(reserved.into_iter()).is_none());
+                for datatype in [UNKNOWN, RESERVED_TYPE] {
+                    let invalid = [collection_type, datatype, bytes[0], bytes[1]];
+                    assert!(Type::from_le_stream(invalid.into_iter()).is_none());
+                }
             }
         }
     }
 
     #[test]
     fn collection_counts_with_zero_width_elements_keep_their_wire_boundaries() {
-        const UNKNOWN_ARRAY: [u8; 4] = [ARRAY, UNKNOWN, 2, 0];
-        let mut bytes = UNKNOWN_ARRAY.into_iter().chain([0xaa]);
+        const NO_DATA_ARRAY: [u8; 4] = [ARRAY, NO_DATA, 2, 0];
+        let mut bytes = NO_DATA_ARRAY.into_iter().chain([0xaa]);
         let value = Type::from_le_stream(&mut bytes).unwrap();
         assert_eq!(bytes.next(), Some(0xaa));
-        assert!(value.to_le_stream().eq(UNKNOWN_ARRAY));
-        assert!(Set::try_from([UNKNOWN, 2, 0].as_slice()).is_err());
+        assert!(value.to_le_stream().eq(NO_DATA_ARRAY));
+        assert!(Set::try_from([NO_DATA, 2, 0].as_slice()).is_err());
+    }
+
+    #[test]
+    fn unknown_is_a_type_marker_and_cannot_describe_collection_elements() {
+        for wire in [
+            [ARRAY, UNKNOWN, 1, 0],
+            [SET, UNKNOWN, 1, 0],
+            [BAG, UNKNOWN, 1, 0],
+            [STRUCTURE, 1, 0, UNKNOWN],
+        ] {
+            assert!(Type::from_le_stream_exact(wire.into_iter()).is_err());
+        }
+        assert_eq!(
+            Type::from_le_stream_exact([UNKNOWN].into_iter()),
+            Ok(Type::Unknown)
+        );
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn serde_rejects_unknown_collection_elements() {
+        use serde::Deserialize;
+        use serde::de::value::{Error, SeqDeserializer};
+
+        use super::Structure;
+
+        assert!(
+            Array::deserialize(SeqDeserializer::<_, Error>::new(
+                [UNKNOWN, 1, 0].into_iter()
+            ))
+            .is_err()
+        );
+        assert!(
+            Structure::deserialize(SeqDeserializer::<_, Error>::new(
+                [1, 0, UNKNOWN].into_iter()
+            ))
+            .is_err()
+        );
     }
 
     #[test]
