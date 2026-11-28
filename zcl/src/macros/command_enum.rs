@@ -72,6 +72,18 @@ macro_rules! zcl_command_enum {
         }
 
         impl Command {
+            #[cfg_attr(not(feature = "alloc"), inline(never))]
+            fn decode_payload<T, C, F>(bytes: T, into_variant: F) -> Result<Self, $crate::ParseFrameError>
+            where
+                T: ::core::iter::Iterator<Item = u8>,
+                C: le_stream::FromLeStream,
+                F: FnOnce(C) -> Self,
+            {
+                C::from_le_stream(bytes)
+                    .map(into_variant)
+                    .ok_or($crate::ParseFrameError::InsufficientPayload)
+            }
+
             pub(crate) fn parse_zcl_frame<T>(
                 header: $crate::Header,
                 bytes: T,
@@ -89,11 +101,7 @@ macro_rules! zcl_command_enum {
                                     || header.manufacturer_code()
                                         == <$command as $crate::Command>::MANUFACTURER_CODE) =>
                         {
-                            <$crate::storage::Owned<$command> as le_stream::FromLeStream>::from_le_stream(
-                                bytes,
-                            )
-                            .map(Self::$variant)
-                            .ok_or($crate::ParseFrameError::InsufficientPayload)
+                            Self::decode_payload(bytes, Self::$variant)
                         }
                     )+
                     (command_id, _) => Err($crate::ParseFrameError::InvalidCommandId(command_id)),
