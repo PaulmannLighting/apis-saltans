@@ -15,7 +15,7 @@ pub use self::nwk_addr_rsp::{NwkAddrRsp, NwkAddrRspResponse};
 pub use self::parent_annce::ParentAnnce;
 pub use self::parent_annce_rsp::ParentAnnceRsp;
 pub use self::power_desc_req::PowerDescReq;
-pub use self::power_desc_rsp::PowerDescRsp;
+pub use self::power_desc_rsp::{PowerDescRsp, PowerDescriptor};
 pub use self::simple_desc_req::SimpleDescReq;
 pub use self::simple_desc_rsp::SimpleDescRsp;
 pub use self::system_server_discovery_req::SystemServerDiscoveryReq;

@@ -184,7 +184,10 @@ impl Server {
             DescriptorTarget::Remote(device) => Err(self.remote_descriptor_status(device).await),
             DescriptorTarget::Invalid => Err(Status::InvalidRequestType),
         };
-        let response = PowerDescRsp::new(nwk_addr_of_interest, power_descriptor);
+        let Some(response) = PowerDescRsp::new(nwk_addr_of_interest, power_descriptor) else {
+            error!("Failed to construct Power_Desc_rsp");
+            return;
+        };
 
         self.respond_to_source(source, seq, response, "Power_Desc_rsp")
             .await;
@@ -211,7 +214,11 @@ impl Server {
             DescriptorTarget::Remote(device) => Err(self.remote_descriptor_status(device).await),
             DescriptorTarget::Invalid => Err(Status::InvalidRequestType),
         };
-        let response = SimpleDescRsp::new(nwk_addr_of_interest, descriptor);
+        let Some(response) = SimpleDescRsp::new(nwk_addr_of_interest, descriptor)
+            .or_else(|| SimpleDescRsp::new(nwk_addr_of_interest, Err(Status::FrameTooLarge)))
+        else {
+            return;
+        };
 
         self.respond_to_source(source, seq, response, "Simple_Desc_rsp")
             .await;

@@ -170,3 +170,62 @@ fn node_descriptor_transmit_requires_both_tlvs_and_receive_accepts_legacy() {
     assert!(super::NodeDescRsp::from_le_stream(bytes[..3].iter().copied()).is_some());
     assert!(super::NodeDescRsp::from_le_stream(bytes[..15].iter().copied()).is_none());
 }
+
+#[test]
+fn power_descriptor_follows_status_and_rejects_reserved_values() {
+    use super::{PowerDescRsp, PowerDescriptor};
+
+    let bytes = [0, 0x34, 0x12, 0x10, 0xc1];
+    let response = PowerDescRsp::from_le_stream(bytes.into_iter()).expect("valid descriptor");
+    assert_eq!(
+        response.power_descriptor().map(PowerDescriptor::bits),
+        Some(0xc110)
+    );
+    assert_eq!(response.to_le_stream().collect::<Vec<_>>(), bytes);
+    for invalid in [
+        &[0, 0x34, 0x12][..],
+        &[0x89, 0x34, 0x12, 0x10, 0xc1],
+        &[0, 0x34, 0x12, 0x13, 0xc1],
+    ] {
+        assert!(PowerDescRsp::from_le_stream(invalid.iter().copied()).is_none());
+    }
+    assert!(PowerDescRsp::from_le_stream([0x89, 0x34, 0x12].into_iter()).is_some());
+}
+
+#[test]
+fn simple_descriptor_follows_status_and_respects_the_wire_length() {
+    use zb_core::{Endpoint, Profile};
+
+    use super::SimpleDescRsp;
+    use crate::{AppFlags, SimpleDescriptor};
+
+    let bytes = [0, 0x34, 0x12, 8, 1, 4, 1, 0, 0, 0, 0, 0];
+    let response = SimpleDescRsp::from_le_stream(bytes.into_iter()).expect("valid descriptor");
+    assert_eq!(response.to_le_stream().collect::<Vec<_>>(), bytes);
+    assert!(SimpleDescRsp::from_le_stream([0, 0x34, 0x12, 0].into_iter()).is_none());
+    assert!(SimpleDescRsp::from_le_stream([0x89, 0x34, 0x12, 0].into_iter()).is_some());
+    assert!(
+        SimpleDescRsp::from_le_stream([0x89].into_iter().chain(bytes[1..].iter().copied()))
+            .is_none()
+    );
+    assert!(
+        SimpleDescRsp::from_le_stream(
+            [0, 0x34, 0x12, 9]
+                .into_iter()
+                .chain(bytes[4..].iter().copied())
+                .chain([0])
+        )
+        .is_none()
+    );
+
+    let clusters = ByteSizedVec::from_slice(&[0x0006; 124]).unwrap();
+    let oversized = SimpleDescriptor::new(
+        Endpoint::default(),
+        Profile::ZigbeeHomeAutomation,
+        0,
+        AppFlags::empty(),
+        clusters,
+        ByteSizedVec::new(),
+    );
+    assert!(SimpleDescRsp::new(NETWORK_ADDRESS, Ok(oversized)).is_none());
+}

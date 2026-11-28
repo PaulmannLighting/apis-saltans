@@ -16,24 +16,27 @@ crate::zdp_command! {
         descriptor: ByteSizedVec<u8>,
     }
     constructor {
-        /// Creates a new Simple Descriptor Response.
+        /// Create a response with an optional simple descriptor.
+        ///
+        /// Returns `None` if the descriptor exceeds the wire length field or
+        /// if success is supplied as an error status.
         #[must_use]
         pub fn new(
             nwk_addr_of_interest: u16,
             descriptor: Result<SimpleDescriptor, Status>,
-        ) -> Self {
-            match descriptor {
-                Ok(descriptor) => Self {
-                    status: Status::Success.into(),
-                    nwk_addr_of_interest,
-                    descriptor: descriptor.to_le_stream().collect(),
+        ) -> Option<Self> {
+            let (status, descriptor) = match descriptor {
+                Ok(descriptor) => {
+                    let mut bytes = ByteSizedVec::new();
+                    for byte in descriptor.to_le_stream() {
+                        bytes.push(byte).ok()?;
+                    }
+                    (Status::Success, bytes)
                 },
-                Err(status) => Self {
-                    status: status.into(),
-                    nwk_addr_of_interest,
-                    descriptor: ByteSizedVec::new(),
-                },
-            }
+                Err(Status::Success) => return None,
+                Err(status) => (status, ByteSizedVec::new()),
+            };
+            Some(Self { status: status.into(), nwk_addr_of_interest, descriptor })
         }
     }
     getters {
@@ -79,4 +82,22 @@ crate::zdp_command! {
         }
     }
 
+    le_stream {
+        from {
+            fn from_le_stream<I>(mut bytes: I) -> Option<Self>
+            where
+                I: Iterator<Item = u8>,
+            {
+                let status = bytes.next()?;
+                let nwk_addr_of_interest = u16::from_le_stream(&mut bytes)?;
+                let descriptor = ByteSizedVec::<u8>::from_le_stream(&mut bytes)?;
+                if status == u8::from(Status::Success) {
+                    SimpleDescriptor::from_le_stream_exact(descriptor.iter().copied()).ok()?;
+                } else if !descriptor.is_empty() {
+                    return None;
+                }
+                bytes.next().is_none().then_some(Self { status, nwk_addr_of_interest, descriptor })
+            }
+        }
+    }
 }
