@@ -183,6 +183,31 @@ fn frame_parser_reads_more_than_255_reporting_statuses() {
     assert!(Frame::parse(ON_OFF_CLUSTER, wire.chain([FAILURE, RECEIVED])).is_err());
 }
 
+#[test]
+fn read_reporting_response_requires_at_least_one_record() {
+    use crate::Frame;
+
+    const ON_OFF_CLUSTER: u16 = 0x0006;
+    const HEADER: [u8; 3] = [0x18, 0x42, 0x09];
+    assert!(Frame::parse(ON_OFF_CLUSTER, HEADER.into_iter()).is_err());
+    assert!(Frame::parse(ON_OFF_CLUSTER, HEADER.into_iter().chain(FAILED)).is_ok());
+    assert!(Response::try_new(alloc::boxed::Box::new([])).is_none());
+    let records = [Status::failed(ATTRIBUTE_ID, FAILURE, RECEIVED)]
+        .into_iter()
+        .collect();
+    assert!(Response::new(records).to_le_stream().eq(FAILED));
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn serde_read_reporting_response_rejects_an_empty_record_list() {
+    assert!(serde_json::from_value::<Response>(serde_json::json!({"records": []})).is_err());
+    let response = Response::from_le_stream_exact(FAILED.into_iter()).unwrap();
+    let json = serde_json::to_value(&response).unwrap();
+    assert!(json["records"].is_array());
+    assert_eq!(serde_json::from_value::<Response>(json).unwrap(), response);
+}
+
 #[cfg(feature = "serde")]
 #[test]
 fn validates_deserialized_fields_before_allowing_wire_encoding() {
