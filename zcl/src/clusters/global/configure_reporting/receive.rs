@@ -97,10 +97,6 @@ zcl_command! {
         response: Response;
         => crate::global::ConfigureReportingReceive;
         fields {
-            #[cfg_attr(feature = "serde", serde(
-                serialize_with = "super::record::serialize_receive_records",
-                deserialize_with = "super::record::deserialize_records"
-            ))]
             attributes: Records<ConfigurationRecord>,
         }
 
@@ -109,6 +105,18 @@ zcl_command! {
             #[must_use]
             pub fn new(attributes: Records<AttributeReportingConfiguration>) -> Self {
                 Self::from_records(configuration_records(attributes))
+            }
+
+            /// Reads a request containing flat or tagged records from a self-describing format such as JSON.
+            ///
+            /// # Errors
+            /// Returns a deserialization error for an invalid record or request.
+            #[cfg(feature = "serde")]
+            pub fn deserialize_compatible<'de, D>(deserializer: D) -> Result<Self, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                super::record::deserialize_compatible(deserializer).map(Self::from_records)
             }
 
             /// Create a command permitting both record directions.

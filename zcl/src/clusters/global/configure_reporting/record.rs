@@ -3,9 +3,7 @@ use core::iter::once;
 use either::Either;
 use le_stream::{FromLeStream, ToLeStream};
 #[cfg(feature = "serde")]
-use serde::ser::SerializeSeq;
-#[cfg(feature = "serde")]
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Deserializer};
 
 use super::{ReportingDirection, receive, send};
 use crate::storage::Records;
@@ -179,62 +177,18 @@ impl From<ReadableRecord> for ConfigurationRecord {
 }
 
 #[cfg(feature = "serde")]
-pub(super) fn deserialize_records<'de, D>(
+#[derive(Deserialize)]
+struct ReadableRequest {
+    attributes: Records<ReadableRecord>,
+}
+
+#[cfg(feature = "serde")]
+pub(super) fn deserialize_compatible<'de, D>(
     deserializer: D,
 ) -> Result<Records<ConfigurationRecord>, D::Error>
 where
     D: Deserializer<'de>,
 {
-    if deserializer.is_human_readable() {
-        Records::<ReadableRecord>::deserialize(deserializer).map(configuration_records)
-    } else {
-        Records::deserialize(deserializer)
-    }
-}
-
-#[cfg(feature = "serde")]
-fn serialize_records<S>(
-    records: &[ConfigurationRecord],
-    direction: ReportingDirection,
-    serializer: S,
-) -> Result<S::Ok, S::Error>
-where
-    S: Serializer,
-{
-    if serializer.is_human_readable()
-        && records.iter().all(|record| record.direction() == direction)
-    {
-        let mut seq = serializer.serialize_seq(Some(records.len()))?;
-        for record in records {
-            match record {
-                ConfigurationRecord::Send(record) => seq.serialize_element(record)?,
-                ConfigurationRecord::Receive(record) => seq.serialize_element(record)?,
-            }
-        }
-        seq.end()
-    } else {
-        records.serialize(serializer)
-    }
-}
-
-#[cfg(feature = "serde")]
-pub(super) fn serialize_send_records<S>(
-    records: &[ConfigurationRecord],
-    serializer: S,
-) -> Result<S::Ok, S::Error>
-where
-    S: Serializer,
-{
-    serialize_records(records, ReportingDirection::Send, serializer)
-}
-
-#[cfg(feature = "serde")]
-pub(super) fn serialize_receive_records<S>(
-    records: &[ConfigurationRecord],
-    serializer: S,
-) -> Result<S::Ok, S::Error>
-where
-    S: Serializer,
-{
-    serialize_records(records, ReportingDirection::Receive, serializer)
+    ReadableRequest::deserialize(deserializer)
+        .map(|request| configuration_records(request.attributes))
 }

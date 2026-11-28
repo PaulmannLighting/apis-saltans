@@ -6,7 +6,7 @@ use either::{Either, Left, Right};
 #[cfg(feature = "serde")]
 use serde::de::{self, MapAccess, Visitor};
 #[cfg(feature = "serde")]
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Deserializer};
 use zb_core::TypeId;
 use zb_core::types::{String, Type};
 
@@ -24,6 +24,7 @@ const MAX_YEAR: i32 = 9999;
 pub type CustomString = heapless::String<MAX_CUSTOM_SIZE>;
 
 /// A Basic cluster `DateCode` value.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum DateCode {
     /// The default, zero-length string.
@@ -77,17 +78,6 @@ impl TryFrom<DateCodeFields> for ManufactureDateCode {
 
 #[cfg(feature = "serde")]
 #[derive(Deserialize)]
-#[serde(rename = "DateCode")]
-enum TaggedDateCode {
-    Empty,
-
-    NonValue,
-
-    Dated(ManufactureDateCode),
-}
-
-#[cfg(feature = "serde")]
-#[derive(Deserialize)]
 struct ReadableDateCode {
     date: Option<NaiveDate>,
     custom: Option<CustomString>,
@@ -132,46 +122,23 @@ impl<'de> Visitor<'de> for DateCodeVisitor {
     }
 }
 
-#[cfg(feature = "serde")]
-impl<'de> Deserialize<'de> for DateCode {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        if deserializer.is_human_readable() {
-            deserializer.deserialize_any(DateCodeVisitor)
-        } else {
-            Ok(match TaggedDateCode::deserialize(deserializer)? {
-                TaggedDateCode::Empty => Self::Empty,
-                TaggedDateCode::NonValue => Self::NonValue,
-                TaggedDateCode::Dated(date) => Self::Dated(date),
-            })
-        }
-    }
-}
-
-#[cfg(feature = "serde")]
-impl Serialize for DateCode {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        match self {
-            Self::Empty => serializer.serialize_unit_variant("DateCode", 0, "Empty"),
-            Self::NonValue => serializer.serialize_unit_variant("DateCode", 1, "NonValue"),
-            Self::Dated(value) if serializer.is_human_readable() => value.serialize(serializer),
-            Self::Dated(value) => {
-                serializer.serialize_newtype_variant("DateCode", 2, "Dated", value)
-            }
-        }
-    }
-}
-
 impl TypeId for DateCode {
     const ID: u8 = <String as TypeId>::ID;
 }
 
 impl DateCode {
+    /// Reads a flat or tagged date code from a self-describing format such as JSON.
+    ///
+    /// # Errors
+    /// Returns a deserialization error if the date or its representation is invalid.
+    #[cfg(feature = "serde")]
+    pub fn deserialize_compatible<'de, D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        deserializer.deserialize_any(DateCodeVisitor)
+    }
+
     /// Create a `DateCode` for a calendar date with a four-digit year.
     /// # Errors
     /// Returns an error when the year cannot be represented as four digits.
@@ -314,13 +281,19 @@ mod tests {
 
     #[cfg(feature = "serde")]
     #[test]
-    fn dated_codes_keep_the_legacy_json_representation() {
+    fn dated_codes_write_tagged_json_and_read_legacy_json_explicitly() {
         const DATED: &str = r#"{"date":"2006-08-14","custom":"Custom"}"#;
         const TAGGED: &str = r#"{"Dated":{"date":"2006-08-14","custom":"Custom"}}"#;
-        let date: DateCode = serde_json::from_str(DATED).unwrap();
+        let date = DateCode::deserialize_compatible(&mut serde_json::Deserializer::from_str(DATED))
+            .unwrap();
         assert_eq!(date.date(), NaiveDate::from_ymd_opt(2006, 8, 14));
         assert_eq!(serde_json::from_str::<DateCode>(TAGGED).unwrap(), date);
-        assert_eq!(serde_json::to_string(&date).unwrap(), DATED);
+        assert_eq!(serde_json::to_string(&date).unwrap(), TAGGED);
+        assert_eq!(
+            DateCode::deserialize_compatible(&mut serde_json::Deserializer::from_str(TAGGED))
+                .unwrap(),
+            date
+        );
         for (json, value) in [
             (r#""Empty""#, DateCode::Empty),
             (r#""NonValue""#, DateCode::NonValue),
@@ -328,7 +301,11 @@ mod tests {
             assert_eq!(serde_json::from_str::<DateCode>(json).unwrap(), value);
             assert_eq!(serde_json::to_string(&value).unwrap(), json);
         }
-        assert!(serde_json::from_str::<DateCode>(&DATED.replace("2006", "+10000")).is_err());
+        let invalid = DATED.replace("2006", "+10000");
+        assert!(
+            DateCode::deserialize_compatible(&mut serde_json::Deserializer::from_str(&invalid))
+                .is_err()
+        );
     }
 
     #[test]

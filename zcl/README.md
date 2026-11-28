@@ -341,9 +341,11 @@ Only trailing attributes can be omitted within a field set.
   threshold width, and bounded storage capacity.
 - Configure Reporting command `attributes()` getters return records in wire order
   in both storage modes. Use `configurations()` to iterate over records matching
-  the command's nominal direction. Human-readable Serde formats continue to use
-  flat records for uniform requests and use tagged records for mixed requests.
-  Deserialization accepts either representation.
+  the command's nominal direction. Serde uses tagged records for all requests.
+  To import JSON with flat reporting records or a flat manufacture date,
+  use `Send::deserialize_compatible`, `Receive::deserialize_compatible`, or
+  `DateCode::deserialize_compatible`. These helpers also read tagged JSON and
+  can be used as a Serde field's `deserialize_with` function.
 
 ### Compile-time capacities
 
