@@ -10,10 +10,12 @@ const TRUE: u8 = 0x01;
 const NON_VALUE: u8 = 0xff;
 
 /// A boolean type, represented as a single byte.
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(
-    Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd, FromLeStream, ToLeStream,
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(try_from = "u8")
 )]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd, ToLeStream)]
 #[repr(transparent)]
 pub struct Bool(u8);
 
@@ -24,6 +26,26 @@ impl Bool {
     pub const FALSE: Self = Self(FALSE);
     /// The `non-value` (or `null`) value.
     pub const NON_VALUE: Self = Self(NON_VALUE);
+}
+
+impl TryFrom<u8> for Bool {
+    type Error = u8;
+
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        match value {
+            FALSE | TRUE | NON_VALUE => Ok(Self(value)),
+            forbidden => Err(forbidden),
+        }
+    }
+}
+
+impl FromLeStream for Bool {
+    fn from_le_stream<I>(bytes: I) -> Option<Self>
+    where
+        I: Iterator<Item = u8>,
+    {
+        Self::try_from(u8::from_le_stream(bytes)?).ok()
+    }
 }
 
 impl From<bool> for Bool {
@@ -78,6 +100,19 @@ impl TryFrom<Type> for Bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wire_boolean_accepts_only_the_three_defined_values() {
+        use le_stream::{FromLeStream, ToLeStream};
+
+        for byte in u8::MIN..=u8::MAX {
+            let decoded = Bool::from_le_stream(core::iter::once(byte));
+            assert_eq!(decoded.is_some(), matches!(byte, 0x00 | 0x01 | 0xff));
+            if let Some(decoded) = decoded {
+                assert_eq!(decoded.to_le_stream().next(), Some(byte));
+            }
+        }
+    }
 
     #[test]
     fn from_bool_true() {
