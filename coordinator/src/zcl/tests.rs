@@ -487,14 +487,27 @@ fn unrelated_reports_preserve_pending_responses_and_reach_normal_routing() {
 
 #[test]
 fn read_attributes_only_completes_for_an_ordered_prefix_of_requested_ids() {
-    use zb_zcl::global::read_attributes::{Command, Response};
+    use zb_zcl::global::{Selector, read_attributes, read_attributes_structured};
 
     const HEADER: [u8; 3] = [0x18, TRANSACTION_SEQUENCE, 0x01];
+    const IDS: [u16; 3] = [0x1234, 0x5678, 0x1234];
     const FIRST: [u8; 3] = [0x34, 0x12, 0x86];
     const SECOND: [u8; 3] = [0x78, 0x56, 0x89];
     const OTHER: [u8; 3] = [0xcd, 0xab, 0x86];
 
-    let request = UnsequencedFrame::from_command(Command::new(Box::new([0x1234, 0x5678, 0x1234])));
+    let read = UnsequencedFrame::from_command(read_attributes::Command::new(Box::new(IDS)));
+    let structured = UnsequencedFrame::from_command(read_attributes_structured::Command::new(
+        IDS.into_iter()
+            .enumerate()
+            .map(|(index, id)| {
+                const ELEMENT_SELECTOR: u8 = 0;
+                let selector =
+                    Selector::new(ELEMENT_SELECTOR, [u16::try_from(index).unwrap()].into())
+                        .unwrap();
+                read_attributes_structured::Record::new(id, selector).unwrap()
+            })
+            .collect(),
+    ));
     let indication = |records: &[[u8; 3]]| {
         let bytes: Vec<_> = HEADER
             .into_iter()
@@ -504,9 +517,20 @@ fn read_attributes_only_completes_for_an_ordered_prefix_of_requested_ids() {
     };
 
     for valid in [&[][..], &[FIRST, SECOND], &[FIRST, SECOND, FIRST]] {
-        for expectation in [
-            ResponseExpectation::for_request::<Command>(),
-            ResponseExpectation::for_encoded::<Response>(&request),
+        for (request, expectation) in [
+            (
+                &read,
+                ResponseExpectation::for_request::<read_attributes::Command>(),
+            ),
+            (&read, ResponseExpectation::for_encoded::<Response>(&read)),
+            (
+                &structured,
+                ResponseExpectation::for_request::<read_attributes_structured::Command>(),
+            ),
+            (
+                &structured,
+                ResponseExpectation::for_encoded::<Response>(&structured),
+            ),
         ] {
             let (mut transceiver, mut events) = unstarted_transceiver();
             let good = indication(valid);
@@ -514,7 +538,7 @@ fn read_attributes_only_completes_for_an_ordered_prefix_of_requested_ids() {
             let (_, _, mut receiver) = transceiver
                 .responses
                 .registry()
-                .try_register_with_metadata(|_| Ok(key), expectation.with_request_records(&request))
+                .try_register_with_metadata(|_| Ok(key), expectation.with_request_records(request))
                 .unwrap();
 
             for invalid in [

@@ -6,7 +6,7 @@ use bytes::Bytes;
 use le_stream::FromLeStream;
 use zb_core::ExpectResponse;
 use zb_zcl::global::default_response::DefaultResponse;
-use zb_zcl::global::{read_attributes, read_reporting_configuration};
+use zb_zcl::global::{read_attributes, read_attributes_structured, read_reporting_configuration};
 use zb_zcl::{
     Cluster, Command, Frame, Header, Scope, Status, UnsequencedFrame, ZclResponseType, global,
 };
@@ -128,6 +128,15 @@ impl ResponseExpectation {
             read_attributes::Command::ID => Some(RequestRecords::ReadAttributes(
                 read_attributes::Command::from_le_stream(bytes)
                     .map(|command| Box::from(command.attribute_ids())),
+            )),
+            read_attributes_structured::Command::ID => Some(RequestRecords::ReadAttributes(
+                read_attributes_structured::Command::from_le_stream(bytes).map(|command| {
+                    command
+                        .records()
+                        .iter()
+                        .map(read_attributes_structured::Record::attribute_id)
+                        .collect()
+                }),
             )),
             read_reporting_configuration::Command::ID => {
                 let records = read_reporting_configuration::Command::from_le_stream(bytes);
@@ -391,17 +400,35 @@ mod tests {
     #[test]
     fn malformed_read_attributes_request_only_matches_the_default_error() {
         const CLUSTER_ID: u16 = 0x0006;
-        const REQUEST_ID: u8 = read_attributes::Command::ID;
         const EMPTY_REPLY: [u8; 3] = [0x18, SEQUENCE, 0x01];
-        const DEFAULT_REPLY: [u8; 5] = [0x18, SEQUENCE, 0x0b, REQUEST_ID, 0x80];
+        const DEFAULT_ID: u8 = DefaultResponse::ID;
+        const FRAME_CONTROL: u8 = 0x18;
+        const MALFORMED_COMMAND: u8 = Status::MalformedCommand as u8;
+        const WRITE_SELECTOR: &[u8] = &[0x34, 0x12, 0x10];
 
-        let request = encoded_request(REQUEST_ID);
-        let expectation = ResponseExpectation::for_encoded::<ReadOrDefault>(&request)
-            .with_request_records(&request);
-        let reply = Frame::parse(CLUSTER_ID, EMPTY_REPLY.into_iter()).unwrap();
-        assert_eq!(expectation.classify(&reply), ResponseMatch::Unrelated);
-        let default = Frame::parse(CLUSTER_ID, DEFAULT_REPLY.into_iter()).unwrap();
-        assert_eq!(expectation.classify(&default), ResponseMatch::Expected);
+        for request in [
+            encoded_request(read_attributes::Command::ID),
+            encoded_request(zb_zcl::global::read_attributes_structured::Command::ID)
+                .map_payload(|_| Bytes::from_static(WRITE_SELECTOR)),
+        ] {
+            let expectation = ResponseExpectation::for_encoded::<ReadOrDefault>(&request)
+                .with_request_records(&request);
+            let reply = Frame::parse(CLUSTER_ID, EMPTY_REPLY.into_iter()).unwrap();
+            assert_eq!(expectation.classify(&reply), ResponseMatch::Unrelated);
+            let default = Frame::parse(
+                CLUSTER_ID,
+                [
+                    FRAME_CONTROL,
+                    SEQUENCE,
+                    DEFAULT_ID,
+                    request.header().command_id(),
+                    MALFORMED_COMMAND,
+                ]
+                .into_iter(),
+            )
+            .unwrap();
+            assert_eq!(expectation.classify(&default), ResponseMatch::Expected);
+        }
     }
 
     #[test]
