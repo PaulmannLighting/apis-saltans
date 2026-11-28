@@ -19,6 +19,11 @@ use crate::storage::CapacityError;
 /// Result of validating and constructing a reporting record.
 pub type ConfigurationResult = Result<AttributeReportingConfiguration, ConfigurationError>;
 
+#[cfg(feature = "alloc")]
+type TypedConfigurationResult = AttributeReportingConfiguration;
+#[cfg(not(feature = "alloc"))]
+type TypedConfigurationResult = Result<AttributeReportingConfiguration, CapacityError>;
+
 /// Failure to construct a valid reporting record.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum ConfigurationError {
@@ -38,9 +43,8 @@ pub enum ConfigurationError {
     Capacity(#[from] CapacityError),
 }
 
-pub(crate) fn into_typed_configuration(
-    result: ConfigurationResult,
-) -> super::TypedConfigurationResult {
+/// Adapts the generic validation result for the generated typed reporting APIs.
+pub fn into_typed_configuration(result: ConfigurationResult) -> TypedConfigurationResult {
     match result {
         #[cfg(feature = "alloc")]
         Ok(record) => record,

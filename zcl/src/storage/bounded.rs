@@ -30,6 +30,11 @@ impl<T, const N: usize> RawList<T, N> {
     pub const fn new() -> Self {
         Self(Vec::new())
     }
+    /// Construct a bounded sequence with a single element.
+    pub(crate) const fn singleton(value: T) -> Self {
+        Self(Vec::from_array([value]))
+    }
+
     /// Borrow the stored elements.
     #[must_use]
     pub fn as_slice(&self) -> &[T] {

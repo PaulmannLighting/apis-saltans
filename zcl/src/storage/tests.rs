@@ -133,23 +133,30 @@ mod bounded {
     fn bounded_frame_storage_fits_the_default_memory_budget() {
         use core::mem::size_of;
 
-        use zb_core::constants::ZCL_VALUE_CAPACITY;
         use zb_core::types::Type;
 
         use crate::global::read_attributes::Response;
 
-        const DEFAULT_VALUE_BUDGET: usize = 256;
-        const DEFAULT_RECORD_BUDGET: usize = 5;
         const INLINE_VALUE_BUDGET: usize = 272;
         const FRAME_BUDGET: usize = 2048;
-        if ZCL_VALUE_CAPACITY <= DEFAULT_VALUE_BUDGET {
+        let value_override = option_env!("ZIGBEE_ZCL_VALUE_CAPACITY");
+        if value_override.is_none() {
             assert!(size_of::<Type>() <= INLINE_VALUE_BUDGET);
-            if RECORDS_CAPACITY <= DEFAULT_RECORD_BUDGET
-                && crate::storage::EXTENSIONS_CAPACITY <= 16
-            {
-                assert!(size_of::<Response>() <= FRAME_BUDGET);
-                assert!(size_of::<Frame<crate::Cluster>>() <= FRAME_BUDGET);
-            }
+        }
+
+        let frame_overrides = [
+            value_override,
+            option_env!("ZIGBEE_ZCL_RECORDS_CAPACITY"),
+            option_env!("ZIGBEE_ZCL_ATTRIBUTE_IDS_CAPACITY"),
+            option_env!("ZIGBEE_ZCL_COMMAND_IDS_CAPACITY"),
+            option_env!("ZIGBEE_ZCL_INDEXES_CAPACITY"),
+            option_env!("ZIGBEE_ZCL_IMAGE_DATA_CAPACITY"),
+            option_env!("ZIGBEE_ZCL_EXTENSIONS_CAPACITY"),
+            option_env!("ZIGBEE_ZCL_REPORTABLE_CHANGE_CAPACITY"),
+        ];
+        if frame_overrides.iter().all(Option::is_none) {
+            assert!(size_of::<Response>() <= FRAME_BUDGET);
+            assert!(size_of::<Frame<crate::Cluster>>() <= FRAME_BUDGET);
         }
     }
 

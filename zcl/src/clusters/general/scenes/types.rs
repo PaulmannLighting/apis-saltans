@@ -40,7 +40,7 @@ impl SceneName {
 
     /// Returns whether the name carries the ZCL string non-value.
     #[must_use]
-    pub fn is_non_value(&self) -> bool {
+    pub const fn is_non_value(&self) -> bool {
         self.0.is_non_value()
     }
 

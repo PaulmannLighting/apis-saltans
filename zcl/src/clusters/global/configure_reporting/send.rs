@@ -236,7 +236,7 @@ zcl_command! {
             pub fn configurations(&self) -> impl Iterator<Item = &AttributeReportingConfiguration> {
                 self.attributes.iter().filter_map(|record| match record {
                     ConfigurationRecord::Send(configuration) => Some(configuration),
-                    _ => None,
+                    ConfigurationRecord::Receive(_) => None,
                 })
             }
         }

@@ -56,7 +56,9 @@ zcl_command! {
                     #[cfg(feature = "alloc")]
                     status.push(AttributeStatus::success());
                     #[cfg(not(feature = "alloc"))]
-                    status.push(AttributeStatus::success()).expect("empty nonzero record storage");
+                    {
+                        status = Records::singleton(AttributeStatus::success());
+                    }
                 }
                 #[cfg(feature = "alloc")]
                 let status = status.into_boxed_slice();
@@ -344,13 +346,13 @@ mod tests {
     #[test]
     fn serde_validates_record_direction_and_reportable_change() {
         const RECEIVE: &str = r#"{"Receive":{"direction":1,"attribute_id":6,"timeout_period":60}}"#;
+        const SEND: &str = r#"{"Send":{"direction":0,"attribute_id":6,"attribute_data_type":33,"minimum_reporting_interval":0,"maximum_reporting_interval":60,"reportable_change":[18,52]}}"#;
         let record: ConfigurationRecord = serde_json::from_str(RECEIVE).unwrap();
         assert_eq!(serde_json::to_string(&record).unwrap(), RECEIVE);
         assert_eq!(record.to_le_stream().collect::<Vec<_>>(), [1, 6, 0, 60, 0]);
         let wrong_direction = RECEIVE.replace(r#""direction":1"#, r#""direction":0"#);
         assert!(serde_json::from_str::<ConfigurationRecord>(&wrong_direction).is_err());
 
-        const SEND: &str = r#"{"Send":{"direction":0,"attribute_id":6,"attribute_data_type":33,"minimum_reporting_interval":0,"maximum_reporting_interval":60,"reportable_change":[18,52]}}"#;
         let record: ConfigurationRecord = serde_json::from_str(SEND).unwrap();
         assert_eq!(serde_json::to_string(&record).unwrap(), SEND);
         assert_eq!(

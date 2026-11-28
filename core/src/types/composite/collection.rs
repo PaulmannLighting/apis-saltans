@@ -295,12 +295,11 @@ impl<'a> Iterator for Elements<'a> {
         if matches!(self.count, 0 | NON_VALUE) {
             return None;
         }
-        let (datatype, payload) = match self.datatype {
-            Some(datatype) => (datatype, self.payload),
-            None => {
-                let (&datatype, payload) = self.payload.split_first()?;
-                (datatype, payload)
-            }
+        let (datatype, payload) = if let Some(datatype) = self.datatype {
+            (datatype, self.payload)
+        } else {
+            let (&datatype, payload) = self.payload.split_first()?;
+            (datatype, payload)
         };
         // Both values were already walked by the validator before comparison.
         let mut reader = ValueReader::new(payload.iter().copied(), None);
@@ -423,6 +422,11 @@ mod tests {
                 0x4c, 2, 0, 1, 0, 0x50, 0x20, 2, 0, 1, 2, 1, 0, 0x50, 0x20, 2, 0, 2, 1,
             ],
         ];
+        const DISTINCT: &[&[u8]] = &[
+            &[0x48, 2, 0, 0x20, 2, 0, 1, 2, 0x20, 2, 0, 2, 1],
+            &[0x51, 2, 0, 0x20, 3, 0, 1, 1, 2, 0x20, 3, 0, 1, 2, 2],
+            &[0x4c, 2, 0, 2, 0, 0x20, 1, 0x10, 1, 2, 0, 0x10, 1, 0x20, 1],
+        ];
         for payload in DUPLICATES {
             let mut stream = payload.iter().copied().chain([0xaa]);
             assert!(Set::from_le_stream(&mut stream).is_none());
@@ -430,11 +434,6 @@ mod tests {
             assert!(Set::try_from(*payload).is_err());
         }
 
-        const DISTINCT: &[&[u8]] = &[
-            &[0x48, 2, 0, 0x20, 2, 0, 1, 2, 0x20, 2, 0, 2, 1],
-            &[0x51, 2, 0, 0x20, 3, 0, 1, 1, 2, 0x20, 3, 0, 1, 2, 2],
-            &[0x4c, 2, 0, 2, 0, 0x20, 1, 0x10, 1, 2, 0, 0x10, 1, 0x20, 1],
-        ];
         for payload in DISTINCT {
             let set = Set::try_from(*payload).unwrap();
             assert!(set.to_le_stream().eq(payload.iter().copied()));

@@ -190,6 +190,13 @@ impl UnsequencedFrame<Payload> {
         Ok(Self::encode_command(command, direction)?)
     }
 
+    #[cfg_attr(
+        feature = "alloc",
+        expect(
+            clippy::unnecessary_wraps,
+            reason = "encoding can exhaust capacity in bounded builds"
+        )
+    )]
     fn encode_command<T>(command: T, direction: Direction) -> Result<Self, CapacityError>
     where
         T: Command + Scoped + ToLeStream,

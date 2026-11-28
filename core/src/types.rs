@@ -521,8 +521,7 @@ mod tests {
         let length = 256_u16;
         #[cfg(not(feature = "alloc"))]
         let length = u16::try_from(crate::constants::ZCL_VALUE_CAPACITY.min(256)).unwrap();
-        let wire = [0x43]
-            .into_iter()
+        let wire = core::iter::once(0x43)
             .chain(length.to_le_bytes())
             .chain(core::iter::repeat_n(0x45, usize::from(length)));
         let mut bytes = wire.clone().chain([0xaa]);
