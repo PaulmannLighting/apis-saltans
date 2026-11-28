@@ -168,6 +168,12 @@ jobs:
       - name: Test ZCL in isolation
         run: cargo test --locked -p apis-saltans-zcl --no-default-features --features "${{ matrix.features }}"
 
+      - name: Test allocator-backed ZCL on a small stack
+        if: matrix.features == ''
+        run: >-
+          cargo test --locked --release -p apis-saltans-zcl --no-default-features
+          storage::tests::decodes_read_responses_with_allocator_backed_storage -- --exact
+
       - name: Check ZCL on bare metal
         run: cargo check --locked -p apis-saltans-zcl --target thumbv7em-none-eabi --no-default-features --features "${{ matrix.features }}"
 
