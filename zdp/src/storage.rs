@@ -7,7 +7,7 @@ use alloc::{boxed::Box, vec, vec::Vec};
 use const_env as _;
 #[cfg(not(feature = "alloc"))]
 use const_env::env_item;
-use zb_core::types::tlv::Tlv;
+use zb_core::types::tlv::{Local, Tlv};
 
 #[cfg(not(feature = "alloc"))]
 pub use self::bounded::{RawList, Stream};
@@ -56,10 +56,10 @@ pub type Owned<T> = Box<T>;
 pub type Owned<T> = T;
 /// Unprefixed TLV vector.
 #[cfg(feature = "alloc")]
-pub type Tlvs = Vec<Tlv>;
+pub type Tlvs<L = Local> = Vec<Tlv<L>>;
 /// Unprefixed bounded TLV vector.
 #[cfg(not(feature = "alloc"))]
-pub type Tlvs = RawList<Tlv, TLV_CAPACITY>;
+pub type Tlvs<L = Local> = RawList<Tlv<L>, TLV_CAPACITY>;
 /// Unprefixed owned TLV slice.
 #[cfg(feature = "alloc")]
 pub type TlvSlice = Box<[Tlv]>;

@@ -1,5 +1,5 @@
 use crate::Status;
-use crate::storage::TlvSlice;
+use crate::tlv::CommandTlvs;
 
 crate::zdp_command! {
     /// Security Set Configuration Response.
@@ -8,9 +8,15 @@ crate::zdp_command! {
     group: Security;
     fields {
         overall_status: u8,
-        tlvs: TlvSlice,
+        tlvs: CommandTlvs<0x8043>,
     }
     getters {
+        /// Return the TLVs decoded in this command's scope.
+        #[must_use]
+        pub const fn tlvs(&self) -> &CommandTlvs<0x8043> {
+            &self.tlvs
+        }
+
         /// Return the overall status of the response.
         ///
         /// # Errors

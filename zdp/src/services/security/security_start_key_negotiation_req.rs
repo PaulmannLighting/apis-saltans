@@ -1,5 +1,5 @@
 use crate::SecurityStartKeyNegotiationRsp;
-use crate::storage::TlvSlice;
+use crate::tlv::CommandTlvs;
 
 crate::zdp_command! {
     /// Security Start Key Negotiation Request.
@@ -8,8 +8,14 @@ crate::zdp_command! {
     group: Security;
     response: SecurityStartKeyNegotiationRsp;
     fields {
-        tlvs: TlvSlice,
+        tlvs: CommandTlvs<0x0040>,
     }
     getters {
+        /// Return the TLVs decoded in this command's scope.
+        #[must_use]
+        pub const fn tlvs(&self) -> &CommandTlvs<0x0040> {
+            &self.tlvs
+        }
+
     }
 }

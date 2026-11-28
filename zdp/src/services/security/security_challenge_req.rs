@@ -1,5 +1,5 @@
 use crate::SecurityChallengeRsp;
-use crate::storage::TlvSlice;
+use crate::tlv::CommandTlvs;
 
 crate::zdp_command! {
     /// Security Challenge Request.
@@ -8,8 +8,14 @@ crate::zdp_command! {
     group: Security;
     response: SecurityChallengeRsp;
     fields {
-        tlvs: TlvSlice,
+        tlvs: CommandTlvs<0x0047>,
     }
     getters {
+        /// Return the TLVs decoded in this command's scope.
+        #[must_use]
+        pub const fn tlvs(&self) -> &CommandTlvs<0x0047> {
+            &self.tlvs
+        }
+
     }
 }

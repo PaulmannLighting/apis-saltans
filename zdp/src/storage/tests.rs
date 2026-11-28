@@ -116,8 +116,10 @@ fn allocating_public_types_remain_compatible() {
     let tlv = Tlv::from_le_stream(TLV.iter().copied()).expect("valid TLV");
     let list: Vec<Tlv> = vec![tlv.clone()];
     assert!(NodeDescReq::new(NETWORK, list).is_some());
-    let slice: Box<[Tlv]> = vec![tlv].into_boxed_slice();
-    let request = SecurityChallengeReq::new(slice);
+    let command_tlv = Tlv::from_le_stream(TLV.iter().copied()).expect("command-scoped TLV");
+    let request = SecurityChallengeReq::new(
+        crate::tlv::CommandTlvs::try_from_iter([command_tlv]).expect("TLVs fit"),
+    );
     let group = crate::Security::SecurityChallengeReq(Box::new(request));
     let _: Box<_> = match group {
         crate::Security::SecurityChallengeReq(value) => value,

@@ -322,3 +322,7 @@ TLV overflow/truncation, command dispatch and conversion, legacy allocating
 types, and independent APS allocation. Bare-metal and feature-tree checks run
 separately from workspace builds to prevent feature unification from concealing
 an accidental allocator dependency.
+
+ZDP commands with locally scoped TLVs use a cluster-typed list. Local tags and
+value lengths are validated against the cluster layout, while global TLVs use
+the shared core codec.

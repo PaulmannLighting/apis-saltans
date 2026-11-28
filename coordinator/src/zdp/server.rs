@@ -437,7 +437,11 @@ impl Server {
             }
             NodeDescAction::RespondWithError(status) => Err(status),
         };
-        let payload = NodeDescRsp::new(nwk_addr_of_interest, node_descriptor, Vec::new());
+        let payload = NodeDescRsp::new(
+            nwk_addr_of_interest,
+            node_descriptor,
+            zb_zdp::tlv::CommandTlvs::default(),
+        );
 
         if let Err(error) = self.respond(seq, node_id, payload).await {
             error!("Failed to send Node_Desc_rsp: {error:?}");

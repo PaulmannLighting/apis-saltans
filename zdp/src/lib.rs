@@ -47,6 +47,7 @@ mod services;
 mod simple_descriptor;
 mod status;
 pub mod storage;
+pub mod tlv;
 
 pub(crate) use self::macros::{zdp_command, zdp_command_enum, zdp_command_group};
 

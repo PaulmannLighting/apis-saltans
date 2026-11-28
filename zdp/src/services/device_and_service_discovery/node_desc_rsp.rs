@@ -5,7 +5,7 @@ use le_stream::ToLeStream;
 use zb_core::node::Descriptor;
 
 use crate::Status;
-use crate::storage::Tlvs;
+use crate::tlv::CommandTlvs;
 
 crate::zdp_command! {
     /// Node Descriptor Response structure.
@@ -15,7 +15,7 @@ crate::zdp_command! {
     fields {
         nwk_addr_of_interest: u16,
         node_descriptor: Result<Descriptor, Result<Status, u8>>,
-        tlvs: Tlvs,
+        tlvs: CommandTlvs<0x8002>,
     }
     constructor {
         /// Creates a new `NodeDescRsp`.
@@ -23,7 +23,7 @@ crate::zdp_command! {
         pub const fn new(
             nwk_addr_of_interest: u16,
             node_descriptor: Result<Descriptor, Status>,
-            tlvs: Tlvs,
+            tlvs: CommandTlvs<0x8002>,
         ) -> Self {
             Self {
                 nwk_addr_of_interest,
@@ -43,7 +43,7 @@ crate::zdp_command! {
         }
 
         /// Returns the descriptor result and TLVs.
-        pub fn into_parts(self) -> (Result<Descriptor, Result<Status, u8>>, Tlvs) {
+        pub fn into_parts(self) -> (Result<Descriptor, Result<Status, u8>>, CommandTlvs<0x8002>) {
             (self.node_descriptor, self.tlvs)
         }
     }
@@ -109,7 +109,7 @@ crate::zdp_command! {
                     Err(status)
                 };
 
-                let tlvs = Tlvs::from_le_stream(&mut bytes)?;
+                let tlvs = CommandTlvs::from_le_stream(&mut bytes)?;
 
                 Some(Self {
                     nwk_addr_of_interest,
@@ -124,7 +124,7 @@ crate::zdp_command! {
                     Chain<<u8 as ToLeStream>::Iter, <u16 as ToLeStream>::Iter>,
                     <Option<Descriptor> as ToLeStream>::Iter,
                 >,
-                <Tlvs as ToLeStream>::Iter,
+                <CommandTlvs<0x8002> as ToLeStream>::Iter,
             >;
 
             fn to_le_stream(self) -> Self::Iter {

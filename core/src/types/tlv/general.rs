@@ -42,6 +42,12 @@ impl General {
         self.typ
     }
 
+    /// Return the TLV value bytes.
+    #[must_use]
+    pub fn payload(&self) -> &[u8] {
+        &self.payload
+    }
+
     /// Return the constituent parts, consuming general TLV.
     #[must_use]
     pub fn into_parts(self) -> (u8, Payload) {
