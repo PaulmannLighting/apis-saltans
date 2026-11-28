@@ -44,7 +44,7 @@ pub use self::api::{
     Scanning, Scenes, SimpleDescriptor, WriteAttributeResult, Zcl, ZclRequest, ZclResponse,
     ZclResponseType, Zdp, ZdpResponse,
 };
-pub use self::config::CoordinatorConfig;
+pub use self::config::{CoordinatorConfig, PeerNameDecoders};
 pub use self::coordinator::Coordinator;
 pub use self::error::{Error, Optional, StatusExt};
 pub use self::event::{

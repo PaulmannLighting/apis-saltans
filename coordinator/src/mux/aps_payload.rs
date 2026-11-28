@@ -4,6 +4,7 @@ use zb_core::{Cluster, Endpoint, Profile};
 use zb_zdp::Command;
 
 pub use self::error::ParseApsPayloadError;
+use crate::PeerNameDecoders;
 
 mod error;
 
@@ -33,6 +34,7 @@ impl ApsPayload {
     pub fn parse<T, K>(
         metadata: &IndicationMetadata<T, K>,
         asdu: Bytes,
+        name_decoders: Option<&dyn PeerNameDecoders>,
     ) -> Result<Self, ParseApsPayloadError> {
         let profile = match metadata.profile() {
             Ok(profile) => profile,
@@ -48,9 +50,23 @@ impl ApsPayload {
             | Profile::HealthCare
             | Profile::RemoteControl => match metadata.cluster() {
                 Ok(Cluster::KeepAlive) => Ok(Self::KeepAlive),
-                _ => ZclFrame::parse(metadata.cluster_id(), asdu.into_iter())
-                    .map(Self::Zcl)
-                    .map_err(ParseApsPayloadError::ParseZclFrameError),
+                cluster => {
+                    let decoder = if matches!(cluster, Ok(Cluster::Groups | Cluster::Scenes)) {
+                        name_decoders.and_then(|decoders| decoders.for_source(metadata.source()))
+                    } else {
+                        None
+                    };
+                    let cluster_id = metadata.cluster_id();
+                    let frame = match decoder {
+                        Some(decoder) => {
+                            ZclFrame::parse_with_name_decoder(cluster_id, asdu.into_iter(), decoder)
+                        }
+                        None => ZclFrame::parse(cluster_id, asdu.into_iter()),
+                    };
+                    frame
+                        .map(Self::Zcl)
+                        .map_err(ParseApsPayloadError::ParseZclFrameError)
+                }
             },
         }
     }

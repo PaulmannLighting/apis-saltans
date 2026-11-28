@@ -1112,6 +1112,11 @@ discovery and snapshot capture, and `Restore` for restoring an offline target. I
 The startup object's existing hardware-event timestamp/key-handle type parameters preserve event
 representations only; hardware capabilities are checked at runtime.
 
+Use `CoordinatorStartup::with_peer_name_decoders` when a peer declares a
+different character encoding for group or scene names. The resolver receives
+the APS source. The coordinator uses UTF-8 for peers without a configured
+decoder and preserves the original octets for configured peers.
+
 The recovery sequence is:
 
 1. Initialize and poll the external driver actor, keeping its hardware network stopped. The old

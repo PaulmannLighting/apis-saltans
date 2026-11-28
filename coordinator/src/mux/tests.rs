@@ -84,6 +84,75 @@ fn keep_alive_routes_only_valid_device_sources_to_application_events() {
 }
 
 #[test]
+fn group_replies_use_the_decoder_for_their_aps_source() {
+    use zb_zcl::NameDecoder;
+    use zb_zcl::groups::ViewGroupResponse;
+
+    use crate::PeerNameDecoders;
+
+    #[derive(Debug)]
+    struct Latin1;
+
+    impl NameDecoder for Latin1 {
+        fn character_count(&self, octets: &[u8]) -> Option<usize> {
+            Some(octets.len())
+        }
+    }
+
+    impl PeerNameDecoders for Latin1 {
+        fn for_source(&self, source: ApsdeSource) -> Option<&dyn NameDecoder> {
+            if source.network_address() == Some(network_address(REMOTE_ADDRESS)) {
+                Some(self)
+            } else {
+                None
+            }
+        }
+    }
+
+    const GROUP_REPLY: &[u8] = &[0x09, ZCL_SEQUENCE, 0x01, 0, 0x34, 0x12, 1, 0xe9];
+    Runtime::new().unwrap().block_on(async {
+        let (mut mux, _aps, mut received, _zdp) = test_mux();
+        let indication = |address| {
+            let metadata = IndicationMetadata {
+                destination: ReceivedDestination::Network {
+                    address: network_address(LOCAL_ADDRESS),
+                    endpoint: individual_endpoint(),
+                },
+                source: ApsdeSource::Network {
+                    address: network_address(address),
+                    endpoint: individual_endpoint(),
+                },
+                profile_id: Profile::ZigbeeHomeAutomation.as_u16(),
+                cluster_id: Cluster::Groups.as_u16(),
+                status: IndicationStatus::success(),
+                security: Security::<()>::Unsecured,
+                link_quality: LINK_QUALITY,
+                rx_time: RX_TIME,
+            };
+            DataIndication::new(metadata, Bytes::from_static(GROUP_REPLY))
+        };
+
+        mux.handle_data_indication(indication(REMOTE_ADDRESS), false)
+            .await;
+        assert!(received.try_recv().is_err());
+
+        mux.name_decoders = Some(Box::new(Latin1));
+        mux.handle_data_indication(indication(LOCAL_ADDRESS), false)
+            .await;
+        assert!(received.try_recv().is_err());
+
+        mux.handle_data_indication(indication(REMOTE_ADDRESS), false)
+            .await;
+        let zcl::Message::Received { indication } = received.try_recv().unwrap() else {
+            panic!("expected a ZCL indication");
+        };
+        let (_, frame) = indication.into_parts();
+        let response = ViewGroupResponse::try_from(frame.into_payload()).unwrap();
+        assert_eq!(response.group_name().as_bytes(), [0xe9]);
+    });
+}
+
+#[test]
 fn timestamps_zcl_indication_before_waiting_for_actor_capacity() {
     Runtime::new()
         .expect("runtime must be available")

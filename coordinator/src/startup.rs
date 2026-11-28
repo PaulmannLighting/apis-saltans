@@ -6,7 +6,8 @@ use zb_hw::NcpHandle;
 
 use crate::{
     Backup, BackupCapabilities, Coordinator, CoordinatorConfig, CoordinatorRuntime, Error, Event,
-    HardwareError, HardwareOperation, NetworkBackup, Restore, RestoreOptions, RestoreReport,
+    HardwareError, HardwareOperation, NetworkBackup, PeerNameDecoders, Restore, RestoreOptions,
+    RestoreReport,
 };
 
 /// Owns coordinator startup inputs before protocol actors are created.
@@ -41,6 +42,7 @@ pub struct CoordinatorStartup<T = (), K = ()> {
     hw_events: Receiver<zb_hw::Event<T, K>>,
     events_out: Sender<Event>,
     config: CoordinatorConfig,
+    name_decoders: Option<Box<dyn PeerNameDecoders>>,
     restore_incomplete: bool,
 }
 
@@ -64,8 +66,17 @@ where
             hw_events,
             events_out,
             config,
+            name_decoders: None,
             restore_incomplete: false,
         }
+    }
+
+    /// Supplies character decoders for incoming group and scene names from specific peers.
+    ///
+    /// Peers without a configured decoder use UTF-8.
+    pub fn with_peer_name_decoders(mut self, decoders: Box<dyn PeerNameDecoders>) -> Self {
+        self.name_decoders = Some(decoders);
+        self
     }
 
     /// Consume the prepared inputs and start a coordinator with an owning runtime handle.
@@ -80,12 +91,13 @@ where
         if self.restore_incomplete {
             return Err(Error::RestoreIncomplete);
         }
-        Ok(Coordinator::start_managed(
+        Ok(Coordinator::start_managed_with_name_decoders(
             self.ncp,
             self.descriptor,
             self.hw_events,
             self.events_out,
             self.config,
+            self.name_decoders,
         )?)
     }
 

@@ -1,9 +1,12 @@
 //! Runtime-selectable coordinator settings.
 
+use std::fmt::Debug;
 use std::num::{NonZero, NonZeroUsize};
 use std::time::Duration;
 
 use const_env::env_lit;
+use zb_aps::apsde::Source;
+use zb_zcl::NameDecoder;
 
 use crate::correlation::PROTOCOL_RESPONSE_TIMEOUT;
 use crate::{DEFAULT_OTA_UPDATE_TASK_LIMIT, MPSC_CHANNEL_SIZE};
@@ -20,6 +23,15 @@ const CONFIRMATION_TIMEOUT_SECS: NonZero<u64> = NonZero::new(env_lit!(
 /// defaults to 30 seconds and must be greater than zero.
 pub const DEFAULT_CONFIRMATION_TIMEOUT: Duration =
     Duration::from_secs(CONFIRMATION_TIMEOUT_SECS.get());
+
+/// Supplies decoders for peers that declare a different encoding for group and scene names.
+pub trait PeerNameDecoders
+where
+    Self: Debug + Send + Sync,
+{
+    /// Returns the decoder for this APS source, or `None` to use UTF-8.
+    fn for_source(&self, source: Source) -> Option<&dyn NameDecoder>;
+}
 
 /// Settings fixed for the lifetime of one coordinator runtime.
 ///
