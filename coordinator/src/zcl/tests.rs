@@ -486,6 +486,60 @@ fn unrelated_reports_preserve_pending_responses_and_reach_normal_routing() {
 }
 
 #[test]
+fn read_attributes_only_completes_for_an_ordered_prefix_of_requested_ids() {
+    use zb_zcl::global::read_attributes::{Command, Response};
+
+    const HEADER: [u8; 3] = [0x18, TRANSACTION_SEQUENCE, 0x01];
+    const FIRST: [u8; 3] = [0x34, 0x12, 0x86];
+    const SECOND: [u8; 3] = [0x78, 0x56, 0x89];
+    const OTHER: [u8; 3] = [0xcd, 0xab, 0x86];
+
+    let request = UnsequencedFrame::from_command(Command::new(Box::new([0x1234, 0x5678, 0x1234])));
+    let indication = |records: &[[u8; 3]]| {
+        let bytes: Vec<_> = HEADER
+            .into_iter()
+            .chain(records.iter().flatten().copied())
+            .collect();
+        incoming_frame(&bytes)
+    };
+
+    for valid in [&[][..], &[FIRST, SECOND], &[FIRST, SECOND, FIRST]] {
+        for expectation in [
+            ResponseExpectation::for_request::<Command>(),
+            ResponseExpectation::for_encoded::<Response>(&request),
+        ] {
+            let (mut transceiver, mut events) = unstarted_transceiver();
+            let good = indication(valid);
+            let key = ZclKey::from_indication(&good).unwrap();
+            let (_, _, mut receiver) = transceiver
+                .responses
+                .registry()
+                .try_register_with_metadata(|_| Ok(key), expectation.with_request_records(&request))
+                .unwrap();
+
+            for invalid in [
+                &[OTHER][..],
+                &[SECOND, FIRST],
+                &[FIRST, FIRST],
+                &[FIRST, SECOND, FIRST, FIRST],
+            ] {
+                transceiver.handle_message_received(indication(invalid));
+                assert!(matches!(receiver.try_recv(), Err(TryRecvError::Empty)));
+                assert!(matches!(events.try_recv(), Ok(Event::Zcl { .. })));
+            }
+            transceiver.handle_message_received(good);
+            assert!(matches!(
+                receiver.try_recv(),
+                Ok(Ok(Cluster::Global(
+                    zb_zcl::global::Command::ReadAttributesResponse(_)
+                )))
+            ));
+            assert!(transceiver.responses.registry().metadata(key).is_none());
+        }
+    }
+}
+
+#[test]
 fn reporting_configuration_only_completes_for_the_requested_records() {
     use zb_zcl::global::read_reporting_configuration::{Command, Record, Response};
 

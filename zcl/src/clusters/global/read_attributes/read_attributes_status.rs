@@ -29,7 +29,13 @@ struct StatusFields {
 }
 
 impl ReadAttributesStatus {
-    /// Returns the attribute ID.
+    /// Return the attribute identifier.
+    #[must_use]
+    pub const fn attribute_id(&self) -> u16 {
+        self.attribute_id
+    }
+
+    /// Return the attribute identifier and the value or failure status.
     pub fn into_parts(self) -> (u16, Result<Type, Result<Status, u8>>) {
         (self.attribute_id, self.data.map(Type::from))
     }

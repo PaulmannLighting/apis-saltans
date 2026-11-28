@@ -6,7 +6,7 @@ use bytes::Bytes;
 use le_stream::FromLeStream;
 use zb_core::ExpectResponse;
 use zb_zcl::global::default_response::DefaultResponse;
-use zb_zcl::global::read_reporting_configuration;
+use zb_zcl::global::{read_attributes, read_reporting_configuration};
 use zb_zcl::{
     Cluster, Command, Frame, Header, Scope, Status, UnsequencedFrame, ZclResponseType, global,
 };
@@ -20,7 +20,15 @@ type ReportingRecordKey = (u8, u16);
 #[derive(Debug)]
 pub struct ResponseExpectation {
     contract: Box<dyn ResponseContract>,
-    reporting_records: Option<Vec<ReportingRecordKey>>,
+    request_records: Option<RequestRecords>,
+}
+
+/// Record identity needed to correlate selected global requests.
+#[derive(Debug)]
+enum RequestRecords {
+    ReadAttributes(Option<Box<[u16]>>),
+
+    ReadReportingConfiguration(Vec<ReportingRecordKey>),
 }
 
 /// Object-safe classification shared by typed and encoded response contracts.
@@ -85,7 +93,7 @@ impl ResponseExpectation {
                 response: PhantomData,
                 request_command_id: C::ID,
             }),
-            reporting_records: None,
+            request_records: None,
         }
     }
 
@@ -101,55 +109,82 @@ impl ResponseExpectation {
                 response: PhantomData,
                 request_command_id: request.header().command_id(),
             }),
-            reporting_records: None,
+            request_records: None,
         }
     }
 
-    /// Retain the direction and attribute ID of each requested reporting record.
+    /// Retain the record identifiers needed to match a global command's response.
     pub(in crate::zcl) fn with_request_records(
         mut self,
         request: &UnsequencedFrame<Bytes>,
     ) -> Self {
         let header = request.header();
-        if header.control().typ() == Ok(Scope::Global)
-            && header.command_id() == read_reporting_configuration::Command::ID
-        {
-            // A malformed raw request can still receive a Default Response. An empty expected
-            // list prevents a reporting response from matching it.
-            let records = read_reporting_configuration::Command::from_le_stream(
-                request.payload().iter().copied(),
-            );
-            self.reporting_records = Some(records.map_or_else(Vec::new, |command| {
-                sorted_reporting_keys(
-                    command
-                        .records()
-                        .iter()
-                        .map(|record| (record.direction(), record.attribute_id())),
-                )
-            }));
+        if header.control().typ() != Ok(Scope::Global) {
+            return self;
         }
+        let bytes = request.payload().iter().copied();
+        // Malformed raw requests can still receive a Default Response.
+        self.request_records = match header.command_id() {
+            read_attributes::Command::ID => Some(RequestRecords::ReadAttributes(
+                read_attributes::Command::from_le_stream(bytes)
+                    .map(|command| Box::from(command.attribute_ids())),
+            )),
+            read_reporting_configuration::Command::ID => {
+                let records = read_reporting_configuration::Command::from_le_stream(bytes);
+                Some(RequestRecords::ReadReportingConfiguration(
+                    records.map_or_else(Vec::new, |command| {
+                        sorted_reporting_keys(
+                            command
+                                .records()
+                                .iter()
+                                .map(|record| (record.direction(), record.attribute_id())),
+                        )
+                    }),
+                ))
+            }
+            _ => None,
+        };
         self
     }
 
     /// Classify a response using the stored request contract.
     pub(crate) fn classify(&self, frame: &Frame<Cluster>) -> ResponseMatch {
         let classification = self.contract.classify(frame);
-        if let (
-            ResponseMatch::Expected,
-            Some(expected),
-            Cluster::Global(global::Command::ReadReportingConfigurationResponse(response)),
-        ) = (classification, &self.reporting_records, frame.payload())
-            && (response.records().len() != expected.len()
-                || sorted_reporting_keys(
-                    response
-                        .records()
-                        .iter()
-                        .map(|record| (record.direction(), record.attribute_id())),
-                ) != *expected)
-        {
-            return ResponseMatch::Unrelated;
+        if classification != ResponseMatch::Expected {
+            return classification;
         }
-        classification
+
+        let records_match = match (&self.request_records, frame.payload()) {
+            (
+                Some(RequestRecords::ReadAttributes(expected)),
+                Cluster::Global(global::Command::ReadAttributesResponse(response)),
+            ) => expected.as_ref().is_some_and(|ids| {
+                // A peer may stop after any record if the next record cannot fit.
+                response
+                    .records()
+                    .iter()
+                    .map(read_attributes::ReadAttributesStatus::attribute_id)
+                    .eq(ids.iter().copied().take(response.records().len()))
+            }),
+            (
+                Some(RequestRecords::ReadReportingConfiguration(expected)),
+                Cluster::Global(global::Command::ReadReportingConfigurationResponse(response)),
+            ) => {
+                response.records().len() == expected.len()
+                    && sorted_reporting_keys(
+                        response
+                            .records()
+                            .iter()
+                            .map(|record| (record.direction(), record.attribute_id())),
+                    ) == *expected
+            }
+            _ => true,
+        };
+        if records_match {
+            ResponseMatch::Expected
+        } else {
+            ResponseMatch::Unrelated
+        }
     }
 }
 
@@ -351,6 +386,22 @@ mod tests {
             expectation.classify(&Frame::parse(CLUSTER_ID, DEFAULT.into_iter()).unwrap()),
             ResponseMatch::UnexpectedDefault(REQUEST_ID)
         );
+    }
+
+    #[test]
+    fn malformed_read_attributes_request_only_matches_the_default_error() {
+        const CLUSTER_ID: u16 = 0x0006;
+        const REQUEST_ID: u8 = read_attributes::Command::ID;
+        const EMPTY_REPLY: [u8; 3] = [0x18, SEQUENCE, 0x01];
+        const DEFAULT_REPLY: [u8; 5] = [0x18, SEQUENCE, 0x0b, REQUEST_ID, 0x80];
+
+        let request = encoded_request(REQUEST_ID);
+        let expectation = ResponseExpectation::for_encoded::<ReadOrDefault>(&request)
+            .with_request_records(&request);
+        let reply = Frame::parse(CLUSTER_ID, EMPTY_REPLY.into_iter()).unwrap();
+        assert_eq!(expectation.classify(&reply), ResponseMatch::Unrelated);
+        let default = Frame::parse(CLUSTER_ID, DEFAULT_REPLY.into_iter()).unwrap();
+        assert_eq!(expectation.classify(&default), ResponseMatch::Expected);
     }
 
     #[test]
