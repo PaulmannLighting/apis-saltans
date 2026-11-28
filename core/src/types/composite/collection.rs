@@ -1,5 +1,7 @@
 #[cfg(feature = "alloc")]
 use alloc::{borrow::Cow, collections::BTreeSet, vec::Vec};
+use core::cmp::Ordering;
+use core::hash::{Hash, Hasher};
 
 use le_stream::{FromLeStream, ToLeStream};
 
@@ -15,13 +17,15 @@ const BOOLEAN: u8 = 0x10;
 const SHORT_STRING_LENGTH: u8 = u8::MAX;
 const NON_VALUE: u16 = u16::MAX;
 const MAX_DEPTH: u8 = 15;
+const FLOAT_SIGN_BIT: u8 = 0x80;
+const ZERO_FLOAT_BYTES: [u8; size_of::<f64>()] = [0; size_of::<f64>()];
 
 macro_rules! collection {
     ($(#[$doc:meta])* $name:ident, $tag:ident, $count_offset:expr) => {
         $(#[$doc])*
         #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize),
             serde(try_from = "ValueBytes", into = "ValueBytes"))]
-        #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+        #[derive(Clone, Debug)]
         pub struct $name(ValueBytes);
 
         impl $name {
@@ -103,12 +107,14 @@ macro_rules! collection {
 
 collection!(
     /// An ordered sequence whose elements all have the same ZCL datatype.
+    #[derive(Eq, Hash, Ord, PartialEq, PartialOrd)]
     Array,
     ARRAY,
     1
 );
 collection!(
     /// An ordered sequence of individually typed ZCL elements.
+    #[derive(Eq, Hash, Ord, PartialEq, PartialOrd)]
     Structure,
     STRUCTURE,
     0
@@ -121,10 +127,46 @@ collection!(
 );
 collection!(
     /// An unordered collection that permits repeated elements of one ZCL datatype.
+    #[derive(Eq, Hash, Ord, PartialEq, PartialOrd)]
     Bag,
     BAG,
     1
 );
+
+impl Set {
+    fn semantic_key(&self) -> ValueBytes {
+        canonical_key(SET, self.as_bytes()).expect("validated Set has a canonical encoding")
+    }
+}
+
+impl PartialEq for Set {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_bytes() == other.as_bytes() || self.semantic_key() == other.semantic_key()
+    }
+}
+
+impl Eq for Set {}
+
+impl PartialOrd for Set {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Set {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.semantic_key().cmp(&other.semantic_key())
+    }
+}
+
+impl Hash for Set {
+    fn hash<H>(&self, state: &mut H)
+    where
+        H: Hasher,
+    {
+        self.semantic_key().hash(state);
+    }
+}
 
 struct ValueReader<'a, I> {
     bytes: I,
@@ -205,6 +247,8 @@ where
         if depth == MAX_DEPTH {
             return None;
         }
+        #[cfg(not(feature = "alloc"))]
+        let header_start = self.position;
         let datatype = self.byte()?;
         let count = self.word()?;
         if count == NON_VALUE || count == 0 {
@@ -214,57 +258,46 @@ where
             return (kind != SET || count == 1).then_some(());
         }
 
-        #[cfg(not(feature = "alloc"))]
-        let elements_start = self.position;
         #[cfg(feature = "alloc")]
         let mut seen = BTreeSet::new();
         for _ in 0..count {
+            #[cfg(feature = "alloc")]
             let start = self.position;
             self.value(datatype, depth + 1)?;
+            #[cfg(feature = "alloc")]
             if let Some(encoded) = self.encoded.filter(|_| kind == SET) {
                 let value = encoded.get(start..self.position)?;
-                #[cfg(feature = "alloc")]
-                {
-                    let key = if is_collection(datatype) {
-                        Cow::Owned(canonical_key(datatype, value)?)
-                    } else {
-                        Cow::Borrowed(value)
-                    };
-                    if !seen.insert(key) {
-                        return None;
-                    }
+                let key = if is_collection(datatype) || is_negative_zero(datatype, value) {
+                    Cow::Owned(canonical_key(datatype, value)?)
+                } else {
+                    Cow::Borrowed(value)
+                };
+                if !seen.insert(key) {
+                    return None;
                 }
-                #[cfg(not(feature = "alloc"))]
-                {
-                    let previous = encoded.get(elements_start..start)?;
-                    if contains(previous, value, datatype, depth + 1)? {
-                        return None;
-                    }
+            }
+        }
+        #[cfg(not(feature = "alloc"))]
+        if let Some(encoded) = self.encoded.filter(|_| kind == SET) {
+            let key = canonical_key(SET, encoded.get(header_start..self.position)?)?;
+            let mut elements = Elements::new(SET, key.as_slice())?;
+            let (_, first) = elements.next()?;
+            let mut previous = first;
+            for (_, next) in elements {
+                if previous == next {
+                    return None;
                 }
+                previous = next;
             }
         }
         Some(())
     }
 }
 
-#[cfg(not(feature = "alloc"))]
-fn contains(previous: &[u8], value: &[u8], datatype: u8, depth: u8) -> Option<bool> {
-    let mut reader = ValueReader::new(previous.iter().copied(), None);
-    while reader.position < previous.len() {
-        let start = reader.position;
-        reader.value(datatype, depth)?;
-        if equivalent(datatype, previous.get(start..reader.position)?, value) {
-            return Some(true);
-        }
-    }
-    Some(false)
-}
-
 const fn is_collection(datatype: u8) -> bool {
     matches!(datatype, ARRAY | STRUCTURE | SET | BAG)
 }
 
-#[derive(Clone)]
 struct Elements<'a> {
     datatype: Option<u8>,
     count: u16,
@@ -311,87 +344,111 @@ impl<'a> Iterator for Elements<'a> {
     }
 }
 
-#[cfg(not(feature = "alloc"))]
-fn equivalent(datatype: u8, left: &[u8], right: &[u8]) -> bool {
-    if left == right {
-        return true;
-    }
-    if !is_collection(datatype) {
-        return false;
-    }
-    let (Some(left), Some(mut right)) = (
-        Elements::new(datatype, left),
-        Elements::new(datatype, right),
-    ) else {
-        return false;
-    };
-    if left.datatype != right.datatype || left.count != right.count {
-        return false;
-    }
-    match datatype {
-        SET => left
-            .into_iter()
-            .all(|element| right.clone().any(|other| equal_elements(element, other))),
-        BAG => left.clone().all(|element| {
-            let matches = |other| equal_elements(element, other);
-            left.clone().filter(|&other| matches(other)).count()
-                == right.clone().filter(|&other| matches(other)).count()
-        }),
-        _ => left.into_iter().all(|element| {
-            right
-                .next()
-                .is_some_and(|other| equal_elements(element, other))
-        }),
-    }
+fn is_negative_zero(datatype: u8, payload: &[u8]) -> bool {
+    matches!(datatype, 0x38..=0x3a)
+        && payload.split_last().is_some_and(|(&sign, rest)| {
+            sign == FLOAT_SIGN_BIT && rest.iter().all(|&byte| byte == 0)
+        })
 }
 
-#[cfg(not(feature = "alloc"))]
-fn equal_elements(left: (u8, &[u8]), right: (u8, &[u8])) -> bool {
-    left.0 == right.0 && equivalent(left.0, left.1, right.1)
-}
-
-#[cfg(feature = "alloc")]
-fn canonical_key(datatype: u8, payload: &[u8]) -> Option<Vec<u8>> {
-    let mut key = Vec::with_capacity(payload.len());
+fn canonical_key(datatype: u8, payload: &[u8]) -> Option<ValueBytes> {
+    #[cfg(feature = "alloc")]
+    let mut key = ValueBytes::with_capacity(payload.len());
+    #[cfg(not(feature = "alloc"))]
+    let mut key = ValueBytes::new();
     append_canonical(datatype, payload, &mut key)?;
     Some(key)
 }
 
-#[cfg(feature = "alloc")]
-fn append_canonical(datatype: u8, payload: &[u8], key: &mut Vec<u8>) -> Option<()> {
+#[cfg_attr(
+    feature = "alloc",
+    expect(
+        clippy::unnecessary_wraps,
+        reason = "bounded key storage can run out of space"
+    )
+)]
+fn extend_key(key: &mut ValueBytes, bytes: &[u8]) -> Option<()> {
+    #[cfg(feature = "alloc")]
+    {
+        key.extend_from_slice(bytes);
+        Some(())
+    }
+    #[cfg(not(feature = "alloc"))]
+    {
+        key.extend_from_slice(bytes).ok()
+    }
+}
+
+fn append_canonical(datatype: u8, payload: &[u8], key: &mut ValueBytes) -> Option<()> {
     if !is_collection(datatype) {
-        key.extend_from_slice(payload);
-        return Some(());
+        let bytes = if is_negative_zero(datatype, payload) {
+            ZERO_FLOAT_BYTES.get(..payload.len())?
+        } else {
+            payload
+        };
+        return extend_key(key, bytes);
     }
 
     let elements = Elements::new(datatype, payload)?;
     let header_len = payload.len() - elements.payload.len();
-    key.extend_from_slice(&payload[..header_len]);
+    extend_key(key, &payload[..header_len])?;
     if matches!(elements.count, 0 | NON_VALUE) || elements.datatype == Some(NO_DATA) {
         return Some(());
     }
 
     if matches!(datatype, SET | BAG) {
-        // Sort references to canonical encodings and preserve the original wire ordering.
-        let mut encoded = Vec::with_capacity(elements.payload.len());
-        let mut ranges = Vec::with_capacity(usize::from(elements.count));
-        for (datatype, payload) in elements {
-            let start = encoded.len();
-            append_canonical(datatype, payload, &mut encoded)?;
-            ranges.push(start..encoded.len());
+        return append_unordered(elements, key);
+    }
+
+    let structure = datatype == STRUCTURE;
+    for (datatype, payload) in elements {
+        if structure {
+            push(key, datatype)?;
         }
-        ranges.sort_unstable_by(|left, right| encoded[left.clone()].cmp(&encoded[right.clone()]));
-        for range in ranges {
-            key.extend_from_slice(&encoded[range]);
-        }
-    } else {
-        let structure = datatype == STRUCTURE;
-        for (datatype, payload) in elements {
-            if structure {
-                key.push(datatype);
+        append_canonical(datatype, payload, key)?;
+    }
+    Some(())
+}
+
+#[cfg(feature = "alloc")]
+fn append_unordered(elements: Elements<'_>, key: &mut ValueBytes) -> Option<()> {
+    // Sort references to canonical encodings and preserve the original wire ordering.
+    let mut encoded = Vec::with_capacity(elements.payload.len());
+    let mut ranges = Vec::with_capacity(usize::from(elements.count));
+    for (datatype, payload) in elements {
+        let start = encoded.len();
+        append_canonical(datatype, payload, &mut encoded)?;
+        ranges.push(start..encoded.len());
+    }
+    ranges.sort_unstable_by(|left, right| encoded[left.clone()].cmp(&encoded[right.clone()]));
+    for range in ranges {
+        key.extend_from_slice(&encoded[range]);
+    }
+    Some(())
+}
+
+#[cfg(not(feature = "alloc"))]
+fn append_unordered(elements: Elements<'_>, key: &mut ValueBytes) -> Option<()> {
+    let start = key.len();
+    for (datatype, payload) in elements {
+        let new_value_start = key.len();
+        append_canonical(datatype, payload, key)?;
+        let new_value = &key[new_value_start..];
+        let width = new_value.len();
+
+        // The key already contains a sorted prefix. Insert the new value there
+        // without allocating another buffer or changing the original wire bytes.
+        let sorted = &key[start..new_value_start];
+        let mut reader = ValueReader::new(sorted.iter().copied(), None);
+        let mut index = 0;
+        while index < sorted.len() {
+            reader.value(datatype, 0)?;
+            if &sorted[index..reader.position] > new_value {
+                break;
             }
-            append_canonical(datatype, payload, key)?;
+            index = reader.position;
         }
+        key[start + index..].rotate_right(width);
     }
     Some(())
 }
@@ -486,6 +543,50 @@ mod tests {
             let set = Set::try_from(*payload).unwrap();
             assert!(set.to_le_stream().eq(payload.iter().copied()));
         }
+    }
+
+    #[test]
+    fn floating_point_sets_reject_duplicate_signed_zeroes() {
+        for (datatype, width) in [(0x38, 2), (0x39, 4), (0x3a, 8)] {
+            let duplicate = [datatype, 2, 0]
+                .into_iter()
+                .chain(core::iter::repeat_n(0, 2 * width - 1))
+                .chain([super::FLOAT_SIGN_BIT]);
+            assert!(Set::from_le_stream_exact(duplicate).is_err());
+
+            let positive = [datatype, 1, 0]
+                .into_iter()
+                .chain(core::iter::repeat_n(0, width));
+            let negative = [datatype, 1, 0]
+                .into_iter()
+                .chain(core::iter::repeat_n(0, width - 1))
+                .chain([super::FLOAT_SIGN_BIT]);
+            let positive = Set::from_le_stream_exact(positive).unwrap();
+            let negative = Set::from_le_stream_exact(negative.clone()).unwrap();
+            assert_eq!(positive, negative);
+            assert!(
+                negative
+                    .to_le_stream()
+                    .last()
+                    .is_some_and(|byte| byte == super::FLOAT_SIGN_BIT)
+            );
+        }
+    }
+
+    #[test]
+    fn set_equality_ordering_and_hash_ignore_wire_order() {
+        extern crate std;
+
+        use core::hash::{BuildHasher, BuildHasherDefault};
+        use std::hash::DefaultHasher;
+
+        let a = Set::try_from([0x20, 2, 0, 12, 34].as_slice()).unwrap();
+        let b = Set::try_from([0x20, 2, 0, 34, 12].as_slice()).unwrap();
+        assert_eq!(a, b);
+        assert!(a.cmp(&b).is_eq());
+        let hasher = BuildHasherDefault::<DefaultHasher>::default();
+        assert_eq!(hasher.hash_one(&a), hasher.hash_one(&b));
+        assert_ne!(a.as_bytes(), b.as_bytes());
     }
 
     #[cfg(feature = "alloc")]
