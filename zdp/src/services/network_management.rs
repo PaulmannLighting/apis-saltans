@@ -7,7 +7,7 @@ pub use self::mgmt_leave_rsp::MgmtLeaveRsp;
 pub use self::mgmt_lqi_req::MgmtLqiReq;
 pub use self::mgmt_lqi_rsp::{MgmtLqiRsp, MgmtLqiRspPayload};
 pub use self::mgmt_nwk_beacon_survey_req::MgmtNwkBeaconSurveyReq;
-pub use self::mgmt_nwk_beacon_survey_rsp::MgmtNwkBeaconSurveyRsp;
+pub use self::mgmt_nwk_beacon_survey_rsp::{BeaconSurveyResponder, MgmtNwkBeaconSurveyRsp};
 pub use self::mgmt_nwk_enhanced_update_notify::MgmtNwkEnhancedUpdateNotify;
 pub use self::mgmt_nwk_enhanced_update_req::{
     EnhancedNwkUpdateParameters, MgmtNwkEnhancedUpdateReq,

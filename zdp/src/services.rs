@@ -15,11 +15,11 @@ pub use self::device_and_service_discovery::{
     RequestType, SimpleDescReq, SimpleDescRsp, SystemServerDiscoveryReq, SystemServerDiscoveryRsp,
 };
 pub use self::network_management::{
-    EnhancedNwkUpdateParameters, InvalidScanCount, JoiningPolicy, LeaveReqFlags, MgmtBindReq,
-    MgmtBindRsp, MgmtBindRspPayload, MgmtLeaveReq, MgmtLeaveRsp, MgmtLqiReq, MgmtLqiRsp,
-    MgmtLqiRspPayload, MgmtNwkBeaconSurveyReq, MgmtNwkBeaconSurveyRsp, MgmtNwkEnhancedUpdateNotify,
-    MgmtNwkEnhancedUpdateReq, MgmtNwkIeeeJoiningListReq, MgmtNwkIeeeJoiningListRsp,
-    MgmtNwkIeeeJoiningListRspEntries, MgmtNwkIeeeJoiningListRspPayload,
+    BeaconSurveyResponder, EnhancedNwkUpdateParameters, InvalidScanCount, JoiningPolicy,
+    LeaveReqFlags, MgmtBindReq, MgmtBindRsp, MgmtBindRspPayload, MgmtLeaveReq, MgmtLeaveRsp,
+    MgmtLqiReq, MgmtLqiRsp, MgmtLqiRspPayload, MgmtNwkBeaconSurveyReq, MgmtNwkBeaconSurveyRsp,
+    MgmtNwkEnhancedUpdateNotify, MgmtNwkEnhancedUpdateReq, MgmtNwkIeeeJoiningListReq,
+    MgmtNwkIeeeJoiningListRsp, MgmtNwkIeeeJoiningListRspEntries, MgmtNwkIeeeJoiningListRspPayload,
     MgmtNwkUnsolicitedEnhancedUpdateNotify, MgmtNwkUpdateNotify, MgmtNwkUpdateReq,
     MgmtPermitJoiningReq, MgmtPermitJoiningRsp, MgmtRtgReq, MgmtRtgRsp, MgmtRtgRspPayload,
     NetworkManagement, PermitDuration, ReservedScanDuration, ScanDuration,
