@@ -46,6 +46,13 @@ pub enum ConfigurationError {
     Capacity(#[from] CapacityError),
 }
 
+#[cfg_attr(
+    not(feature = "alloc"),
+    expect(
+        clippy::panic_in_result_fn,
+        reason = "the legacy error only represents capacity; public callers can use try_into_configuration"
+    )
+)]
 #[track_caller]
 fn into_configuration(result: CheckedConfigurationResult) -> ConfigurationResult {
     match result {

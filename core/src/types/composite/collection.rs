@@ -121,6 +121,8 @@ collection!(
 );
 collection!(
     /// An unordered collection of distinct elements of a single ZCL datatype.
+    ///
+    /// Equality, ordering, and hashing use element values. Wire encoding preserves the input order.
     Set,
     SET,
     1
@@ -562,14 +564,9 @@ mod tests {
                 .chain(core::iter::repeat_n(0, width - 1))
                 .chain([super::FLOAT_SIGN_BIT]);
             let positive = Set::from_le_stream_exact(positive).unwrap();
-            let negative = Set::from_le_stream_exact(negative.clone()).unwrap();
-            assert_eq!(positive, negative);
-            assert!(
-                negative
-                    .to_le_stream()
-                    .last()
-                    .is_some_and(|byte| byte == super::FLOAT_SIGN_BIT)
-            );
+            let negative_value = Set::from_le_stream_exact(negative.clone()).unwrap();
+            assert_eq!(positive, negative_value);
+            assert!(negative_value.to_le_stream().eq(negative));
         }
     }
 

@@ -248,18 +248,16 @@ mod tests {
     #[test]
     fn empty_configuration_is_rejected_by_constructors_and_wire_decoders() {
         use super::EmptyConfiguration;
+        use crate::storage::test_records;
 
-        assert_eq!(Send::try_new(Default::default()), Err(EmptyConfiguration));
+        assert_eq!(Send::try_new(test_records([])), Err(EmptyConfiguration));
+        assert_eq!(Receive::try_new(test_records([])), Err(EmptyConfiguration));
         assert_eq!(
-            Receive::try_new(Default::default()),
+            Send::try_from_records(test_records([])),
             Err(EmptyConfiguration)
         );
         assert_eq!(
-            Send::try_from_records(Default::default()),
-            Err(EmptyConfiguration)
-        );
-        assert_eq!(
-            Receive::try_from_records(Default::default()),
+            Receive::try_from_records(test_records([])),
             Err(EmptyConfiguration)
         );
         assert!(Send::from_le_stream(core::iter::empty()).is_none());

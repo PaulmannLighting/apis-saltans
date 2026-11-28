@@ -326,6 +326,13 @@ cluster. Supply every preceding attribute in the cluster's ZCL field order
 when including a later attribute such as Color Control's color temperature.
 Only trailing attributes can be omitted within a field set.
 
+For Groups and Scenes, `Frame::parse` checks the default UTF-8 encoding and
+the 16-character name limit. When a peer declares a different encoding, use
+`Frame::parse_with_encoded_names` and check the name length after decoding.
+
+Scene constructors accept the legacy short string in const contexts. Use
+`new_with_name` with a `SceneName` to construct scenes with longer UTF-8 encodings.
+
 ### Fallible bounded APIs
 
 - `UnsequencedFrame::<storage::Payload>::try_from_command(command)` checks the
@@ -393,7 +400,3 @@ powers, and rounding on targets without standard-library math.
 
 CI checks `alloc`/`serde` combinations, bare-metal builds, target dependency
 features, smaller capacities, and independently enabled APS allocation.
-
-For Groups and Scenes, `Frame::parse` checks the default UTF-8 encoding and
-the 16-character name limit. When a peer declares a different encoding, use
-`Frame::parse_with_encoded_names` and check the name length after decoding.

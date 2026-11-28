@@ -93,6 +93,10 @@ fn focus_scene_has_one_wire_field_set_per_cluster() {
 }
 
 #[test]
+#[expect(
+    clippy::default_trait_access,
+    reason = "the unqualified default checks that legacy callers still get type inference"
+)]
 fn short_scene_constructors_accept_const_and_inferred_inputs() {
     const fn short_scene(name: String<16>, fields: ExtensionFieldSets) -> SceneData {
         SceneData::new(Uint16::new(0), name, fields)
@@ -106,7 +110,7 @@ fn short_scene_constructors_accept_const_and_inferred_inputs() {
     }
 
     let fields = ExtensionFieldSets::try_from_iter([]).unwrap();
-    let scene = short_scene(Default::default(), fields.clone());
+    let scene = short_scene(String::default(), fields.clone());
     let inferred = SceneData::new(Uint16::new(0), Default::default(), fields.clone());
     let full = SceneData::new_with_name(
         Uint16::new(0),
@@ -115,13 +119,14 @@ fn short_scene_constructors_accept_const_and_inferred_inputs() {
     );
     assert_eq!(scene, inferred);
     assert_eq!(scene, full);
+    assert!(scene.scene_name().is_empty());
     #[cfg(feature = "serde")]
     assert_eq!(
         serde_json::to_string(&scene).unwrap(),
         serde_json::to_string(&full).unwrap()
     );
     let table = short_table(
-        Default::default(),
+        String::default(),
         fields,
         SceneTransitionFraction::default(),
     );
@@ -134,7 +139,7 @@ fn scene_names_round_trip_multibyte_characters() {
 
     let text = "é".repeat(16);
     let name = SceneName::try_from(text.as_str()).unwrap();
-    assert_eq!(name.as_bytes().unwrap().len(), 32);
+    assert_eq!(name.len(), 32);
     assert!(SceneName::try_from("é".repeat(17).as_str()).is_err());
     let bytes = [0x34, 0x12, 7, 2, 0, 32].into_iter().chain(text.bytes());
     let frame = Frame::parse(0x0005, [0x01, 0x42, 0x00].into_iter().chain(bytes.clone())).unwrap();

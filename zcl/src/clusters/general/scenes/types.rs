@@ -20,7 +20,8 @@ pub struct SceneName(NameStorage);
 
 #[allow(
     variant_size_differences,
-    reason = "the short form supports the const scene constructors"
+    clippy::large_enum_variant,
+    reason = "the short form supports const constructors and both forms work without allocation"
 )]
 #[derive(Clone, Debug)]
 enum NameStorage {
@@ -52,6 +53,18 @@ impl SceneName {
             NameStorage::Short(name) => name.as_bytes(),
             NameStorage::Full(name) => name.as_bytes(),
         }
+    }
+
+    /// Returns the number of encoded octets, or zero for the non-value.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.as_ref().len()
+    }
+
+    /// Returns whether the name carries an empty string.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.as_bytes().is_some_and(<[u8]>::is_empty)
     }
 
     /// Returns whether the name carries the ZCL string non-value.
@@ -96,6 +109,12 @@ impl TryFrom<&str> for SceneName {
 impl From<String<LEGACY_NAME_OCTETS>> for SceneName {
     fn from(value: String<LEGACY_NAME_OCTETS>) -> Self {
         Self::from_short(value)
+    }
+}
+
+impl AsRef<[u8]> for SceneName {
+    fn as_ref(&self) -> &[u8] {
+        self.as_bytes().unwrap_or_default()
     }
 }
 
