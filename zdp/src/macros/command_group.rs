@@ -70,12 +70,7 @@ macro_rules! zdp_command_group {
 
             fn to_le_stream(self) -> Self::Iter {
                 match self {
-                    $(Self::$command(command) => {
-                        to_le_stream::Iter::$command(
-                            <$command as le_stream::ToLeStream>::to_le_stream($crate::storage::unpack(command))
-                                .into()
-                        )
-                    }),*
+                    $(Self::$command(command) => command.into()),*
                 }
             }
         }
@@ -96,6 +91,22 @@ macro_rules! zdp_command_group {
                     $command($crate::storage::Owned<<super::$command as le_stream::ToLeStream>::Iter>)
                 ),*
             }
+
+            $(
+                impl From<$crate::storage::Owned<super::$command>> for Iter {
+                    // Keep allocation-free iterator temporaries in the selected
+                    // variant's stack frame instead of the group dispatcher.
+                    #[cfg_attr(not(feature = "alloc"), inline(never))]
+                    fn from(command: $crate::storage::Owned<super::$command>) -> Self {
+                        Self::$command(
+                            <super::$command as le_stream::ToLeStream>::to_le_stream(
+                                $crate::storage::unpack(command),
+                            )
+                            .into()
+                        )
+                    }
+                }
+            )*
 
             impl Iterator for Iter {
                 type Item = u8;

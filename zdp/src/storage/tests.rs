@@ -96,6 +96,16 @@ fn bounded_tlvs_reject_overflow_without_truncating() {
     let manufacturer_tlv = [64, 1, 0, 1];
     let full = manufacturer_tlv.repeat(TLV_CAPACITY);
     roundtrip::<SecurityChallengeReq>(&full);
+    let frame_bytes: Vec<_> = core::iter::once(SEQUENCE)
+        .chain(full.iter().copied())
+        .collect();
+    let frame = Frame::<Command>::parse_with_cluster_id(
+        SecurityChallengeReq::ID,
+        frame_bytes.iter().copied(),
+    )
+    .expect("known cluster")
+    .expect("maximum-size bounded TLV list");
+    assert_eq!(frame.to_le_stream().collect::<Vec<_>>(), frame_bytes);
     let excessive = manufacturer_tlv.repeat(TLV_CAPACITY + 1);
     assert!(SecurityChallengeReq::from_le_stream(excessive.iter().copied()).is_none());
     let tlv: zb_core::types::tlv::Tlv =
