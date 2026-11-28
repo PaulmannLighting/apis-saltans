@@ -20,8 +20,9 @@ use zb_core::node::Descriptor;
 use zb_core::short_id::{Broadcast, Device};
 use zb_core::{ClusterSpecific, Endpoint, IeeeAddress, Profile};
 use zb_hw::{
-    AddressDiscovery, AssociatedDevice, ChannelMask, Driver, Error as HardwareError, FoundNetwork,
-    Operation, ScanDuration, ScannedChannel, TransmissionError,
+    AddressDiscovery, AddressDiscoveryCommand, AddressDiscoveryMode, AddressDiscoveryRequest,
+    AssociatedDevice, ChannelMask, Driver, Error as HardwareError, FoundNetwork, Operation,
+    ScanDuration, ScannedChannel, TransmissionError,
 };
 use zb_zdp::{
     ActiveEpReq, AppFlags, Clusters, Command, DeviceAndServiceDiscovery, Frame, SimpleDescriptor,
@@ -53,10 +54,30 @@ struct DelayedEndpointDriver {
     started: Mutex<Option<Sender<()>>>,
     release: Mutex<Option<Receiver<()>>>,
     discovery: Option<AddressDiscovery>,
+    discovery_mode: AddressDiscoveryMode,
+    native_discovery: Option<std::sync::mpsc::Sender<AddressDiscoveryRequest>>,
     endpoints: Option<Box<[SimpleDescriptor]>>,
 }
 
 impl Driver for DelayedEndpointDriver {
+    fn address_discovery_mode(&self) -> AddressDiscoveryMode {
+        self.discovery_mode
+    }
+
+    async fn handle_address_discovery(
+        &mut self,
+        request: AddressDiscoveryRequest,
+    ) -> Result<(), HardwareError> {
+        let sender = self
+            .native_discovery
+            .as_ref()
+            .ok_or(HardwareError::Unsupported(
+                Operation::HandleAddressDiscovery,
+            ))?;
+        sender.send(request).unwrap();
+        Ok(())
+    }
+
     async fn address_discovery(
         &mut self,
         destination: NetworkAddress,
@@ -360,6 +381,113 @@ fn address_discovery_uses_the_required_failure_status_and_addresses() {
     );
 }
 
+#[test]
+fn delegated_address_requests_use_explicit_native_fallback_once() {
+    let nwk: Vec<_> = [SEQUENCE]
+        .into_iter()
+        .chain(TEST_CHILD_IEEE.to_le_stream())
+        .chain([1, 3])
+        .collect();
+    for (cluster, bytes, broadcast) in [
+        (0x0000, nwk.as_slice(), true),
+        (0x0001, &[SEQUENCE, 0x34, 0x12, 1, 3][..], false),
+    ] {
+        for (discovery_mode, budget) in [
+            (AddressDiscoveryMode::Firmware, None),
+            (AddressDiscoveryMode::Host, None),
+            (AddressDiscoveryMode::Host, Some(12)),
+        ] {
+            let (sender, native) = std::sync::mpsc::channel();
+            let driver = DelayedEndpointDriver {
+                discovery_mode,
+                native_discovery: Some(sender),
+                ..budget.map_or_else(DelayedEndpointDriver::default, address_discovery_driver)
+            };
+            assert_eq!(
+                server_request_response(cluster, bytes, broadcast, true, driver),
+                None
+            );
+            let request = native.try_recv().unwrap();
+            assert_eq!(request.source, network_address(REMOTE_ADDRESS));
+            assert_eq!(request.broadcast, broadcast);
+            assert_eq!(request.sequence, SEQUENCE);
+            match request.command {
+                AddressDiscoveryCommand::Network(request) => {
+                    assert_eq!(cluster, 0);
+                    assert_eq!(request.to_le_stream().collect::<Vec<_>>(), bytes[1..]);
+                }
+                AddressDiscoveryCommand::Ieee(request) => {
+                    assert_eq!(cluster, 1);
+                    assert_eq!(request.to_le_stream().collect::<Vec<_>>(), bytes[1..]);
+                }
+            }
+            assert!(native.try_recv().is_err());
+        }
+        let driver = DelayedEndpointDriver {
+            discovery_mode: AddressDiscoveryMode::Host,
+            ..DelayedEndpointDriver::default()
+        };
+        assert_eq!(
+            server_request_response(cluster, bytes, broadcast, true, driver),
+            None
+        );
+
+        let (sender, native) = std::sync::mpsc::channel();
+        let driver = DelayedEndpointDriver {
+            native_discovery: Some(sender),
+            ..DelayedEndpointDriver::default()
+        };
+        assert_eq!(
+            server_request_response(cluster, bytes, broadcast, false, driver),
+            None
+        );
+        assert!(native.try_recv().is_err());
+    }
+}
+
+#[test]
+fn an_authoritative_empty_neighbor_table_returns_a_zero_count_for_the_local_device() {
+    let nwk_request: Vec<_> = [SEQUENCE]
+        .into_iter()
+        .chain(COORDINATOR_IEEE.to_le_stream())
+        .chain([1, 0])
+        .collect();
+    let expected: Vec<_> = [SEQUENCE, 0]
+        .into_iter()
+        .chain(COORDINATOR_IEEE.to_le_stream())
+        .chain([0, 0, 0])
+        .collect();
+    for (cluster, bytes) in [
+        (0x0000, nwk_request.as_slice()),
+        (0x0001, &[SEQUENCE, 0, 0, 1, 0]),
+    ] {
+        let mut driver = address_discovery_driver(13);
+        driver.discovery.as_mut().unwrap().associated_devices = Box::new([]);
+        let (sender, native) = std::sync::mpsc::channel();
+        driver.native_discovery = Some(sender);
+        assert_eq!(
+            server_request_response(cluster, bytes, false, true, driver),
+            Some((cluster | 0x8000, expected.clone()))
+        );
+        assert!(native.try_recv().is_err());
+    }
+}
+
+#[test]
+fn coordinator_setup_rejects_a_driver_without_address_reply_ownership() {
+    let driver = DelayedEndpointDriver {
+        discovery_mode: AddressDiscoveryMode::Unavailable,
+        ..DelayedEndpointDriver::default()
+    };
+    let (ncp, _driver) = driver.into_actor(NCP_CHANNEL_SIZE);
+    let (_hardware, input) = channel::<zb_hw::Event>(CHANNEL_SIZE);
+    let (output, _events) = channel(CHANNEL_SIZE);
+    assert!(matches!(
+        crate::Coordinator::start(ncp, Descriptor::default(), input, output),
+        Err(HardwareError::Unsupported(Operation::AddressDiscovery))
+    ));
+}
+
 fn address_discovery_driver(max_asdu_length: usize) -> DelayedEndpointDriver {
     let associated_devices = [0x1234, 0x5678, 0x09ba]
         .into_iter()
@@ -370,6 +498,7 @@ fn address_discovery_driver(max_asdu_length: usize) -> DelayedEndpointDriver {
         })
         .collect();
     DelayedEndpointDriver {
+        discovery_mode: AddressDiscoveryMode::Host,
         discovery: Some(AddressDiscovery {
             local_ieee_address: COORDINATOR_IEEE,
             associated_devices,
@@ -502,8 +631,7 @@ fn actor_handles_hardware_shutdown_while_endpoint_query_is_pending() {
             let (ncp, driver) = DelayedEndpointDriver {
                 started: Mutex::new(Some(started)),
                 release: Mutex::new(Some(release)),
-                discovery: None,
-                endpoints: None,
+                ..DelayedEndpointDriver::default()
             }
             .into_actor(NCP_CHANNEL_SIZE);
             let driver = tokio::spawn(driver);
@@ -552,8 +680,7 @@ fn ignores_server_request_when_hardware_does_not_require_a_response() {
     let (ncp, _driver) = DelayedEndpointDriver {
         started: Mutex::new(Some(started)),
         release: Mutex::new(Some(release)),
-        discovery: None,
-        endpoints: None,
+        ..DelayedEndpointDriver::default()
     }
     .into_actor(NCP_CHANNEL_SIZE);
     let (aps_messages, _aps_receiver) = channel(CHANNEL_SIZE);
@@ -582,8 +709,7 @@ fn network_down_quarantines_a_submission_that_completed_outside_the_actor() {
             let (ncp, driver) = DelayedEndpointDriver {
                 started: Mutex::new(Some(started)),
                 release: Mutex::new(Some(release)),
-                discovery: None,
-                endpoints: None,
+                ..DelayedEndpointDriver::default()
             }
             .into_actor(NCP_CHANNEL_SIZE);
             let driver = tokio::spawn(driver);
@@ -747,8 +873,7 @@ fn bookkeeping_actor(aps: Aps, inbox: WeakSender<Message>) -> Transceiver {
     let (ncp, _driver) = DelayedEndpointDriver {
         started: Mutex::new(Some(started)),
         release: Mutex::new(Some(release)),
-        discovery: None,
-        endpoints: None,
+        ..DelayedEndpointDriver::default()
     }
     .into_actor(NCP_CHANNEL_SIZE);
     let (events, _events) = channel(CHANNEL_SIZE);

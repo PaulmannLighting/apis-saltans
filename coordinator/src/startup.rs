@@ -91,14 +91,15 @@ where
         if self.restore_incomplete {
             return Err(Error::RestoreIncomplete);
         }
-        Ok(Coordinator::start_managed_with_name_decoders(
+        Coordinator::start_managed_with_name_decoders(
             self.ncp,
             self.descriptor,
             self.hw_events,
             self.events_out,
             self.config,
             self.name_decoders,
-        ))
+        )
+        .map_err(Error::from)
     }
 
     /// Consume the prepared inputs and start a detached coordinator.

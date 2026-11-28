@@ -2,7 +2,7 @@ use std::fmt::Debug;
 
 use tokio::sync::mpsc::{Receiver, Sender};
 use zb_core::node::Descriptor;
-use zb_hw::{Error, NcpHandle};
+use zb_hw::{AddressDiscoveryMode, Error, NcpHandle, Operation};
 
 use crate::event::EventSink;
 use crate::mux::Mux;
@@ -127,9 +127,7 @@ impl Coordinator {
         T: Send + 'static,
         K: Send + 'static,
     {
-        Ok(Self::start_managed_with_name_decoders(
-            ncp, descriptor, hw_events, events_out, config, None,
-        ))
+        Self::start_managed_with_name_decoders(ncp, descriptor, hw_events, events_out, config, None)
     }
 
     pub(crate) fn start_managed_with_name_decoders<T, K>(
@@ -139,11 +137,14 @@ impl Coordinator {
         events_out: Sender<Event>,
         config: CoordinatorConfig,
         name_decoders: Option<Box<dyn PeerNameDecoders>>,
-    ) -> (Self, CoordinatorRuntime)
+    ) -> Result<(Self, CoordinatorRuntime), Error>
     where
         T: Send + 'static,
         K: Send + 'static,
     {
+        if ncp.address_discovery_mode() == AddressDiscoveryMode::Unavailable {
+            return Err(Error::Unsupported(Operation::AddressDiscovery));
+        }
         let events = EventSink::new(events_out);
         let runtime = CoordinatorRuntime::new(events.clone());
         let coordinator = runtime.enter(|| {
@@ -168,6 +169,6 @@ impl Coordinator {
             );
             Self { ncp, ota, zcl, zdp }
         });
-        (coordinator, runtime)
+        Ok((coordinator, runtime))
     }
 }

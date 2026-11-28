@@ -69,11 +69,18 @@ destination, source endpoint, status, and backend-defined transmission timestamp
 The common `Error` type implements `std::error::Error`. Backend-specific failures retain their
 source, while a stopped driver actor is represented by `Error::ActorUnavailable`.
 
-Backends that ask the coordinator to answer ZDP Network Address and IEEE Address requests can
-implement `Driver::address_discovery`. Return the local IEEE address, the neighbor table's End
-Device entries in report order, and the maximum unfragmented APS payload for a ZDP reply to the
-given destination. This enables the coordinator to build extended replies within the NCP's payload
-budget. Firmware that serves these requests itself can leave the optional method at its default.
+The default `Driver::address_discovery_mode` expects firmware to serve ZDP Network Address and
+IEEE Address requests. In this mode the backend forwards those indications with
+`zdo_response_required` set to false. A driver that delegates these requests must select
+`AddressDiscoveryMode::Host` and implement `Driver::address_discovery`. Supply the local IEEE
+address, all End Device neighbor entries in report order, and the unfragmented APS payload
+budget for the reply destination. An empty table is a confirmed result.
+
+A driver that can explicitly hand an already delegated request back to firmware can also implement
+`Driver::handle_address_discovery`. If obtaining a snapshot fails, the host offers the request to
+this operation and records a local error when the handoff fails. Drivers with neither a working
+firmware server nor the data required by the host select `AddressDiscoveryMode::Unavailable`; the
+coordinator reports the missing capability during setup.
 
 ### Hardware Events
 

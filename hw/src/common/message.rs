@@ -13,7 +13,10 @@ pub use self::found_network::{FoundNetwork, NetworkDescriptor};
 pub use self::scan_duration::ScanDuration;
 pub use self::scanned_channel::ScannedChannel;
 use crate::common::Error;
-use crate::{AddressDiscovery, BackupCapabilities, NetworkBackup, RestoreOptions, RestoreReport};
+use crate::{
+    AddressDiscovery, AddressDiscoveryRequest, BackupCapabilities, NetworkBackup, RestoreOptions,
+    RestoreReport,
+};
 
 mod channel;
 mod channel_mask;
@@ -59,6 +62,14 @@ pub enum Message {
         destination: NetworkAddress,
         /// One-shot lookup result.
         response: Sender<Result<AddressDiscovery, Error>>,
+    },
+
+    /// Hand an address request back to firmware for native processing.
+    HandleAddressDiscovery {
+        /// The delegated request and its routing information.
+        request: AddressDiscoveryRequest,
+        /// One-shot handoff result.
+        response: Sender<Result<(), Error>>,
     },
 
     /// Return the PAN ID.

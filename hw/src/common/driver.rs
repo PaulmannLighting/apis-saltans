@@ -12,8 +12,8 @@ pub use self::backup::{ActorBuilder, BackupDisabled, BackupEnabled, NetworkDump,
 use self::backup::{DumpDispatch, RestoreDispatch};
 use crate::common::message::Message;
 use crate::{
-    AddressDiscovery, BackupCapabilities, ChannelMask, Error, FoundNetwork, NcpHandle, Operation,
-    ScanDuration, ScannedChannel,
+    AddressDiscovery, AddressDiscoveryMode, AddressDiscoveryRequest, BackupCapabilities,
+    ChannelMask, Error, FoundNetwork, NcpHandle, Operation, ScanDuration, ScannedChannel,
 };
 
 mod backup;
@@ -32,9 +32,18 @@ pub trait Driver: Send + 'static {
     /// Returns an error if the NCP cannot provide its local endpoint descriptors.
     fn get_endpoints(&self) -> impl Future<Output = Result<Box<[SimpleDescriptor]>, Error>> + Send;
 
+    /// Declare who processes both ZDO address discovery commands for this driver instance.
+    ///
+    /// The default assumes the firmware processes these commands itself. Drivers reporting
+    /// [`AddressDiscoveryMode::Host`] must implement [`Self::address_discovery`]. Drivers with
+    /// neither capability report [`AddressDiscoveryMode::Unavailable`].
+    fn address_discovery_mode(&self) -> AddressDiscoveryMode {
+        AddressDiscoveryMode::Firmware
+    }
+
     /// Read the local neighbor table and available APS payload length for a ZDP address response.
     ///
-    /// Drivers that delegate address discovery replies to the host can implement this operation
+    /// Drivers that delegate address discovery replies to the host implement this operation
     /// to support extended responses and ensure that lookups only match local or End Device
     /// neighbor addresses. The ASDU budget must account for the security and routing overhead
     /// for a unicast ZDP response to the given destination.
@@ -47,6 +56,23 @@ pub trait Driver: Send + 'static {
         _destination: NetworkAddress,
     ) -> impl Future<Output = Result<AddressDiscovery, Error>> + Send {
         async { Err(Error::Unsupported(Operation::AddressDiscovery)) }
+    }
+
+    /// Offer a request already delegated to the host back to firmware for native processing.
+    ///
+    /// Success transfers ownership, including the decision to suppress a reply. This requires
+    /// an explicit native firmware operation for the request and must preserve the sender,
+    /// broadcast delivery, and sequence number. Automatic handling of new indications by
+    /// firmware alone does not support this operation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if native processing is unavailable or the handoff fails.
+    fn handle_address_discovery(
+        &mut self,
+        _request: AddressDiscoveryRequest,
+    ) -> impl Future<Output = Result<(), Error>> + Send {
+        async { Err(Error::Unsupported(Operation::HandleAddressDiscovery)) }
     }
 
     /// Get the PAN ID of the network.
@@ -249,6 +275,11 @@ where
             } => {
                 response
                     .send(driver.address_discovery(destination).await)
+                    .unwrap_or_else(drop);
+            }
+            Message::HandleAddressDiscovery { request, response } => {
+                response
+                    .send(driver.handle_address_discovery(request).await)
                     .unwrap_or_else(drop);
             }
             Message::TranslateIeeeAddress { short_id, response } => {

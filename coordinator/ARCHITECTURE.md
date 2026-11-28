@@ -307,9 +307,12 @@ already occupied, the new request is logged and dropped rather than allowing wor
 bound. A recognized request is dispatched only when the hardware backend marks its ZDO response as
 application-owned; otherwise the NCP remains responsible for any response.
 
-Extended address discovery uses the NCP snapshot returned by `NcpHandle::address_discovery`.
+The driver's address discovery mode declares whether firmware or the coordinator serves
+the two address commands. Host-owned requests use the authoritative NCP snapshot returned by `NcpHandle::address_discovery`.
 The server starts at the requested index in the snapshot's End Device entries and sizes the page
-to the unfragmented APS payload budget for the response destination.
+to the unfragmented APS payload budget for the response destination. If the snapshot or budget
+is unavailable, the host offers the delegated request to the driver's native firmware handler.
+A failed handoff is reported locally without transmitting an address response.
 
 `server_operations::ServerOperations` owns inbound task admission, operation IDs, completion
 retirement, and cancellation. `submission::Submissions` separately owns outbound handoff admission,

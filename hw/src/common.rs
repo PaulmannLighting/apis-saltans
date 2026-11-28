@@ -2,7 +2,10 @@
 
 //! Common hardware abstraction types shared by drivers and coordinators.
 
-pub use self::address_discovery::{AddressDiscovery, AssociatedDevice};
+pub use self::address_discovery::{
+    AddressDiscovery, AddressDiscoveryCommand, AddressDiscoveryMode, AddressDiscoveryRequest,
+    AssociatedDevice,
+};
 pub use self::backup::{
     BackupCapabilities, BackupCoverage, BackupError, BackupExtension, BackupSource, DeviceBackup,
     LinkKeyState, NETWORK_BACKUP_VERSION, NETWORK_KEY_LENGTH, NetworkBackup, NetworkKey,

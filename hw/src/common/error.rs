@@ -44,6 +44,9 @@ pub enum Operation {
     /// Reading the neighbor table and reply payload budget for address discovery.
     AddressDiscovery,
 
+    /// Handing a delegated address request back to firmware for native processing.
+    HandleAddressDiscovery,
+
     /// Exporting core network state.
     DumpNetwork,
 
@@ -67,6 +70,7 @@ impl Display for Operation {
             Self::ShortIdToIeeeAddress => "short ID to IEEE address translation",
             Self::IeeeAddressToShortId => "IEEE address to short ID translation",
             Self::AddressDiscovery => "address discovery",
+            Self::HandleAddressDiscovery => "handle address discovery in firmware",
             Self::DumpNetwork => "dump network",
             Self::RestoreNetwork => "restore network",
             Self::Transmit => "APS transmission",

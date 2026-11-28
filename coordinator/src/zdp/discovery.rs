@@ -10,7 +10,7 @@ use zb_zdp::{SimpleDescriptor, Status};
 pub(super) const LOCAL_NWK_ADDRESS: u16 = ShortId::Coordinator.as_u16();
 
 // Sequence number, status, IEEE address, network address, and count.
-const EMPTY_ADDRESS_RESPONSE_LENGTH: usize = 1 + 1 + 8 + 2 + 1;
+pub(super) const EMPTY_ADDRESS_RESPONSE_LENGTH: usize = 1 + 1 + 8 + 2 + 1;
 const START_INDEX_LENGTH: usize = 1;
 const SHORT_ADDRESS_LENGTH: usize = 2;
 
@@ -31,11 +31,11 @@ pub(super) enum DescriptorTarget {
 pub(super) fn associated_device_page(
     discovery: &AddressDiscovery,
     start_index: u8,
-) -> Option<Box<ByteSizedVec<u16>>> {
+) -> Box<ByteSizedVec<u16>> {
     let remaining = discovery
         .max_asdu_length
         .get()
-        .checked_sub(EMPTY_ADDRESS_RESPONSE_LENGTH)?;
+        .saturating_sub(EMPTY_ADDRESS_RESPONSE_LENGTH);
     let capacity = remaining.saturating_sub(START_INDEX_LENGTH) / SHORT_ADDRESS_LENGTH;
     let devices = discovery
         .associated_devices
@@ -44,7 +44,7 @@ pub(super) fn associated_device_page(
         .take(capacity.min(usize::from(u8::MAX)))
         .map(|device| device.short_id.as_u16())
         .collect();
-    Some(Box::new(devices))
+    Box::new(devices)
 }
 
 /// Classify a descriptor request's network address of interest.
