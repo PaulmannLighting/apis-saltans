@@ -117,7 +117,7 @@ impl Transceiver {
                 self.handle_message_received(indication, response_required);
             }
             Message::ReceivedAddressReply { indication } => {
-                self.handle_address_reply(indication);
+                self.handle_address_reply(&indication);
             }
             Message::NetworkDown => {
                 self.server_operations.abort();
@@ -202,7 +202,7 @@ impl Transceiver {
         self.complete_response(key, command);
     }
 
-    fn handle_address_reply(&mut self, indication: ReceivedIndication<Bytes>) {
+    fn handle_address_reply(&mut self, indication: &ReceivedIndication<Bytes>) {
         let Some((&sequence, payload)) = indication.asdu().split_first() else {
             return;
         };
@@ -211,15 +211,15 @@ impl Transceiver {
             return;
         };
         let cluster = metadata.cluster_id();
-        let command = match self.responses.metadata(key).copied().flatten() {
-            Some(context) => context.decode(cluster, payload),
-            None => {
+        let command = self.responses.metadata(key).copied().flatten().map_or_else(
+            || {
                 Frame::<Command>::parse_with_cluster_id(cluster, indication.asdu().iter().copied())
                     .ok()
                     .flatten()
                     .map(|frame| frame.into_parts().1)
-            }
-        };
+            },
+            |context| context.decode(cluster, payload),
+        );
         if let Some(command) = command {
             self.complete_response(key, command);
         } else {
@@ -231,10 +231,7 @@ impl Transceiver {
         let cluster = command.cluster_id();
         if self.responses.complete(key, command) {
             let seq = key.sequence;
-            debug!(
-                "Answering ZDP request: seq={seq} cluster_id={:#06X}",
-                cluster
-            );
+            debug!("Answering ZDP request: seq={seq} cluster_id={cluster:#06X}");
         } else if self.responses.release_quarantine(key) {
             debug!("Discarding late ZDP response with quarantined key {key:?}");
         } else {

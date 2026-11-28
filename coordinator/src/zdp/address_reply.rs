@@ -3,8 +3,8 @@
 use le_stream::FromLeStream;
 use zb_aps::apsde::DataRequest;
 use zb_zdp::{
-    Command, DeviceAndServiceDiscovery, IeeeAddrReq, IeeeAddrRsp, NwkAddrReq, NwkAddrRsp,
-    RequestType,
+    AssociatedDevicePage, Command, DeviceAndServiceDiscovery, IeeeAddrReq, IeeeAddrRsp, NwkAddrReq,
+    NwkAddrRsp, RequestType,
 };
 
 /// The fields of an address request that control its response payload.
@@ -44,14 +44,14 @@ impl AddressReply {
                 let reply = NwkAddrRsp::decode_for_request(self.request_type, bytes)?;
                 let start_index = reply
                     .associated_devices()
-                    .and_then(|page| page.start_index());
+                    .and_then(AssociatedDevicePage::start_index);
                 (DeviceAndServiceDiscovery::from(reply), start_index)
             }
             IeeeAddrRsp::ID => {
                 let reply = IeeeAddrRsp::decode_for_request(self.request_type, bytes)?;
                 let start_index = reply
                     .associated_devices()
-                    .and_then(|page| page.start_index());
+                    .and_then(AssociatedDevicePage::start_index);
                 (DeviceAndServiceDiscovery::from(reply), start_index)
             }
             _ => return None,

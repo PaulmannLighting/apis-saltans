@@ -291,21 +291,15 @@ where
             Message::AddressDiscovery {
                 destination,
                 response,
-            } => {
-                response
-                    .send(driver.address_discovery(destination).await)
-                    .unwrap_or_else(drop);
-            }
-            Message::HandleAddressDiscovery { request, response } => {
-                response
-                    .send(driver.handle_address_discovery(request).await)
-                    .unwrap_or_else(drop);
-            }
-            Message::NetworkUpdate { request, response } => {
-                response
-                    .send(driver.network_update(request).await)
-                    .unwrap_or_else(drop);
-            }
+            } => response
+                .send(driver.address_discovery(destination).await)
+                .unwrap_or_else(drop),
+            Message::HandleAddressDiscovery { request, response } => response
+                .send(driver.handle_address_discovery(request).await)
+                .unwrap_or_else(drop),
+            Message::NetworkUpdate { request, response } => response
+                .send(driver.network_update(request).await)
+                .unwrap_or_else(drop),
             Message::TranslateIeeeAddress { short_id, response } => {
                 response
                     .send(driver.short_id_to_ieee_address(short_id).await)
