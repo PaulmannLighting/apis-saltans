@@ -158,16 +158,27 @@ fn keeps_mixed_record_boundaries_and_rejects_malformed_tails() {
 }
 
 #[test]
-fn response_rejects_more_than_255_records() {
-    let records = core::iter::repeat_n(FAILED, usize::from(u8::MAX)).flatten();
-    assert_eq!(
-        Response::from_le_stream(records.clone())
-            .unwrap()
-            .records()
-            .len(),
-        usize::from(u8::MAX)
+fn frame_parser_reads_more_than_255_reporting_statuses() {
+    use crate::Frame;
+
+    const COUNT: u16 = 256;
+    const ON_OFF_CLUSTER: u16 = 0x0006;
+    const RESPONSE_HEADER: [u8; 3] = [0x18, 0x42, 0x09];
+    let records = (0..COUNT).flat_map(|id| [FAILURE, RECEIVED].into_iter().chain(id.to_le_bytes()));
+    let wire = RESPONSE_HEADER.into_iter().chain(records);
+    let (header, payload) = Frame::parse(ON_OFF_CLUSTER, wire.clone())
+        .unwrap()
+        .into_parts();
+    let response = Response::try_from(payload).unwrap();
+    assert_eq!(response.records().len(), usize::from(COUNT));
+    assert_eq!(response.records().last().unwrap().attribute_id(), COUNT - 1);
+    assert!(
+        header
+            .to_le_stream()
+            .chain(response.to_le_stream())
+            .eq(wire.clone())
     );
-    assert!(Response::from_le_stream(records.chain(FAILED)).is_none());
+    assert!(Frame::parse(ON_OFF_CLUSTER, wire.chain([FAILURE, RECEIVED])).is_err());
 }
 
 #[cfg(feature = "serde")]

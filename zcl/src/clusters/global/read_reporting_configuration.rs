@@ -53,13 +53,5 @@ zcl_command! {
             }
         }
 
-        from_le_stream {
-            fn from_le_stream<I>(bytes: I) -> Option<Self>
-            where
-                I: Iterator<Item = u8>,
-            {
-                Some(Self { records: crate::storage::read_records(bytes)? })
-            }
-        }
     }
 }

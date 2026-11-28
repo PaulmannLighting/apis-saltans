@@ -52,15 +52,6 @@ zcl_command! {
             }
         }
 
-        from_le_stream {
-            fn from_le_stream<I>(bytes: I) -> Option<Self>
-            where
-                I: Iterator<Item = u8>,
-            {
-                Some(Self { attribute_values: crate::storage::read_records(bytes)? })
-            }
-        }
-
         impl {
             impl Response {
                 /// Returns an iterator over the parsed attribute values in the response.
@@ -99,7 +90,7 @@ zcl_command! {
 
 #[cfg(test)]
 mod tests {
-    use le_stream::FromLeStream;
+    use le_stream::{FromLeStream, ToLeStream};
 
     use super::Response;
     use crate::Frame;
@@ -133,6 +124,32 @@ mod tests {
     fn frame_parser_rejects_a_malformed_read_response_tail() {
         let wire = RESPONSE_HEADER.into_iter().chain(SUCCESS);
         assert!(Frame::parse(ON_OFF_CLUSTER, wire.clone()).is_ok());
+        assert!(Frame::parse(ON_OFF_CLUSTER, wire.chain([0, 0, 0])).is_err());
+    }
+
+    #[test]
+    fn frame_parser_reads_more_than_255_attribute_statuses() {
+        const COUNT: u16 = 256;
+        let wire = RESPONSE_HEADER.into_iter().chain((0..COUNT).flat_map(|id| {
+            id.to_le_bytes()
+                .into_iter()
+                .chain(SUCCESS[2..].iter().copied())
+        }));
+        let (header, payload) = Frame::parse(ON_OFF_CLUSTER, wire.clone())
+            .unwrap()
+            .into_parts();
+        let response = Response::try_from(payload).unwrap();
+        assert_eq!(response.records().len(), usize::from(COUNT));
+        assert_eq!(
+            response.records().last().unwrap().clone().into_parts().0,
+            COUNT - 1
+        );
+        assert!(
+            header
+                .to_le_stream()
+                .chain(response.to_le_stream())
+                .eq(wire.clone())
+        );
         assert!(Frame::parse(ON_OFF_CLUSTER, wire.chain([0, 0, 0])).is_err());
     }
 }
