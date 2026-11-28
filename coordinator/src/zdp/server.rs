@@ -114,7 +114,23 @@ impl Server {
                 self.handle_system_server_discovery_req(source, sequence, *request)
                     .await;
             }
-            Command::NetworkManagement(NetworkManagement::MgmtNwkBeaconSurveyReq(request)) => {
+            Command::NetworkManagement(command) => {
+                self.handle_network_management(source, request_was_broadcast, sequence, command)
+                    .await;
+            }
+            _ => unreachable!("only recognized ZDP server requests are spawned"),
+        }
+    }
+
+    async fn handle_network_management(
+        &self,
+        source: NetworkAddress,
+        request_was_broadcast: bool,
+        sequence: u8,
+        command: NetworkManagement,
+    ) {
+        match command {
+            NetworkManagement::MgmtNwkBeaconSurveyReq(request) => {
                 if !request_was_broadcast {
                     let status = request.validate().err().unwrap_or(Status::NotPermitted);
                     if let Some(response) = MgmtNwkBeaconSurveyRsp::new(Err(status)) {
@@ -128,7 +144,7 @@ impl Server {
                     }
                 }
             }
-            Command::NetworkManagement(NetworkManagement::MgmtNwkUpdateReq(request)) => {
+            NetworkManagement::MgmtNwkUpdateReq(request) => {
                 if !request_was_broadcast {
                     let status = request.validate().err().or_else(|| {
                         request
@@ -149,7 +165,7 @@ impl Server {
                     }
                 }
             }
-            Command::NetworkManagement(NetworkManagement::MgmtNwkEnhancedUpdateReq(request)) => {
+            NetworkManagement::MgmtNwkEnhancedUpdateReq(request) => {
                 if !request_was_broadcast {
                     let status = request.validate().err().unwrap_or(Status::NotSupported);
                     let response = MgmtNwkEnhancedUpdateNotify::new(
@@ -168,11 +184,11 @@ impl Server {
                     .await;
                 }
             }
-            Command::NetworkManagement(NetworkManagement::MgmtPermitJoiningReq(_)) => {
+            NetworkManagement::MgmtPermitJoiningReq(_) => {
                 self.handle_mgmt_permit_joining_req(source, request_was_broadcast, sequence)
                     .await;
             }
-            _ => unreachable!("only recognized ZDP server requests are spawned"),
+            _ => unreachable!("only recognized ZDP management requests are spawned"),
         }
     }
 

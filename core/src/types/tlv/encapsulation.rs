@@ -11,7 +11,7 @@ const TAG_WORDS: usize = (u8::MAX as usize + 1) / TAGS_PER_WORD;
 
 /// A complete, nonempty list of TLV envelopes.
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
-pub(crate) struct Encapsulation(Payload);
+pub struct Encapsulation(Payload);
 
 /// Iterator over recognized values in an encapsulation.
 #[derive(Debug)]

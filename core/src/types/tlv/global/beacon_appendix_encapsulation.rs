@@ -1,7 +1,7 @@
 use crate::types::tlv::encapsulation::{EncapsulatedIter, Encapsulation};
 use crate::types::tlv::{EncapsulatedGlobal, General, Local, Payload, Tag, Tlv};
 
-/// BeaconAppendix Encapsulation Global TLV.
+/// `BeaconAppendix` Encapsulation Global TLV.
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct BeaconAppendixEncapsulation(Encapsulation);
 
