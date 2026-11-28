@@ -23,6 +23,12 @@ zcl_attribute_newtype! {
 }
 
 impl MeasuredValue {
+    /// The illuminance was below the sensor's measurement range.
+    pub const TOO_LOW: Self = Self::new(Uint16::MIN);
+
+    /// The sensor's reading was invalid.
+    pub const INVALID: Self = Self::new(Uint16::NONE);
+
     /// Create a new measured value.
     #[must_use]
     pub fn try_new(measured_value: u16) -> Option<Self> {
@@ -78,7 +84,12 @@ impl TryFrom<MeasuredValue> for Lux {
 )]
 fn lux_to_measured_value(lux: u32) -> Option<u16> {
     if VALID_LUX_VALUES.contains(&lux) {
-        Some(libm::roundf(FACTOR * (libm::logf(lux as f32) / libm::logf(BASE))) as u16 + OFFSET)
+        let measured = libm::roundf(FACTOR * libm::log10f(lux as f32)) as u16;
+        Some(
+            measured
+                .saturating_add(OFFSET)
+                .min(Uint16::MAX.into_inner()),
+        )
     } else {
         None
     }
@@ -116,7 +127,16 @@ mod tests {
         assert_eq!(lux_to_measured_value(1000), Some(30001));
         assert_eq!(lux_to_measured_value(1200), Some(30793));
         assert_eq!(lux_to_measured_value(1400), Some(31462));
-        assert_eq!(lux_to_measured_value(3_576_000), Some(65535));
+        assert_eq!(lux_to_measured_value(3_576_000), Some(0xfffe));
+    }
+
+    #[test]
+    fn highest_illuminance_serializes_as_a_valid_measurement() {
+        let highest = MeasuredValue::try_from_lux(Lux::try_new(Lux::MAX).unwrap()).unwrap();
+        assert!(highest.to_le_stream().eq([0xfe, 0xff]));
+        assert!(MeasuredValue::INVALID.to_le_stream().eq([0xff, 0xff]));
+        assert_eq!(MeasuredValue::INVALID.lux(), None);
+        assert_eq!(MeasuredValue::TOO_LOW.lux(), None);
     }
 
     #[test]
