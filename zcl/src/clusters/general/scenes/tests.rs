@@ -6,7 +6,7 @@ use zb_core::types::{Bool, Int16, String, Uint8, Uint16};
 use super::{
     AddScene, EnhancedAddScene, EnhancedViewSceneResponse, ExtensionFieldSets,
     ExtensionFieldSetsError, GetSceneMembershipResponse, RecallScene, SceneData, SceneTable,
-    SceneTableExtension, ViewSceneResponse,
+    SceneTableExtension, SceneTransitionFraction, ViewSceneResponse,
 };
 use crate::Status;
 
@@ -401,4 +401,20 @@ fn thermostat_scene_setpoints_are_signed() {
         ]
     );
     assert!(fields.to_le_stream().eq(WIRE));
+}
+
+#[test]
+fn scene_transition_fraction_rejects_values_above_nine() {
+    const PREFIX: [u8; 6] = [0x34, 0x12, 0x07, 0x00, 0x02, 0x00];
+    let valid = SceneTable::from_le_stream(PREFIX.into_iter().chain([9])).unwrap();
+    assert_eq!(
+        valid.transition_time100ms(),
+        Some(chrono::Duration::milliseconds(900))
+    );
+    assert!(valid.to_le_stream().eq(PREFIX.into_iter().chain([9])));
+    assert!(SceneTable::from_le_stream(PREFIX.into_iter().chain([10])).is_none());
+    assert!(SceneTransitionFraction::try_from(10).is_err());
+    assert!(SceneTransitionFraction::try_from(u8::MAX).is_err());
+    #[cfg(feature = "serde")]
+    assert!(serde_json::from_str::<SceneTransitionFraction>("10").is_err());
 }

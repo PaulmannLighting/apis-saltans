@@ -3,6 +3,7 @@ use core::str::Utf8Error;
 
 use chrono::Duration;
 use le_stream::{FromLeStream, ToLeStream};
+use zb_core::constants::DECI_SECONDS_PER_MILLISECOND;
 use zb_core::types::{String, Uint8, Uint16};
 
 pub use self::extension_field_sets::{ExtensionFieldSets, ExtensionFieldSetsError};
@@ -10,6 +11,8 @@ pub use self::scene_table_extension::SceneTableExtension;
 
 mod extension_field_sets;
 mod scene_table_extension;
+
+const MAX_TRANSITION_FRACTION: u8 = 9;
 
 /// Scene table entry.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -20,14 +23,38 @@ pub struct SceneTable {
     scene_name: String<16>,
     transition_time: Uint16,
     extension_field_sets: ExtensionFieldSets,
-    transition_time100ms: Uint8, // TODO: Limit to 0x00..0x09.
+    transition_time100ms: SceneTransitionFraction,
+}
+
+/// The fractional transition time of a stored scene, in tenths of a second.
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(try_from = "u8", into = "u8")
+)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq, ToLeStream)]
+pub struct SceneTransitionFraction(u8);
+
+impl TryFrom<u8> for SceneTransitionFraction {
+    type Error = u8;
+
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        if value <= MAX_TRANSITION_FRACTION {
+            Ok(Self(value))
+        } else {
+            Err(value)
+        }
+    }
+}
+
+impl From<SceneTransitionFraction> for u8 {
+    fn from(value: SceneTransitionFraction) -> Self {
+        value.0
+    }
 }
 
 impl SceneTable {
     /// Creates a new `SceneTable` entry.
-    ///
-    /// TODO:
-    /// - Validate that `transition_time100ms` is in the range 0x00..0x09.
     #[must_use]
     pub const fn new(
         group_id: Uint16,
@@ -35,7 +62,7 @@ impl SceneTable {
         scene_name: String<16>,
         transition_time: Uint16,
         extension_field_sets: ExtensionFieldSets,
-        transition_time100ms: Uint8,
+        transition_time100ms: SceneTransitionFraction,
     ) -> Self {
         Self {
             group_id,
@@ -84,8 +111,8 @@ impl SceneTable {
     /// Returns the transition time in 100ms units.
     #[must_use]
     pub fn transition_time100ms(&self) -> Option<Duration> {
-        Option::<u8>::from(self.transition_time100ms)
-            .map(|hundred_ms| Duration::milliseconds(i64::from(hundred_ms) * 100))
+        let milliseconds = u64::from(self.transition_time100ms.0) * DECI_SECONDS_PER_MILLISECOND;
+        i64::try_from(milliseconds).ok().map(Duration::milliseconds)
     }
 }
 
@@ -111,7 +138,7 @@ impl FromLeStream for SceneTable {
             scene_name,
             transition_time,
             extension_field_sets,
-            transition_time100ms: Uint8::new(last),
+            transition_time100ms: SceneTransitionFraction::try_from(last).ok()?,
         })
     }
 }

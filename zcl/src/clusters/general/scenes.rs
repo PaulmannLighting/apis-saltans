@@ -11,6 +11,7 @@ pub use self::commands::{
 };
 pub use self::scene_table::{
     ExtensionFieldSets, ExtensionFieldSetsError, SceneTable, SceneTableExtension,
+    SceneTransitionFraction,
 };
 pub use self::types::{SceneData, SceneList};
 
