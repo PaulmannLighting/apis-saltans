@@ -1,11 +1,38 @@
 # Changelog
 
-## Unreleased
+## 0.20.0
 
 ### Breaking changes
+
+- ZCL remains `no_std` and now requires a global allocator. Remove `alloc` from ZCL dependency
+  feature lists and remove obsolete bounded storage settings.
+- Write Attributes No Response suppresses default responses and no longer implements
+  `ExpectResponse`. Send it through a transmit-only API.
+- Attribute request constructors require records. Use the fallible constructors where empty
+  lists or invalid records are possible. Read Attributes Structured accepts only read selectors.
+- Configure Reporting `attributes()` returns direction-tagged records. Use `configurations()`
+  to iterate over records for the command's original direction.
+- Use the corrected types for Local Time, DST, Reporting Status, Color Loop Direction, and
+  current color temperature attributes.
 
 - `groups::GetGroupMembershipResponse::new` is no longer a `const fn` because
   it validates group IDs at runtime. Move calls from constant or static
   initializers into runtime initialization. Use
   `GetGroupMembershipResponse::try_new` to receive the first invalid ID as an
   error. `new` panics on invalid IDs.
+
+### Added
+
+- Support client-side foundation command discovery and reporting, and preserve long strings,
+  collections, bitmap widths, and floating-point values in attribute codecs.
+- Decode group and scene names with a peer-specific character decoder when configured. The
+  default decoder uses UTF-8.
+
+### Fixed
+
+- Validate reporting requests and replies by direction, datatype, and status. Decode complete
+  read and structured-write result lists and reject malformed records or unknown datatype tags.
+- Validate group IDs, names, and response payload lengths. Preserve multibyte scene names and
+  correct signed thermostat setpoints and fractional scene transition times.
+- Correct Color Control command IDs, Basic power source flags and date codes, IAS zone types,
+  status-only Get Alarm replies, and OTA wait and activation fields.

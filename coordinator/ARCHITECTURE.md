@@ -341,10 +341,8 @@ normal quarantine timeout or is released by its late response. A stale handoff-c
 therefore cannot return an old response object or let an old response complete a new request.
 
 For local `Active_EP_req` and `Simple_Desc_req` commands, the actor uses the NCP's current endpoint
-descriptors. Single-device address requests use the NCP's address-translation operations.
-Extended address requests return `NOT_SUPPORTED` because the hardware abstraction does not expose
-an associated-device list. `Power_Desc_req` returns `NO_DESCRIPTOR` because the coordinator startup
-configuration does not contain a power descriptor. `System_Server_Discovery_req` receives a
+descriptors. `Power_Desc_req` returns `NO_DESCRIPTOR` because the coordinator startup configuration
+does not contain a power descriptor. `System_Server_Discovery_req` receives a
 response only when the requested mask intersects the server mask advertised in the coordinator's
 node descriptor. The actor reads broadcast delivery directly from the normalized APSDE destination
 metadata. It suppresses an empty `Match_Desc_rsp` for a broadcast `Match_Desc_req` and never sends a

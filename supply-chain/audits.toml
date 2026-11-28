@@ -43,6 +43,12 @@ criteria = "safe-to-deploy"
 delta = "0.13.0 -> 0.13.1"
 notes = "AI-assisted delta audit. Compared with the published 0.13.0 source. Rust sources are unchanged. The release selects the updated core crate."
 
+[[audits.apis-saltans-aps]]
+who = "Codex AI"
+criteria = "safe-to-deploy"
+delta = "0.13.1 -> 0.14.0"
+notes = "AI-assisted delta audit against the checksum-verified 0.13.1 archive. The sole runtime change accepts Core's newly assigned Green Power endpoint as an individual endpoint and preserves broadcast rejection. Reviewed the updated public Core dependency bound."
+
 [[audits.apis-saltans-coordinator]]
 who = "Codex AI"
 criteria = "safe-to-deploy"
@@ -121,6 +127,12 @@ criteria = "safe-to-deploy"
 delta = "0.25.0 -> 0.26.0"
 notes = "AI-assisted delta audit against the checksum-verified 0.25.0 crate archive. Reviewed explicit APS source and destination handling, typed scene replies and status propagation, and the group recall path through the existing response-free transport. Confirmed that ungrouped recall requires unicast and the harness checks one transmission. The manifest selects the audited ZCL 0.19.0 release. The changes introduce no unsafe code or new ambient capabilities."
 
+[[audits.apis-saltans-coordinator]]
+who = "Codex AI"
+criteria = "safe-to-deploy"
+delta = "0.26.0 -> 0.27.0"
+notes = "AI-assisted delta audit against the checksum-verified 0.26.0 archive. Reviewed startup capability checks, APS session ownership and confirmation generations, network-scoped ZDP dispatch, address-page budgets and firmware handoff, and typed Network Update outcomes. Reviewed per-peer decoding, request-aware address replies and ZCL request/reply matching. Scoped operations use the existing NCP actor and transport. No new unsafe code or ambient capabilities were introduced."
+
 [[audits.apis-saltans-core]]
 who = "Codex AI"
 criteria = "safe-to-deploy"
@@ -163,6 +175,12 @@ criteria = "safe-to-deploy"
 delta = "0.11.4 -> 0.11.5"
 notes = "AI-assisted delta audit. Compared with the published 0.11.4 source. This release updates package metadata and keeps the Rust sources unchanged."
 
+[[audits.apis-saltans-core]]
+who = "Codex AI"
+criteria = "safe-to-deploy"
+delta = "0.11.5 -> 0.12.0"
+notes = "AI-assisted delta audit against the checksum-verified 0.11.5 archive. Reviewed endpoint and scalar datatype changes, string length and non-value handling, collection depth and exact-length checks, and canonical Set comparison and duplicate rejection in both storage modes. Reviewed calendar validation and TLV envelope lengths, encapsulation, and manufacturer payloads. The new direct const_env dependency was already audited in the workspace. No new unsafe code or ambient capabilities were introduced."
+
 [[audits.apis-saltans-hw]]
 who = "Codex AI"
 criteria = "safe-to-deploy"
@@ -198,6 +216,12 @@ who = "Codex AI"
 criteria = "safe-to-deploy"
 delta = "0.19.0 -> 0.20.0"
 notes = "AI-assisted delta audit against the published 0.19.0 source. Reviewed validation of the reserved coverage extension, caller consent before backend interaction, unchanged complete snapshot encoding, actor cancellation behavior, verified restore reports, and updated core, APS, and ZDP dependency bounds. No new unsafe code or ambient capabilities."
+
+[[audits.apis-saltans-hw]]
+who = "Codex AI"
+criteria = "safe-to-deploy"
+delta = "0.20.0 -> 0.21.0"
+notes = "AI-assisted delta audit against the checksum-verified 0.20.0 archive. Reviewed APS reservation phases and ownership, early and late confirmations, queue cancellation and network scope checks, and the address snapshot and Network Update backend contracts. The new operations dispatch through the existing driver actor, with MAC authorization and execution delegated to the backend. No new unsafe code or ambient capabilities were introduced."
 
 [[audits.apis-saltans-macros]]
 who = "Codex AI"
@@ -265,6 +289,12 @@ criteria = "safe-to-deploy"
 delta = "0.18.2 -> 0.19.0"
 notes = "AI-assisted delta audit against the checksum-verified 0.18.2 crate archive. Reviewed length-delimited scene fields, rejection of gaps and partial known attributes, preservation of explicit values, and bounded storage checks. Reviewed optional recall transitions and status-dependent reply payloads in wire and Serde decoding. Confirmed that serde_json is an already audited test-only dependency. The changes introduce no unsafe code or new ambient capabilities."
 
+[[audits.apis-saltans-zcl]]
+who = "Codex AI"
+criteria = "safe-to-deploy"
+delta = "0.19.0 -> 0.20.0"
+notes = "AI-assisted delta audit against the checksum-verified 0.19.0 archive. Reviewed allocator-backed frame storage and dispatch, direction and manufacturer checks, complete record decoding, reporting datatype widths and Serde validation, group and scene name checks, and transmit-only attribute writes. Reviewed cluster wire corrections and the reduced build script, which only tracks an existing environment setting. No new unsafe code or ambient capabilities were introduced."
+
 [[audits.apis-saltans-zdp]]
 who = "Codex AI"
 criteria = "safe-to-deploy"
@@ -300,6 +330,12 @@ who = "Codex AI"
 criteria = "safe-to-deploy"
 delta = "0.13.1 -> 0.13.2"
 notes = "AI-assisted delta audit. Compared with the published 0.13.1 source. Rust sources are unchanged. The release selects the updated APS and core crates."
+
+[[audits.apis-saltans-zdp]]
+who = "Codex AI"
+criteria = "safe-to-deploy"
+delta = "0.13.2 -> 0.14.0"
+notes = "AI-assisted delta audit against the checksum-verified 0.13.2 archive. Reviewed command-scoped TLV validation, duplicate and unknown tag handling, required key update selectors, request-aware address pages, descriptor and table lengths, and Network Update scan and mask validation. The allocator-backed codecs replace bounded storage and its build script. No new unsafe code or ambient capabilities were introduced."
 
 [[audits.autocfg]]
 who = "Codex AI"

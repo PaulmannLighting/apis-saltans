@@ -147,11 +147,12 @@ no response. Unicast `MgmtPermitJoiningReq` commands receive `InvalidRequestType
 never inspect or change the joining state.
 
 The coordinator also serves local Active Endpoint and Simple Descriptor discovery from those NCP
-descriptors. It answers single-device Network Address and IEEE Address requests through the NCP's
-address-translation operations and responds to matching System Server Discovery requests from the
-server mask in its node descriptor. Extended address discovery returns `NOT_SUPPORTED` because the
-hardware abstraction does not expose associated-device enumeration. Power Descriptor discovery
-returns `NO_DESCRIPTOR` because coordinator startup does not configure a power descriptor.
+descriptors. For delegated Network Address and IEEE Address requests, it uses an NCP snapshot of
+associated End Devices and sizes extended response pages to the APS payload budget. If the host
+cannot construct the selected reply, it offers the request back to firmware. The coordinator
+responds to matching System Server Discovery requests from the server mask in its node descriptor.
+Power Descriptor discovery returns `NO_DESCRIPTOR` because coordinator startup does not configure
+a power descriptor.
 Locally generated ZDP responses retain their deferred APS completion; backend rejection and
 acknowledgement failure are reported by the ZDP actor instead of being discarded after queuing.
 

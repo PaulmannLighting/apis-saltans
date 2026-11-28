@@ -1,0 +1,31 @@
+# Changelog
+
+## 0.27.0
+
+### Migration
+
+- Send Write Attributes No Response through `Zcl::transmit`. The response-waiting APIs reject
+  these frames before queuing them.
+- Startup checks the NCP's declared ZDP capabilities. Drivers must provide the Network Update
+  service required by their declared radio bands.
+- Restart the coordinator and NCP together after hardware event stream loss. Resume the stored
+  network and start the coordinator with a fresh handle and event stream. See
+  [Restart and recovery](README.md#restart-and-recovery).
+
+### Added
+
+- Serve delegated extended ZDP address discovery from the NCP's neighbor table, with paging
+  and reply sizing. Offer firmware handoff if the host cannot construct the reply.
+- Handle delegated Basic and Enhanced Network Updates through the NCP, return Beacon Survey
+  status responses, and expose unsupported Basic Network Update counts in runtime diagnostics.
+- Configure per-peer group and scene name decoders and Enhanced Network Update mask policies
+  through `CoordinatorStartup`.
+
+### Fixed
+
+- Correlate ZCL read, structured read, reporting configuration, and Groups replies with the
+  requested IDs or records. Ignore responses that do not match the request.
+- Use the originating request to decode ZDP address replies and reject broadcast replies before
+  correlation. Revoke queued delegated operations and replies when the network goes down.
+- Keep pending APS counter reservations on the NCP handle across coordinator shutdown so late
+  confirmations cannot complete transmissions from a new coordinator session.
