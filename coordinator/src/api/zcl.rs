@@ -10,7 +10,8 @@ use zb_aps::apsde::{DataRequest, IndividualEndpoint, RequestDestination, Request
 use zb_core::{ClusterSpecific, ExpectResponse, Profiled};
 pub use zb_zcl::ZclResponseType;
 use zb_zcl::global::default_response::DefaultResponse;
-use zb_zcl::{Cluster, Command, Directed, Scoped, Status, UnsequencedFrame};
+use zb_zcl::global::write_attributes_no_response;
+use zb_zcl::{Cluster, Command, Directed, Scope, Scoped, Status, UnsequencedFrame};
 
 pub use self::typed_request::ZclRequest;
 use crate::zcl::{Message, ResponseExpectation};
@@ -113,6 +114,7 @@ pub trait Zcl {
     /// Returns an [`Error`] if the request cannot be queued, does not address an individual
     /// network endpoint, cannot be transmitted, does not receive a valid matching Default
     /// Response, or carries an unsuccessful ZCL status.
+    /// Use [`Self::transmit`] for Write Attributes No Response.
     fn communicate_default(
         &self,
         request: DataRequest<UnsequencedFrame<Bytes>>,
@@ -224,9 +226,10 @@ pub trait Zcl {
     /// # Errors
     ///
     /// The outer future returns an [`Error`] if the request cannot be queued or does not address an
-    /// individual NWK endpoint. Awaiting the returned [`ZclResponse`] returns an [`Error`] if APS
-    /// transmission or protocol reception fails, or if the raw frame cannot be converted into
-    /// `T`.
+    /// individual NWK endpoint, or if the frame is Write Attributes No Response. Use
+    /// [`Self::transmit`] for that command. Awaiting the returned [`ZclResponse`] returns an
+    /// [`Error`] if APS transmission or protocol reception fails, or if the raw frame cannot be
+    /// converted into `T`.
     fn communicate<T>(
         &self,
         request: DataRequest<UnsequencedFrame<Bytes>>,
@@ -333,6 +336,15 @@ async fn enqueue<T>(
 where
     T: TryFrom<Cluster, Error: Debug> + Send,
 {
+    let header = request.asdu().header();
+    if header.control().typ() == Ok(Scope::Global)
+        && header.command_id() == write_attributes_no_response::Command::ID
+    {
+        return Err(Error::InvalidResponseType(String::from(
+            "Write Attributes No Response cannot solicit a ZCL response. Use transmit.",
+        )));
+    }
+
     let (response, result) = channel();
     sender
         .send(Message::Communicate {
@@ -380,6 +392,71 @@ mod tests {
         let request = request_without_response(destination(), source_endpoint(), On);
 
         assert!(request.asdu().header().control().disable_default_response());
+    }
+
+    #[test]
+    fn encoded_write_without_response_is_only_queued_for_transmission() {
+        use std::pin::pin;
+        use std::task::{Context, Poll, Waker};
+
+        use bytes::Bytes;
+        use zb_zcl::global::write_attributes_no_response;
+        use zb_zcl::{Scope, UnsequencedHeader};
+
+        use super::{Zcl, request_with_ids};
+        use crate::zcl::Message;
+
+        const CHANNEL_CAPACITY: usize = 1;
+        const WRITE: &[u8] = &[0x34, 0x12, 0x10, 0x01];
+        let request = |scope| {
+            request_with_ids(
+                destination(),
+                source_endpoint(),
+                Profile::ZigbeeHomeAutomation.as_u16(),
+                zb_core::Cluster::OnOff.as_u16(),
+                UnsequencedFrame::new(
+                    UnsequencedHeader::new(
+                        scope,
+                        Direction::ClientToServer,
+                        true,
+                        None,
+                        write_attributes_no_response::Command::ID,
+                    ),
+                    Bytes::from_static(WRITE),
+                ),
+            )
+        };
+        let (sender, mut messages) = tokio::sync::mpsc::channel(CHANNEL_CAPACITY);
+        let mut context = Context::from_waker(Waker::noop());
+
+        assert!(matches!(
+            pin!(sender.communicate_default(request(Scope::Global))).poll(&mut context),
+            Poll::Ready(Err(Error::InvalidResponseType(_)))
+        ));
+        assert!(matches!(
+            pin!(
+                sender
+                    .communicate::<write_attributes_no_response::Response>(request(Scope::Global))
+            )
+            .poll(&mut context),
+            Poll::Ready(Err(Error::InvalidResponseType(_)))
+        ));
+        assert!(messages.is_empty());
+
+        assert!(matches!(
+            pin!(sender.transmit(request(Scope::Global))).poll(&mut context),
+            Poll::Pending
+        ));
+        assert!(matches!(messages.try_recv(), Ok(Message::Transmit { .. })));
+
+        assert!(matches!(
+            pin!(sender.communicate_default(request(Scope::ClusterSpecific))).poll(&mut context),
+            Poll::Pending
+        ));
+        assert!(matches!(
+            messages.try_recv(),
+            Ok(Message::Communicate { .. })
+        ));
     }
 
     #[test]
