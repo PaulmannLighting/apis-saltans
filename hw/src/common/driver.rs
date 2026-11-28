@@ -268,20 +268,16 @@ where
                 channel_mask,
                 duration,
                 response,
-            } => {
-                response
-                    .send(driver.scan_networks(channel_mask, duration).await)
-                    .unwrap_or_else(drop);
-            }
+            } => response
+                .send(driver.scan_networks(channel_mask, duration).await)
+                .unwrap_or_else(drop),
             Message::ScanChannels {
                 channel_mask,
                 duration,
                 response,
-            } => {
-                response
-                    .send(driver.scan_channels(channel_mask, duration).await)
-                    .unwrap_or_else(drop);
-            }
+            } => response
+                .send(driver.scan_channels(channel_mask, duration).await)
+                .unwrap_or_else(drop),
             Message::AllowJoins { duration, response } => response
                 .send(driver.allow_joins(duration).await)
                 .unwrap_or_else(drop),
@@ -314,19 +310,15 @@ where
                 })
                 .await;
             }
-            Message::TranslateIeeeAddress { short_id, response } => {
-                response
-                    .send(driver.short_id_to_ieee_address(short_id).await)
-                    .unwrap_or_else(drop);
-            }
+            Message::TranslateIeeeAddress { short_id, response } => response
+                .send(driver.short_id_to_ieee_address(short_id).await)
+                .unwrap_or_else(drop),
             Message::TranslateShortId {
                 ieee_address,
                 response,
-            } => {
-                response
-                    .send(driver.ieee_address_to_short_id(ieee_address).await)
-                    .unwrap_or_else(drop);
-            }
+            } => response
+                .send(driver.ieee_address_to_short_id(ieee_address).await)
+                .unwrap_or_else(drop),
             Message::Transmit {
                 request,
                 counter,
@@ -341,16 +333,9 @@ where
                 counter,
                 scope,
                 response,
-            } => {
-                // Report actual acceptance after admission. APS may need to quarantine the
-                // counter until an accepted transmission's confirmation arrives.
-                let result = if scope.is_revoked() {
-                    Err(Error::ZdpOperationCancelled)
-                } else {
-                    driver.transmit(*request, counter).await
-                };
-                response.send(result).unwrap_or_else(drop);
-            }
+            } => response
+                .send(transmit_zdp_reply(&mut driver, *request, counter, &scope).await)
+                .unwrap_or_else(drop),
         }
     }
 
@@ -359,6 +344,22 @@ where
 
 #[cfg(all(test, feature = "coordinator"))]
 mod tests;
+
+async fn transmit_zdp_reply<D>(
+    driver: &mut D,
+    request: DataRequest<Bytes>,
+    counter: u8,
+    scope: &ZdpOperationScope,
+) -> Result<(), Error>
+where
+    D: Driver,
+{
+    if scope.is_revoked() {
+        return Err(Error::ZdpOperationCancelled);
+    }
+    // APS needs actual acceptance so it can keep an admitted counter until confirmation.
+    driver.transmit(request, counter).await
+}
 
 async fn serve_zdp_operation<T, F>(
     scope: Option<&ZdpOperationScope>,
