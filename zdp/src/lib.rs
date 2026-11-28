@@ -2,16 +2,13 @@
 //!
 //! The crate provides typed ZDP request/response payloads, grouped service enums, a unified
 //! [`Command`] enum, command dispatch by cluster ID, and sequence-numbered [`Frame`] wrappers.
-//! The crate is `no_std` with allocation disabled by default. Enable `alloc`
-//! to retain dynamically allocated containers and boxed command variants.
-//! See [`storage`] for bounded alternatives and compile-time capacities.
+//! The crate is `no_std` and requires a global allocator for its owned [`storage`].
 //!
 //! Implemented service groups currently include Device and Service Discovery, Bind Management,
 //! Network Management, and Security.
 
 #![no_std]
 
-#[cfg(any(feature = "alloc", test))]
 extern crate alloc;
 
 pub use status::{Displayable, Status};

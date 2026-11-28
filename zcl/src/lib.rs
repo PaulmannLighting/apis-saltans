@@ -3,9 +3,7 @@
 //! The crate provides typed ZCL frame parsing and serialization, global commands, selected
 //! cluster-specific commands, and generated access-specific attribute enums.
 //!
-//! This crate is always `no_std`. Enable `alloc` for the original dynamically
-//! allocated containers; the default uses bounded [`storage`] configured through
-//! `ZIGBEE_ZCL_*_CAPACITY` environment variables.
+//! The crate is `no_std` and requires a global allocator for its owned [`storage`].
 //!
 //! Runtime command dispatch currently covers global commands plus the Basic, Groups, Identify,
 //! On/Off, Level Control, Alarms, Scenes, OTA Upgrade, Color Control, and IAS Zone clusters.
@@ -21,7 +19,6 @@
 #![no_std]
 #![recursion_limit = "512"]
 
-#[cfg(any(feature = "alloc", test))]
 extern crate alloc;
 
 pub use self::attributes::{

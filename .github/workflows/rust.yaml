@@ -127,7 +127,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        features: ["", "alloc", "serde", "alloc,serde"]
+        features: ["", "serde"]
     steps:
       - uses: actions/checkout@v4
 
@@ -150,26 +150,13 @@ jobs:
           if grep -E 'feature "std"' zdp-features.txt; then
             exit 1
           fi
-          if [[ "$ZDP_FEATURES" != *alloc* ]] && grep -E 'feature "alloc"|bytes v' zdp-features.txt; then
-            exit 1
-          fi
-
-      - name: Test minimum TLV capacity
-        if: matrix.features == ''
-        env:
-          ZIGBEE_ZDP_TLV_CAPACITY: "1"
-        run: cargo test --locked -p apis-saltans-zdp --no-default-features
-
-      - name: Test independent APS allocation
-        if: matrix.features == ''
-        run: cargo test --locked -p apis-saltans-zdp --no-default-features --features zb-aps/alloc
 
   zcl-no-std:
     name: ZCL without std
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        features: ["", "alloc", "serde", "alloc,serde"]
+        features: ["", "serde"]
     steps:
       - uses: actions/checkout@v4
 
@@ -192,20 +179,3 @@ jobs:
           if grep -E 'feature "std"' zcl-features.txt; then
             exit 1
           fi
-          if [[ "$ZCL_FEATURES" != *alloc* ]] && grep -E 'feature "alloc"|bytes v' zcl-features.txt; then
-            exit 1
-          fi
-
-      - name: Test smaller bounded capacities
-        if: matrix.features == ''
-        env:
-          ZIGBEE_ZCL_RECORDS_CAPACITY: "3"
-          ZIGBEE_ZCL_ATTRIBUTE_IDS_CAPACITY: "2"
-          ZIGBEE_ZCL_COMMAND_IDS_CAPACITY: "2"
-          ZIGBEE_ZCL_EXTENSIONS_CAPACITY: "1"
-          ZIGBEE_ZCL_PAYLOAD_CAPACITY: "32"
-        run: cargo test --locked -p apis-saltans-zcl --no-default-features
-
-      - name: Test independent APS allocation
-        if: matrix.features == ''
-        run: cargo test --locked -p apis-saltans-zcl --no-default-features --features zb-aps/alloc

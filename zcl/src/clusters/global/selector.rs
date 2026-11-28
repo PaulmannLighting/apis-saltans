@@ -1,6 +1,5 @@
 //! Structured attribute selector.
 
-#[cfg(feature = "alloc")]
 use alloc::vec::Vec;
 
 use le_stream::{FromLeStream, ToLeStream};
@@ -87,20 +86,13 @@ impl FromLeStream for Selector {
             return None;
         }
         let count = usize::from(indicator) & LIMIT;
-        #[cfg(feature = "alloc")]
         let mut indexes = Vec::with_capacity(count);
-        #[cfg(not(feature = "alloc"))]
-        let mut indexes = Indexes::new();
 
         for _ in 0..count {
             let index = u16::from_le_stream(&mut bytes)?;
-            #[cfg(feature = "alloc")]
             indexes.push(index);
-            #[cfg(not(feature = "alloc"))]
-            indexes.push(index).ok()?;
         }
 
-        #[cfg(feature = "alloc")]
         let indexes = indexes.into_boxed_slice();
         Self::new(operation, indexes)
     }

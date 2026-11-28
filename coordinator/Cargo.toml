@@ -7,7 +7,7 @@ repository = "https://github.com/PaulmannLighting/apis-saltans"
 keywords = ["zigbee", "coordinator", "library"]
 categories = ["network-programming"]
 documentation = "https://docs.rs/apis-saltans-coordinator"
-version = "0.26.0"
+version = "0.27.0"
 edition = "2024"
 exclude = [".gitignore", "ARCHITECTURE.md"]
 
@@ -25,8 +25,8 @@ tokio-util = { workspace = true, features = ["rt"] }
 zb-aps = { workspace = true, features = ["alloc"] }
 zb-core = { workspace = true, features = ["serde"] }
 zb-hw = { workspace = true, features = ["coordinator", "serde"] }
-zb-zcl = { workspace = true, features = ["serde", "alloc"] }
-zb-zdp = { workspace = true, features = ["serde", "alloc"] }
+zb-zcl = { workspace = true, features = ["serde"] }
+zb-zdp = { workspace = true, features = ["serde"] }
 
 [dev-dependencies]
 zb-hw = { workspace = true, features = ["driver"] }

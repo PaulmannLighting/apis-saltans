@@ -64,7 +64,6 @@ crate::zdp_command! {
                 I: Iterator<Item = u8>,
             {
                 let tlvs = crate::tlv::read_tlvs(bytes, |tag| tag == ClearAllBindingsReqEui64::TAG)?;
-                #[cfg(feature = "alloc")]
                 let tlvs = tlvs.into_boxed_slice();
                 Some(Self { tlvs })
             }

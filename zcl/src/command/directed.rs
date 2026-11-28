@@ -1,4 +1,3 @@
-#[cfg(feature = "alloc")]
 use alloc::boxed::Box;
 
 use zb_core::Direction;
@@ -9,7 +8,6 @@ pub trait Directed {
     const DIRECTION: Direction;
 }
 
-#[cfg(feature = "alloc")]
 impl<T> Directed for Box<T>
 where
     T: Directed,

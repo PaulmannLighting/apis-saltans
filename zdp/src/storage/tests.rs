@@ -71,11 +71,10 @@ fn command_dispatch_and_conversion_preserve_payload() {
 }
 
 #[test]
-fn aps_payload_conversion_works_with_unified_features() {
+fn converts_aps_payload_to_zdp_frame() {
     let wire: Vec<_> = core::iter::once(SEQUENCE)
         .chain(TLV.iter().copied())
         .collect();
-    // This works even when another dependency enables APS alloc independently.
     let payload = Payload::from_le_stream(wire.iter().copied()).expect("payload fits");
     let header = Header::new(DataHeaderParameters {
         destination: Destination::Unicast(Endpoint::Data),
@@ -89,38 +88,8 @@ fn aps_payload_conversion_works_with_unified_features() {
     assert_eq!(frame.to_le_stream().collect::<Vec<_>>(), wire);
 }
 
-#[cfg(not(feature = "alloc"))]
 #[test]
-fn bounded_tlvs_reject_overflow_without_truncating() {
-    use super::{TLV_CAPACITY, Tlvs};
-    let manufacturer_tlv = [64, 1, 0, 1];
-    let full = manufacturer_tlv.repeat(TLV_CAPACITY);
-    roundtrip::<SecurityChallengeReq>(&full);
-    let frame_bytes: Vec<_> = core::iter::once(SEQUENCE)
-        .chain(full.iter().copied())
-        .collect();
-    let frame = Frame::<Command>::parse_with_cluster_id(
-        SecurityChallengeReq::ID,
-        frame_bytes.iter().copied(),
-    )
-    .expect("known cluster")
-    .expect("maximum-size bounded TLV list");
-    assert_eq!(frame.to_le_stream().collect::<Vec<_>>(), frame_bytes);
-    let excessive = manufacturer_tlv.repeat(TLV_CAPACITY + 1);
-    assert!(SecurityChallengeReq::from_le_stream(excessive.iter().copied()).is_none());
-    let tlv: zb_core::types::tlv::Tlv =
-        zb_core::types::tlv::Tlv::from_le_stream(TLV.iter().copied()).expect("valid TLV");
-    assert_eq!(
-        Tlvs::try_from_iter(core::iter::repeat_n(tlv, TLV_CAPACITY + 1))
-            .expect_err("too many")
-            .capacity,
-        TLV_CAPACITY
-    );
-}
-
-#[cfg(feature = "alloc")]
-#[test]
-fn allocating_public_types_remain_compatible() {
+fn public_types_use_owned_collections() {
     use alloc::boxed::Box;
 
     use zb_core::types::tlv::Tlv;

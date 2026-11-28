@@ -8,18 +8,7 @@ use crate::storage::Owned;
 
 /// An error that occurs when parsing an attribute fails.
 #[derive(Clone, Debug, Eq, Error, PartialEq, Hash)]
-#[cfg_attr(
-    all(feature = "alloc", target_pointer_width = "64"),
-    expect(variant_size_differences)
-)]
-#[cfg_attr(
-    not(feature = "alloc"),
-    allow(
-        clippy::large_enum_variant,
-        variant_size_differences,
-        reason = "allocation-free variants own bounded storage inline"
-    )
-)]
+#[cfg_attr(target_pointer_width = "64", expect(variant_size_differences))]
 pub enum ParseAttributeError<T> {
     /// The attribute is unsupported.
     #[error("unsupported attribute {id:#04X}: {}", display_status(.status))]
@@ -38,7 +27,7 @@ pub enum ParseAttributeError<T> {
     #[error("{0}")]
     InvalidType(
         #[source]
-        #[cfg_attr(feature = "alloc", from)]
+        #[from]
         Owned<InvalidType<T>>,
     ),
 }

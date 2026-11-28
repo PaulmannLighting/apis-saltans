@@ -63,7 +63,6 @@ macro_rules! zcl_command_enum {
         $(#[$attr])*
         /// Available ZCL commands.
         #[derive(Clone, Debug, Eq, PartialEq, Hash)]
-        #[cfg_attr(not(feature = "alloc"), allow(clippy::large_enum_variant, variant_size_differences, reason = "allocation-free variants own bounded storage inline"))]
         pub enum Command {
             $(
                 /// ZCL command variant.
@@ -72,7 +71,6 @@ macro_rules! zcl_command_enum {
         }
 
         impl Command {
-            #[cfg_attr(not(feature = "alloc"), inline(never))]
             fn decode_payload<T, C, F>(bytes: T, into_variant: F) -> Result<Self, $crate::ParseFrameError>
             where
                 T: ::core::iter::Iterator<Item = u8>,

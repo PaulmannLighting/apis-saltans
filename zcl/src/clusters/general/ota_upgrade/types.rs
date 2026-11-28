@@ -273,13 +273,6 @@ impl ImageBlock {
     /// # Errors
     ///
     /// Returns the supplied image data if it exceeds [`Self::MAX_DATA_SIZE`].
-    #[cfg_attr(
-        not(feature = "alloc"),
-        allow(
-            clippy::result_large_err,
-            reason = "return the rejected bounded image data without allocation"
-        )
-    )]
     pub fn try_new(
         image: ImageId,
         file_offset: u32,
@@ -323,10 +316,7 @@ impl FromLeStream for ImageBlock {
         let image = ImageId::from_le_stream(&mut bytes)?;
         let file_offset = u32::from_le_stream(&mut bytes)?;
         let data_size = usize::from(u8::from_le_stream(&mut bytes)?);
-        #[cfg(feature = "alloc")]
         let image_data: ImageData = bytes.by_ref().take(data_size).collect();
-        #[cfg(not(feature = "alloc"))]
-        let image_data = ImageData::try_from_iter(bytes.by_ref().take(data_size)).ok()?;
 
         (image_data.len() == data_size).then_some(Self {
             image,
@@ -405,14 +395,6 @@ impl WaitForData {
 /// Payload variants of the Image Block Response command.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-#[cfg_attr(
-    not(feature = "alloc"),
-    allow(
-        clippy::large_enum_variant,
-        variant_size_differences,
-        reason = "allocation-free variants own bounded storage inline"
-    )
-)]
 pub enum ImageBlockResponsePayload {
     /// A block of OTA image data is available.
     Success(ImageBlock),
@@ -512,7 +494,6 @@ impl ToLeStream for UpgradeEndStatus {
 
 #[cfg(test)]
 mod tests {
-    #[cfg(feature = "alloc")]
     use alloc::vec;
     use core::fmt::Debug;
 
@@ -581,7 +562,6 @@ mod tests {
         round_trip(ImageBlockResponsePayload::Abort);
     }
 
-    #[cfg(feature = "alloc")]
     #[test]
     fn rejects_oversized_image_block() {
         let image_data = vec![0; ImageBlock::MAX_DATA_SIZE + 1].into_boxed_slice();

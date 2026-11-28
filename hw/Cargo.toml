@@ -7,7 +7,7 @@ repository = "https://github.com/PaulmannLighting/apis-saltans"
 keywords = ["zigbee", "hardware", "library"]
 categories = ["network-programming"]
 documentation = "https://docs.rs/apis-saltans-hw"
-version = "0.20.0"
+version = "0.21.0"
 edition = "2024"
 exclude = [".gitignore", "ARCHITECTURE.md", "TODO.md"]
 
@@ -21,7 +21,7 @@ thiserror = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["sync"], optional = true }
 zb-aps = { workspace = true, features = ["alloc"], optional = true }
 zb-core = { workspace = true, optional = true }
-zb-zdp = { workspace = true, optional = true, features = ["alloc"] }
+zb-zdp = { workspace = true, optional = true }
 
 [dev-dependencies]
 serde_json = "1"

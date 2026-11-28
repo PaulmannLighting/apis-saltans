@@ -3,8 +3,6 @@ use zb_core::IeeeAddress;
 pub use self::response::IeeeAddrRspResponse;
 use super::address_response::{AddressResponse, AddressResponseFailure};
 use crate::Status;
-#[cfg(not(feature = "alloc"))]
-use crate::storage::Addresses;
 use crate::storage::unpack;
 
 mod response;
@@ -61,10 +59,7 @@ crate::zdp_command! {
             }
         }
         to {
-            #[cfg(feature = "alloc")]
             type Iter = alloc::vec::IntoIter<u8>;
-            #[cfg(not(feature = "alloc"))]
-            type Iter = crate::storage::Stream<<Addresses as IntoIterator>::IntoIter>;
 
             fn to_le_stream(self) -> Self::Iter {
                 self.payload.to_le_stream()

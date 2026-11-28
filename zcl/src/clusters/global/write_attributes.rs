@@ -62,12 +62,8 @@ zcl_command! {
             /// An empty list or a list with only successful records indicates request-wide success.
             #[must_use]
             pub fn new(records: Records<Status>) -> Self {
-                #[cfg(feature = "alloc")]
                 let mut records = records.into_vec();
-                #[cfg(not(feature = "alloc"))]
-                let mut records = records;
                 records.retain(|record| !record.is_success());
-                #[cfg(feature = "alloc")]
                 let records = records.into_boxed_slice();
                 Self { records: (!records.is_empty()).then_some(records) }
             }

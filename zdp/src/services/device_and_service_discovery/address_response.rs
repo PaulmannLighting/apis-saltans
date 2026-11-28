@@ -1,7 +1,6 @@
 //! Common wire payload for Network Address and IEEE Address responses.
 
-#[cfg(feature = "alloc")]
-use alloc::{vec::IntoIter, vec::Vec};
+use alloc::vec::{IntoIter, Vec};
 
 use le_stream::{FromLeStream, ToLeStream};
 use zb_core::{ByteSizedVec, IeeeAddress};
@@ -115,22 +114,14 @@ impl FromLeStream for AddressResponse {
             } else {
                 None
             };
-        #[cfg(feature = "alloc")]
         let mut nwk_addr_assoc_dev_list =
             Vec::with_capacity(usize::from(num_assoc_dev.unwrap_or_default()));
 
-        #[cfg(not(feature = "alloc"))]
-        let mut nwk_addr_assoc_dev_list = Addresses::new();
-
         for _ in NO_ASSOCIATED_DEVICES..num_assoc_dev.unwrap_or_default() {
             let address = <u16 as FromLeStream>::from_le_stream(&mut bytes)?;
-            #[cfg(feature = "alloc")]
             nwk_addr_assoc_dev_list.push(address);
-            #[cfg(not(feature = "alloc"))]
-            nwk_addr_assoc_dev_list.push(address).ok()?;
         }
 
-        #[cfg(feature = "alloc")]
         let nwk_addr_assoc_dev_list = nwk_addr_assoc_dev_list.into_boxed_slice();
 
         Some(Self {
@@ -144,7 +135,6 @@ impl FromLeStream for AddressResponse {
     }
 }
 
-#[cfg(feature = "alloc")]
 impl ToLeStream for AddressResponse {
     type Iter = IntoIter<u8>;
 
@@ -170,23 +160,5 @@ impl ToLeStream for AddressResponse {
         }
 
         bytes.into_iter()
-    }
-}
-
-#[cfg(not(feature = "alloc"))]
-impl ToLeStream for AddressResponse {
-    type Iter = crate::storage::Stream<<Addresses as IntoIterator>::IntoIter>;
-    fn to_le_stream(self) -> Self::Iter {
-        let mut prefix = crate::storage::Prefix::new();
-        prefix.extend(self.status.to_le_stream());
-        prefix.extend(self.ieee_addr_remote_dev.to_le_stream());
-        prefix.extend(self.nwk_addr_remote_dev.to_le_stream());
-        if let Some(count) = self.num_assoc_dev {
-            prefix.extend(count.to_le_stream());
-            if count > NO_ASSOCIATED_DEVICES {
-                prefix.extend(self.start_index.unwrap_or_default().to_le_stream());
-            }
-        }
-        crate::storage::Stream::new(&prefix, self.nwk_addr_assoc_dev_list.into_iter())
     }
 }

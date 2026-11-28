@@ -16,13 +16,8 @@ use super::{Analog, Discrete};
 use crate::global::configure_reporting::send::AttributeReportingConfiguration;
 use crate::storage::CapacityError;
 
-/// An encoded record in allocating builds.
-#[cfg(feature = "alloc")]
+/// An encoded attribute reporting configuration.
 pub type ConfigurationResult = AttributeReportingConfiguration;
-
-/// An encoded record or a storage error in bounded builds.
-#[cfg(not(feature = "alloc"))]
-pub type ConfigurationResult = Result<AttributeReportingConfiguration, CapacityError>;
 
 /// Result of validating and constructing a reporting record.
 pub type CheckedConfigurationResult = Result<AttributeReportingConfiguration, ConfigurationError>;
@@ -41,27 +36,15 @@ pub enum ConfigurationError {
         expected: usize,
     },
 
-    /// The reportable change exceeds the configured bounded capacity.
+    /// A storage capacity error retained for compatibility.
     #[error(transparent)]
     Capacity(#[from] CapacityError),
 }
 
-#[cfg_attr(
-    not(feature = "alloc"),
-    expect(
-        clippy::panic_in_result_fn,
-        reason = "the legacy error only represents capacity; public callers can use try_into_configuration"
-    )
-)]
 #[track_caller]
 fn into_configuration(result: CheckedConfigurationResult) -> ConfigurationResult {
     match result {
-        #[cfg(feature = "alloc")]
         Ok(record) => record,
-        #[cfg(not(feature = "alloc"))]
-        Ok(record) => Ok(record),
-        #[cfg(not(feature = "alloc"))]
-        Err(ConfigurationError::Capacity(error)) => Err(error),
         Err(error) => panic!("invalid typed reporting configuration: {error}"),
     }
 }
@@ -79,9 +62,6 @@ pub trait ReportingType: TypeId {
 pub trait ReportingConfiguration {
     /// Builds a record from parameters known to match the ZCL datatype.
     ///
-    /// # Errors
-    /// Bounded builds return an error if the threshold exceeds storage capacity.
-    ///
     /// # Panics
     /// Panics when generic analog or discrete parameters disagree with their datatype
     /// or the encoded threshold has the wrong width. Use `try_into_configuration` for
@@ -91,21 +71,12 @@ pub trait ReportingConfiguration {
     /// Validates and builds a reporting record.
     ///
     /// # Errors
-    /// Returns an error for an incompatible datatype or threshold width, or if
-    /// bounded storage cannot hold the threshold.
+    /// Returns an error for an incompatible datatype or threshold width.
     fn try_into_configuration(self, attribute_id: u16) -> CheckedConfigurationResult
     where
         Self: Sized,
     {
-        #[cfg(feature = "alloc")]
-        {
-            Ok(self.into_configuration(attribute_id))
-        }
-        #[cfg(not(feature = "alloc"))]
-        {
-            self.into_configuration(attribute_id)
-                .map_err(ConfigurationError::from)
-        }
+        Ok(self.into_configuration(attribute_id))
     }
 }
 

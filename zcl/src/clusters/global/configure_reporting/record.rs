@@ -8,13 +8,6 @@ use crate::storage::Records;
 
 /// A record in a Configure Reporting request, selected by its own direction byte.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(
-    not(feature = "alloc"),
-    allow(
-        variant_size_differences,
-        reason = "bounded reportable-change bytes are stored inline"
-    )
-)]
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum ConfigurationRecord {
     /// Configure a device to send reports of one of its attributes.
@@ -120,10 +113,7 @@ where
     T: Into<ConfigurationRecord>,
 {
     let records = records.into_iter().map(Into::into);
-    #[cfg(feature = "alloc")]
-    return records.collect();
-    #[cfg(not(feature = "alloc"))]
-    Records::try_from_iter(records).expect("mapping preserves the number of records")
+    records.collect()
 }
 
 pub(super) fn read_configuration_records<I>(bytes: I) -> Option<ConfigurationRecords>

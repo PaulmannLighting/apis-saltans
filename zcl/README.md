@@ -13,15 +13,13 @@ have cluster-specific command dispatch.
 
 ## Crate Characteristics
 
-- always `no_std`, with allocation disabled by default
-- optional `alloc` preserves dynamically allocated containers
+- `no_std`, with a global allocator required
 - little-endian serialization/deserialization via `le-stream`
 - depends on the local `apis-saltans-core` core crate
 
 ## Features
 
-- `alloc` enables allocation in ZCL, Core, APS, and le-stream
-- `serde`: enable serialization support without requiring allocation
+- `serde` enables serialization support
 
 ## Build-Time Configuration
 
@@ -286,8 +284,7 @@ through the associated `Configuration` type.
 
 Read Attributes and Read Reporting Configuration responses expose their complete wire-order
 records through `records()`. A truncated or malformed record invalidates the whole response.
-Allocating decoders accept at most 255 records, and allocation-free decoders use
-`ZIGBEE_ZCL_RECORDS_CAPACITY`.
+Decoders accept at most 255 records.
 
 For Write Attributes responses, `is_success()` identifies request-wide success. `failures()`
 exposes each failed attribute's status and ID in wire order. The decoder also accepts complete
@@ -301,102 +298,52 @@ to validate configurations from external inputs. `Status::received` constructs a
 record directly.
 
 
-## Allocation-free storage
+## Allocation
 
-The default build requires neither `std` nor an allocator. Enable `alloc` to
-retain the existing `Box`, `Vec`, and `Bytes` types, boxed command variants, and
-infallible command/reporting conversions. The coordinator explicitly enables
-this feature. There is no `std` feature.
+ZCL is `no_std` and requires a global allocator. It enables allocator support in Core,
+APS, and le-stream. When migrating from a release with optional allocation, remove
+`alloc` from the ZCL dependency's feature list.
 
-ZCL requests APS's `alloc` only through its own `alloc` feature. Cargo feature
-unification can still enable APS allocation independently; ZCL supports that
-combination. The APS input conversion uses `zb_aps::Payload`. Outgoing owned ZCL
-bytes use `storage::Payload`, whose storage follows ZCL's own feature.
+`storage` exposes owned collections, including `Box<[T]>` for records and
+`Bytes` for outgoing command payloads. The APS input conversion uses
+`zb_aps::Payload`. Lists that are unprefixed on the wire retain their encoding.
+Structured selectors allow up to 15 indexes, and OTA image blocks allow up to 255
+bytes.
 
-`storage` exposes aliases for the allocating or bounded representations.
-Without allocation, variable-length lists use `RawList<T, N>`, backed by
-`heapless::Vec`. Construct lists with `new`, `push`, or `try_from_iter`.
-Overflow returns the rejected element or a `CapacityError`; parsing oversized
-or truncated lists returns `None`. Lists retain their original **unprefixed**
-encoding. Existing protocol-sized heapless strings and lists remain unchanged.
-Boxed command/error values are stored inline, increasing enum sizes and stack
-usage. `scenes::ExtensionFieldSets::try_from_iter` builds scene attributes
-for either storage mode. The codec emits a length-delimited field set per
-cluster. Supply every preceding attribute in the cluster's ZCL field order
-when including a later attribute such as Color Control's color temperature.
-Only trailing attributes can be omitted within a field set.
+`scenes::ExtensionFieldSets::try_from_iter` builds scene attributes. The codec
+emits a length-delimited field set per cluster. Supply every preceding attribute
+in the cluster's ZCL field order when including a later attribute such as Color
+Control's color temperature.
 
-For Groups and Scenes, `Frame::parse` checks the default UTF-8 encoding and
-the 16-character name limit. When a peer declares a different encoding, use
+For Groups and Scenes, `Frame::parse` checks the default UTF-8 encoding and the
+16-character name limit. When a peer declares a different encoding, use
 `Frame::parse_with_encoded_names` and check the name length after decoding.
 
 Scene constructors accept the legacy short string in const contexts. Use
 `new_with_name` with a `SceneName` to construct scenes with longer UTF-8 encodings.
 
-### Fallible bounded APIs
+### Command and reporting construction
 
-- `UnsequencedFrame::<storage::Payload>::try_from_command(command)` checks the
-  serialized payload size. It works in both modes; the existing `from_command`
-  remains available with `alloc`.
-- Use `UnsequencedFrame::try_from_command_in_direction` for bidirectional
-  foundation attribute commands, including requests for client attributes and
-  responses to server-to-client requests.
-- Generated `SendReport` conversions use `TryFrom` without allocation and retain
-  `From` with allocation. Use `try_into()` when sharing code across both modes.
-- `ReportingConfiguration::into_configuration` builds a record for known
-  parameter types. It returns a record with allocation and a capacity result
-  in bounded builds. For generic input, use `try_into_configuration` to check
-  datatype, threshold width, and bounded storage capacity.
-- `configure_reporting::Response::new` validates the status list.
-  Use `Response::from_statuses` to retain failures or produce a single success.
+- Use `UnsequencedFrame::from_command` to serialize a typed command, or
+  `UnsequencedFrame::try_from_command_in_direction` to select a direction for a
+  bidirectional command.
+- Convert a generated `SendReport` into an attribute reporting record with
+  `From`. Use `ReportingConfiguration::try_into_configuration` to validate
+  the datatype and encoded threshold width of generic parameters.
+- Use `configure_reporting::Response::from_statuses` to retain failures or
+  produce a single success.
 - Configure Reporting requests require at least one attribute. Use `try_new`
   or `try_from_records` when the input list may be empty.
-- Configure Reporting command `attributes()` getters return records in wire order
-  in both storage modes. Use `configurations()` to iterate over records matching
-  the command's nominal direction. Serde uses tagged records for all requests.
-  To import JSON with flat reporting records or a flat manufacture date,
+- Configure Reporting `attributes()` returns records in wire order. Use
+  `configurations()` to iterate over records matching the command's nominal
+  direction. Serde uses tagged records for all requests. To import flat JSON,
   use `Send::deserialize_compatible`, `Receive::deserialize_compatible`, or
   `DateCode::deserialize_compatible`. These helpers also read tagged JSON and
   can be used as a Serde field's `deserialize_with` function.
 
-### Compile-time capacities
+Chrono preserves date parse error sources through its `core-error` feature.
+Basic date codes format their four-digit year, month, and day directly.
+Illuminance conversions use `libm` for logarithms, powers, and rounding.
 
-The following `const_env` settings apply only without allocation. The build
-script tracks changes to these variables and `ZCL_DISABLE_DEFAULT_RESPONSE`.
-All capacities must be positive; `WIRE_CAPACITY` must be at least 269.
-
-| Environment variable | Default | Storage |
-| --- | ---: | --- |
-| `ZIGBEE_ZCL_RECORDS_CAPACITY` | 16 | Attribute/reporting/discovery records |
-| `ZIGBEE_ZCL_ATTRIBUTE_IDS_CAPACITY` | 64 | Requested attribute IDs |
-| `ZIGBEE_ZCL_COMMAND_IDS_CAPACITY` | 64 | Discovered command IDs |
-| `ZIGBEE_ZCL_INDEXES_CAPACITY` | 15 | Structured selector indexes |
-| `ZIGBEE_ZCL_IMAGE_DATA_CAPACITY` | 255 | OTA image block bytes |
-| `ZIGBEE_ZCL_EXTENSIONS_CAPACITY` | 16 | Scene extension fields |
-| `ZIGBEE_ZCL_REPORTABLE_CHANGE_CAPACITY` | 8 | Encoded analog reportable change |
-| `ZIGBEE_ZCL_PAYLOAD_CAPACITY` | 1024 | Serialized outgoing command bytes |
-| `ZIGBEE_ZCL_WIRE_CAPACITY` | 269 | Scratch bytes for fixed-size OTA/selector codecs |
-
-Core's `ZIGBEE_ZCL_VALUE_CAPACITY` defaults to 1024 bytes per long string
-or composite value in bounded builds. Both this limit and
-`ZIGBEE_ZCL_RECORDS_CAPACITY` contribute to the inline size of decoded frames.
-On memory-constrained targets, setting them to 256 and 5 respectively reduces
-frame storage and limits the range of incoming payloads.
-
-Protocol limits still apply independently: selectors allow at most 15 indexes,
-and OTA image blocks at most 255 bytes. Smaller storage limits reject input
-that does not fit. The scratch buffer's minimum accommodates a maximum OTA
-block response including its status and headers, so those infallible
-serializers cannot overflow it for valid values.
-
-```sh
-ZIGBEE_ZCL_RECORDS_CAPACITY=8 cargo build -p apis-saltans-zcl --no-default-features
-```
-
-Chrono runs without its standard-library defaults. Its `core-error` feature
-preserves date parse error sources. Basic date codes format their four-digit
-year, month, and day directly. Illuminance conversions use `libm` for logarithms,
-powers, and rounding on targets without standard-library math.
-
-CI checks `alloc`/`serde` combinations, bare-metal builds, target dependency
-features, smaller capacities, and independently enabled APS allocation.
+CI checks bare-metal compilation on `thumbv7em-none-eabi` and runs isolated tests
+with and without Serde.

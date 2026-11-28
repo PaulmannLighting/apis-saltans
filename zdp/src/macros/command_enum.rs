@@ -7,7 +7,6 @@ macro_rules! zdp_command_enum {
     ) => {
         $(#[$attribute])*
         #[derive(Clone, Debug, Eq, PartialEq, Hash)]
-        #[cfg_attr(not(feature = "alloc"), allow(clippy::large_enum_variant, variant_size_differences, reason = "allocation-free variants own their bounded storage inline"))]
         pub enum $command_enum {
             $(
                 #[doc = concat!("Command variant for `", stringify!($variant), "`.")]
@@ -78,7 +77,6 @@ macro_rules! zdp_command_enum {
         pub mod command_to_le_stream {
             /// Little-endian stream iterator for a command.
             #[derive(Debug)]
-            #[cfg_attr(not(feature = "alloc"), allow(clippy::large_enum_variant, variant_size_differences, reason = "allocation-free variants own their bounded storage inline"))]
             pub enum Iter {
                 $(
                     #[doc = concat!(

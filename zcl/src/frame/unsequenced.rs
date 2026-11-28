@@ -17,7 +17,7 @@ pub enum EncodeCommandError {
     #[error("unsupported command direction: {0:?}")]
     UnsupportedDirection(Direction),
 
-    /// The encoded command exceeds the bounded payload capacity.
+    /// A storage capacity error retained for compatibility.
     #[error(transparent)]
     Capacity(#[from] CapacityError),
 }
@@ -159,15 +159,16 @@ impl<T> UnsequencedFrame<T> {
 }
 
 impl UnsequencedFrame<Payload> {
-    /// Serialize a command, rejecting payloads beyond the configured capacity.
+    /// Serialize a typed command into an unsequenced frame.
     ///
     /// # Errors
-    /// Returns a capacity error when the serialized command is too large.
+    ///
+    /// The result type is retained for compatibility. This method always returns `Ok`.
     pub fn try_from_command<T>(command: T) -> Result<Self, CapacityError>
     where
         T: Command + Directed + Scoped + ToLeStream,
     {
-        Self::encode_command(command, T::DIRECTION)
+        Ok(Self::from_command(command))
     }
 
     /// Serialize a command in an explicit frame direction.
@@ -176,7 +177,7 @@ impl UnsequencedFrame<Payload> {
     /// by the client or replying to a server-to-client Configure Reporting command.
     ///
     /// # Errors
-    /// Returns an error if the command does not support the direction or its payload is too large.
+    /// Returns an error if the command does not support the direction.
     pub fn try_from_command_in_direction<T>(
         command: T,
         direction: Direction,
@@ -187,25 +188,14 @@ impl UnsequencedFrame<Payload> {
         if !T::PARSE_DIRECTION.accepts(direction) {
             return Err(EncodeCommandError::UnsupportedDirection(direction));
         }
-        Ok(Self::encode_command(command, direction)?)
+        Ok(Self::encode_command(command, direction))
     }
 
-    #[cfg_attr(
-        feature = "alloc",
-        expect(
-            clippy::unnecessary_wraps,
-            reason = "encoding can exhaust capacity in bounded builds"
-        )
-    )]
-    fn encode_command<T>(command: T, direction: Direction) -> Result<Self, CapacityError>
+    fn encode_command<T>(command: T, direction: Direction) -> Self
     where
         T: Command + Scoped + ToLeStream,
     {
-        #[cfg(feature = "alloc")]
-        let payload = command.to_le_stream().collect();
-        #[cfg(not(feature = "alloc"))]
-        let payload = Payload::try_from_iter(command.to_le_stream())?;
-        Ok(Self::new(
+        Self::new(
             UnsequencedHeader::new(
                 T::SCOPE,
                 direction,
@@ -213,27 +203,17 @@ impl UnsequencedFrame<Payload> {
                 T::MANUFACTURER_CODE,
                 <T as Command>::ID,
             ),
-            payload,
-        ))
+            command.to_le_stream().collect(),
+        )
     }
 
     /// Convert a typed command into an unsequenced ZCL frame.
     #[must_use]
-    #[cfg(feature = "alloc")]
     pub fn from_command<T>(command: T) -> Self
     where
         T: Command + Directed + Scoped + ToLeStream,
     {
-        Self::new(
-            UnsequencedHeader::new(
-                T::SCOPE,
-                T::DIRECTION,
-                T::DISABLE_DEFAULT_RESPONSE,
-                T::MANUFACTURER_CODE,
-                <T as Command>::ID,
-            ),
-            command.to_le_stream().collect(),
-        )
+        Self::encode_command(command, T::DIRECTION)
     }
 }
 

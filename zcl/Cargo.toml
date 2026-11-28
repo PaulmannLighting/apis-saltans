@@ -7,34 +7,33 @@ repository = "https://github.com/PaulmannLighting/apis-saltans"
 keywords = ["zigbee", "ZCL", "library"]
 categories = ["network-programming"]
 documentation = "https://docs.rs/apis-saltans-zcl"
-version = "0.19.0"
+version = "0.20.0"
 edition = "2024"
 exclude = [".gitignore", "TODO.md"]
 
 [dependencies]
 bitflags.workspace = true
-bytes = { workspace = true, optional = true }
-chrono = { workspace = true, features = ["core-error"] }
+bytes.workspace = true
+chrono = { workspace = true, features = ["alloc", "core-error"] }
 const_env.workspace = true
 either.workspace = true
 heapless.workspace = true
-le-stream = { workspace = true, features = ["derive", "heapless", "intx"] }
+le-stream = { workspace = true, features = ["alloc", "bytes", "derive", "heapless", "intx"] }
 libm.workspace = true
 num_enum.workspace = true
 repr-discriminant.workspace = true
-serde = { workspace = true, optional = true }
+serde = { workspace = true, features = ["alloc", "derive"], optional = true }
 strum.workspace = true
 thiserror.workspace = true
-zb-aps.workspace = true
-zb-core.workspace = true
+zb-aps = { workspace = true, features = ["alloc"] }
+zb-core = { workspace = true, features = ["alloc"] }
 
 [dev-dependencies]
 serde_json = { version = "1", default-features = false, features = ["alloc"] }
 
 [features]
 default = []
-alloc = ["dep:bytes", "le-stream/alloc", "le-stream/bytes", "zb-aps/alloc", "zb-core/alloc", "chrono/alloc", "serde?/alloc"]
-serde = ["dep:serde", "serde/derive", "bytes?/serde", "chrono/serde", "heapless/serde", "zb-core/serde"]
+serde = ["dep:serde", "bytes/serde", "chrono/serde", "heapless/serde", "zb-core/serde"]
 
 [lints]
 workspace = true

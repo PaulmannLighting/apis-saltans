@@ -1,5 +1,5 @@
-#[cfg(feature = "alloc")]
-use alloc::{boxed::Box, vec::Vec};
+use alloc::boxed::Box;
+use alloc::vec::Vec;
 use core::fmt::Formatter;
 
 use heapless::CapacityError;
@@ -39,7 +39,6 @@ crate::zdp_command! {
     }
 
     try_from {
-        #[cfg(feature = "alloc")]
         impl TryFrom<Box<[IeeeAddress]>> for ParentAnnce {
             type Error = CapacityError;
 
@@ -48,7 +47,6 @@ crate::zdp_command! {
             }
         }
 
-        #[cfg(feature = "alloc")]
         impl TryFrom<Vec<IeeeAddress>> for ParentAnnce {
             type Error = CapacityError;
 

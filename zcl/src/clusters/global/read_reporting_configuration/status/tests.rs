@@ -136,11 +136,6 @@ fn keeps_mixed_record_boundaries_and_rejects_malformed_tails() {
         .chain(ANALOG)
         .chain(TIMEOUT)
         .chain(DISCRETE);
-    #[cfg(not(feature = "alloc"))]
-    if crate::storage::RECORDS_CAPACITY < 4 {
-        assert!(Response::from_le_stream(wire).is_none());
-        return;
-    }
     let response = Response::from_le_stream(wire.clone()).unwrap();
     let [failed, analog, received, discrete] = response.records() else {
         panic!("expected four reporting records");
@@ -162,9 +157,8 @@ fn keeps_mixed_record_boundaries_and_rejects_malformed_tails() {
     assert!(Response::from_le_stream(wire.chain([0, 0, 1])).is_none());
 }
 
-#[cfg(feature = "alloc")]
 #[test]
-fn allocating_response_rejects_more_than_255_records() {
+fn response_rejects_more_than_255_records() {
     let records = core::iter::repeat_n(FAILED, usize::from(u8::MAX)).flatten();
     assert_eq!(
         Response::from_le_stream(records.clone())
@@ -199,11 +193,6 @@ fn validates_deserialized_fields_before_allowing_wire_encoding() {
 fn floating_point_thresholds_keep_the_next_record_aligned() {
     const FLOAT: [u8; 13] = [0, 0, 0x34, 0x12, FLOAT32, 10, 0, 60, 0, 0, 0, 0x80, 0x3f];
     let wire = FLOAT.into_iter().chain(TIMEOUT);
-    #[cfg(not(feature = "alloc"))]
-    if crate::storage::RECORDS_CAPACITY < 2 {
-        assert!(Response::from_le_stream(wire).is_none());
-        return;
-    }
     let response = Response::from_le_stream(wire.clone()).unwrap();
     assert_eq!(
         response.records()[0]

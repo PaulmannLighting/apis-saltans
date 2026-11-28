@@ -398,7 +398,7 @@ records classify the datatype according to ZCL. Analog changes reuse the precedi
 and discrete types carry only the ID and reporting intervals. The constructors and Serde
 deserializer validate record fields before the encoder writes them into a fixed-size buffer.
 Read Attributes and Read Reporting Configuration decode complete record lists through
-`storage::read_records`, which enforces each storage mode's capacity and rejects malformed tails.
+`storage::read_records`, which accepts up to 255 records and rejects malformed tails.
 
 Write Attributes responses decode `0x00` as request-wide success when it is the entire payload.
 Other replies use the unprefixed `Records` decoder, with a status and a little-endian attribute
@@ -407,57 +407,30 @@ result. Empty payloads and incomplete records are rejected.
 
 ## Storage and no_std boundary
 
-The crate always uses `no_std`. `alloc` selects the original dynamically
-allocated representations and enables APS, Core, and le-stream allocation plus optional
-Serde allocation support. `serde` alone remains allocation-free. Normal target
-dependencies disable standard-library defaults, including Chrono and either.
+ZCL is `no_std` and requires a global allocator. It enables allocation in APS,
+Core, and le-stream. The optional `serde` feature enables serialization support.
+Target dependencies disable standard-library defaults, including Chrono and either.
 
-```mermaid
-flowchart TD
-    ZCL[ZCL alloc feature] --> APS[APS alloc feature]
-    ZCL --> Core[Core alloc feature]
-    ZCL --> Dynamic[Box Vec and Bytes aliases]
-    Default[Default bounded mode] --> Raw[Heapless RawList]
-    Default --> Inline[Inline command and error variants]
-    Raw --> Codec[Unprefixed checked codecs]
-    Inline --> Dispatch[Existing command dispatch]
-```
+`storage` defines boxed record lists, shared byte payloads, and owned vectors.
+Command macros use `Owned<T>` to box payloads, and attribute parsing errors can
+retain the rejected Core value in a box. Unprefixed ZCL lists continue to encode
+as raw sequences. Decoders distinguish exhausted input from a truncated element.
 
-`storage` contains conditional aliases and a heapless-backed `RawList`. The
-latter deliberately does not reuse le-stream's length-prefixed heapless codec:
-existing ZCL boxed slices and vectors encode raw sequences. The decoder checks
-every insertion and distinguishes exhausted input from a truncated element.
-Bounded serialization iterates over elements without additional list buffers.
+OTA and selector serializers use `WireBytes` for temporary encoded data.
+The OTA codec validates the byte-sized block length and the selector codec
+validates the four-bit index count. Protocol-sized collections such as group
+and scene lists retain their fixed wire bounds.
 
-Protocol-bounded OTA and selector serializers use `WireBytes`. In allocating
-mode this is the original `Vec<u8>`; in bounded mode it is an inline buffer.
-The minimum capacity of 269 covers status + image ID + offset + data length +
-255 image bytes. Arbitrary command encoding and analog reportable changes use
-fallible collection instead of this fixed scratch buffer.
+Basic date-code parsing uses Chrono and formats the four-digit year, month, and
+day directly. Chrono's `core-error` keeps parse errors usable as error sources.
+Illuminance conversions use `libm` for floating-point math.
 
-Command macros select `Owned<T>` for boxed/inline representation, including
-runtime dispatch and extraction. Attribute parsing errors retain the rejected
-core type inline without allocation, preserving their error sources. Generated
-reporting conversions use `TryFrom` in bounded mode because analog
-values can serialize beyond any configured limit. Existing allocating APIs
-remain infallible. Read-attribute response collection has one result per input
-record, so its bounded conversion cannot exceed the input record capacity.
+Scene commands share an extension codec that writes one length-delimited field
+set per cluster. Construction and Serde deserialization require the attributes
+to form a prefix of each cluster's ZCL field order. Wire decoding validates
+each declared length, preserves each complete known attribute value, and skips
+unknown clusters and future trailing attributes.
 
-`const_env` capacities are validated at compile time and tracked by `build.rs`.
-Existing core heapless types retain their protocol-defined bounds. Inline
-enums require stack space for their largest variant; targeted lint allowances
-explain why boxing is unavailable without allocation.
-
-Basic date-code parsing uses Chrono and formats the four-digit year, month,
-and day directly in both feature modes. Chrono's `core-error` keeps parse
-errors usable as error sources. `libm` provides safe
-no_std floating-point math for illuminance conversions.
-
-Scene commands share an extension codec that writes one length-delimited field set per cluster.
-Construction and Serde deserialization require the supplied attributes to form a prefix of each
-cluster's ZCL field order. Wire decoding validates each declared length, preserves each complete
-known attribute value, and skips unknown clusters and future trailing attributes. In the bounded
-build, extension capacity counts decoded attributes.
-Validation covers both wire formats, capacity boundaries, malformed input,
-maximum OTA blocks, custom analog overflow, public allocating types, feature
-unification with APS, and isolated bare-metal dependency graphs.
+Isolated CI checks cover wire formats, malformed input, maximum OTA blocks,
+APS conversions, and the public owned types. The bare-metal dependency feature
+check verifies that the isolated build uses no `std` features.

@@ -7,26 +7,24 @@ repository = "https://github.com/PaulmannLighting/apis-saltans"
 keywords = ["zigbee", "ZDP", "library"]
 categories = ["network-programming"]
 documentation = "https://docs.rs/apis-saltans-zdp"
-version = "0.13.2"
+version = "0.14.0"
 edition = "2024"
 exclude = [".gitignore", "TODO.md"]
 
 [dependencies]
 bitflags.workspace = true
-const_env.workspace = true
 heapless.workspace = true
-le-stream = { workspace = true, features = ["derive"] }
+le-stream = { workspace = true, features = ["alloc", "derive"] }
 num_enum.workspace = true
 repr-discriminant.workspace = true
-serde = { workspace = true, optional = true }
+serde = { workspace = true, features = ["alloc", "derive"], optional = true }
 thiserror.workspace = true
-zb-aps.workspace = true
+zb-aps = { workspace = true, features = ["alloc"] }
 zb-core.workspace = true
 
 [features]
 default = []
-alloc = ["zb-aps/alloc", "le-stream/alloc", "serde?/alloc"]
-serde = ["dep:serde", "serde/derive", "heapless/serde", "zb-core/serde"]
+serde = ["dep:serde", "heapless/serde", "zb-core/serde"]
 
 [lints]
 workspace = true

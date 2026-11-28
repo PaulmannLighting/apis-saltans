@@ -7,7 +7,6 @@ macro_rules! zdp_command_group {
     ) => {
         $(#[$attribute])*
         #[derive(Clone, Debug, Eq, PartialEq, Hash)]
-        #[cfg_attr(not(feature = "alloc"), allow(clippy::large_enum_variant, variant_size_differences, reason = "allocation-free variants own their bounded storage inline"))]
         pub enum $group {
             $(
                 #[doc = concat!("Command variant for `", stringify!($command), "`.")]
@@ -80,7 +79,6 @@ macro_rules! zdp_command_group {
             /// Little-endian stream iterator for a command group.
             #[allow(clippy::enum_variant_names)]
             #[derive(Debug)]
-            #[cfg_attr(not(feature = "alloc"), allow(clippy::large_enum_variant, variant_size_differences, reason = "allocation-free variants own their bounded storage inline"))]
             pub enum Iter {
                 $(
                     #[doc = concat!(
@@ -94,9 +92,6 @@ macro_rules! zdp_command_group {
 
             $(
                 impl From<$crate::storage::Owned<super::$command>> for Iter {
-                    // Keep allocation-free iterator temporaries in the selected
-                    // variant's stack frame instead of the group dispatcher.
-                    #[cfg_attr(not(feature = "alloc"), inline(never))]
                     fn from(command: $crate::storage::Owned<super::$command>) -> Self {
                         Self::$command(
                             <super::$command as le_stream::ToLeStream>::to_le_stream(

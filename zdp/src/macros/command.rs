@@ -643,7 +643,6 @@ macro_rules! zdp_command {
             const NAME: &'static str = Self::NAME;
         }
 
-        #[cfg(feature = "alloc")]
         impl From<$crate::storage::Owned<Self>> for $command {
             fn from(value: $crate::storage::Owned<Self>) -> Self {
                 *value

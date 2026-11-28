@@ -77,10 +77,7 @@ impl AttributeReportingConfiguration {
             .filter(|width| *width != 0)
             .ok_or(ConfigurationError::InvalidDatatype(T::ID))?;
         let bytes = analog.reportable_change.to_le_stream().take(width + 1);
-        #[cfg(feature = "alloc")]
         let reportable_change: ReportableChange = bytes.collect();
-        #[cfg(not(feature = "alloc"))]
-        let reportable_change = ReportableChange::try_from_iter(bytes)?;
         if reportable_change.len() != width {
             return Err(ConfigurationError::InvalidChangeWidth { expected: width });
         }
@@ -150,15 +147,7 @@ impl AttributeReportingConfiguration {
                 && self.minimum_reporting_interval == SPECIAL_REPORTING_INTERVAL);
         if ignores_change && self.reportable_change.iter().any(|&byte| byte != 0) {
             let zeroes = repeat_n(0, self.reportable_change.len());
-            #[cfg(feature = "alloc")]
-            {
-                self.reportable_change = zeroes.collect();
-            }
-            #[cfg(not(feature = "alloc"))]
-            {
-                self.reportable_change = ReportableChange::try_from_iter(zeroes)
-                    .expect("existing threshold length fits");
-            }
+            self.reportable_change = zeroes.collect();
         }
         self
     }

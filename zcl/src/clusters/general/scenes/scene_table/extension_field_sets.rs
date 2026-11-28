@@ -16,7 +16,7 @@ const MAX_ENCODED_LENGTH: usize =
 /// An error constructing scene extension field sets.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum ExtensionFieldSetsError {
-    /// The bounded build cannot store all the supplied attributes.
+    /// A storage capacity error retained for compatibility.
     #[error(transparent)]
     Capacity(#[from] CapacityError),
 
@@ -42,16 +42,12 @@ pub struct ExtensionFieldSets(Extensions);
 impl ExtensionFieldSets {
     /// Collects scene attributes. If a field appears more than once, its last value is encoded.
     /// # Errors
-    /// Returns an error if an attribute follows an omitted attribute in its cluster's field order
-    /// or if the bounded build cannot store all the supplied fields.
+    /// Returns an error if an attribute follows an omitted attribute in its cluster's field order.
     pub fn try_from_iter<I>(fields: I) -> Result<Self, ExtensionFieldSetsError>
     where
         I: IntoIterator<Item = SceneTableExtension>,
     {
-        #[cfg(feature = "alloc")]
         let fields = fields.into_iter().collect::<Extensions>();
-        #[cfg(not(feature = "alloc"))]
-        let fields = Extensions::try_from_iter(fields)?;
         Self::try_from(fields)
     }
 
@@ -129,10 +125,7 @@ impl FromLeStream for ExtensionFieldSets {
                     break;
                 }
                 let field = slot.read_value(&mut data)?;
-                #[cfg(feature = "alloc")]
                 fields.push(field);
-                #[cfg(not(feature = "alloc"))]
-                fields.push(field).ok()?;
             }
         }
         Some(Self(fields))

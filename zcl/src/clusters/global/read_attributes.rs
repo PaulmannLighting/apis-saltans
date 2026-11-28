@@ -64,7 +64,6 @@ zcl_command! {
         impl {
             impl Response {
                 /// Returns an iterator over the parsed attribute values in the response.
-                #[cfg_attr(not(feature = "alloc"), allow(clippy::result_large_err, reason = "bounded errors retain rejected values inline"))]
                 pub fn parse<T>(
                     self,
                 ) -> impl Iterator<Item = Result<T::Attribute, ParseAttributeError<T>>>
@@ -91,10 +90,7 @@ zcl_command! {
                 T: Readable,
             {
                 fn from(response: Response) -> Self {
-                    #[cfg(feature = "alloc")]
-                    { response.parse::<T>().collect() }
-                    #[cfg(not(feature = "alloc"))]
-                    { Self::try_from_iter(response.parse::<T>()).expect("one result per bounded input record") }
+                    response.parse::<T>().collect()
                 }
             }
         }
@@ -120,11 +116,6 @@ mod tests {
         assert!(Response::from_le_stream(SUCCESS.into_iter().chain([0, 0, 0])).is_none());
 
         let wire = SUCCESS.into_iter().chain(FAILURE);
-        #[cfg(not(feature = "alloc"))]
-        if crate::storage::RECORDS_CAPACITY == 1 {
-            assert!(Response::from_le_stream(wire).is_none());
-            return;
-        }
         let response = Response::from_le_stream(wire.clone()).unwrap();
         let [success, failure] = response.records() else {
             panic!("expected both records");

@@ -50,14 +50,6 @@ fn round_trips_failure_records() {
     assert!(Frame::new(header, response).to_le_stream().eq(wire.clone()));
 
     let wire = wire.chain(OTHER_FAILURE);
-    #[cfg(not(feature = "alloc"))]
-    if crate::storage::RECORDS_CAPACITY == 1 {
-        assert_eq!(
-            Frame::parse(CLUSTER_ID, wire),
-            Err(ParseFrameError::InsufficientPayload)
-        );
-        return;
-    }
 
     let frame = Frame::parse(CLUSTER_ID, wire.clone()).unwrap();
     let (header, payload) = frame.into_parts();
@@ -93,11 +85,6 @@ fn accepts_legacy_success_records_in_failure_lists() {
     for records in [[LEGACY_SUCCESS, FAILURE], [FAILURE, LEGACY_SUCCESS]] {
         let wire = HEADER.into_iter().chain(records.into_iter().flatten());
         let frame = Frame::parse(CLUSTER_ID, wire);
-        #[cfg(not(feature = "alloc"))]
-        if crate::storage::RECORDS_CAPACITY == 1 {
-            assert_eq!(frame, Err(ParseFrameError::InsufficientPayload));
-            continue;
-        }
 
         let (header, payload) = frame.unwrap().into_parts();
         let response = Response::try_from(payload).unwrap();
@@ -146,11 +133,6 @@ fn constructor_omits_success_records() {
         Response::new(crate::storage::test_records([success])),
         Response::success()
     );
-
-    #[cfg(not(feature = "alloc"))]
-    if crate::storage::RECORDS_CAPACITY == 1 {
-        return;
-    }
 
     let failure = Status::new(crate::Status::UnsupportedAttribute, OTHER_ID);
     let response = Response::new(crate::storage::test_records([success, failure]));

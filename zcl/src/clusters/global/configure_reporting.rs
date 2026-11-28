@@ -47,20 +47,11 @@ zcl_command! {
             /// Creates a response, retaining failures or using a single request-wide success.
             #[must_use]
             pub fn from_statuses(status: Records<AttributeStatus>) -> Self {
-                #[cfg(feature = "alloc")]
                 let mut status = status.into_vec();
-                #[cfg(not(feature = "alloc"))]
-                let mut status = status;
                 status.retain(|record| record.status() != Status::Success as u8);
                 if status.is_empty() {
-                    #[cfg(feature = "alloc")]
                     status.push(AttributeStatus::success());
-                    #[cfg(not(feature = "alloc"))]
-                    {
-                        status = Records::singleton(AttributeStatus::success());
-                    }
                 }
-                #[cfg(feature = "alloc")]
                 let status = status.into_boxed_slice();
                 Self { status }
             }
@@ -122,13 +113,6 @@ impl From<ResponseFields> for Response {
 }
 
 #[cfg(test)]
-#[cfg_attr(
-    feature = "alloc",
-    allow(
-        clippy::unnecessary_fallible_conversions,
-        reason = "shared tests cover fallible bounded conversions"
-    )
-)]
 mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
@@ -295,8 +279,7 @@ mod tests {
             MINIMUM_REPORTING_INTERVAL,
             MAXIMUM_REPORTING_INTERVAL,
         ))
-        .try_into()
-        .expect("configuration fits");
+        .into();
         let command = Send::new(crate::storage::test_records([attribute]));
         let bytes: Vec<_> = command.clone().to_le_stream().collect();
         let mut expected = vec![Direction::ClientToServer as u8];
@@ -318,8 +301,7 @@ mod tests {
             MAXIMUM_REPORTING_INTERVAL,
             Uint16::new(REPORTABLE_CHANGE),
         ))
-        .try_into()
-        .expect("configuration fits");
+        .into();
         let command = Send::new(crate::storage::test_records([attribute]));
         let bytes: Vec<_> = command.to_le_stream().collect();
         let mut expected = vec![Direction::ClientToServer as u8];
@@ -375,8 +357,6 @@ mod tests {
         use crate::ReportingConfiguration;
 
         let record = Analog::new(0, 60, Uint16::new(42)).into_configuration(SEND_ATTRIBUTE_ID);
-        #[cfg(not(feature = "alloc"))]
-        let record = record.unwrap();
         let record: AttributeReportingConfiguration = record;
         assert_eq!(record.attribute_data_type(), Uint16::ID);
     }
@@ -393,6 +373,41 @@ mod tests {
             Discrete::<Uint16>::new(0, 60).try_into_configuration(SEND_ATTRIBUTE_ID),
             Err(ConfigurationError::InvalidDatatype(Uint16::ID))
         );
+    }
+
+    #[test]
+    fn analog_reporting_requires_the_datatype_width() {
+        use crate::{ConfigurationError, ReportingConfiguration};
+
+        struct CustomThreshold(usize);
+
+        impl TypeId for CustomThreshold {
+            const ID: u8 = Uint16::ID;
+        }
+
+        impl ToLeStream for CustomThreshold {
+            type Iter = core::iter::RepeatN<u8>;
+
+            fn to_le_stream(self) -> Self::Iter {
+                core::iter::repeat_n(0, self.0)
+            }
+        }
+
+        const EXPECTED_WIDTH: usize = size_of::<u16>();
+        let configure = |width| {
+            Analog::new(
+                MINIMUM_REPORTING_INTERVAL,
+                MAXIMUM_REPORTING_INTERVAL,
+                CustomThreshold(width),
+            )
+            .try_into_configuration(SEND_ATTRIBUTE_ID)
+        };
+        let invalid_width = Err(ConfigurationError::InvalidChangeWidth {
+            expected: EXPECTED_WIDTH,
+        });
+        assert_eq!(configure(EXPECTED_WIDTH - 1), invalid_width);
+        assert_eq!(configure(EXPECTED_WIDTH + 1), invalid_width);
+        assert!(configure(EXPECTED_WIDTH).is_ok());
     }
 
     #[cfg(feature = "serde")]
@@ -517,12 +532,6 @@ mod tests {
             .chain(RECEIVE)
             .chain(SEND_ANALOG)
             .collect();
-
-        #[cfg(not(feature = "alloc"))]
-        if crate::storage::RECORDS_CAPACITY < 3 || crate::storage::REPORTABLE_CHANGE_CAPACITY < 2 {
-            assert!(Send::from_le_stream(payload.into_iter()).is_none());
-            return;
-        }
 
         let command = Send::from_le_stream(payload.iter().copied()).unwrap();
         assert!(matches!(

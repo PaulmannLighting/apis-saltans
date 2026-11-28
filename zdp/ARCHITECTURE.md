@@ -267,62 +267,27 @@ payload for construction and wire encoding. The IEEE and network addresses are m
 associated-device fields can follow those addresses.
 
 
-## Storage modes and feature propagation
+## Owned storage and wire validation
 
-The crate is unconditionally `no_std`. Its default feature set is empty.
-`alloc` forwards to APS and le-stream, plus optional Serde allocation support.
-`serde` alone stays allocation-free. APS's `Payload` alias defines the input
-representation for APS-to-ZDP conversion even if APS allocation was enabled by
-another dependency. Workspace consumers opt into ZDP allocation explicitly.
+ZDP is `no_std` and requires a global allocator. Its target dependencies enable
+allocation in APS and le-stream. The optional `serde` feature enables Serde
+support for the owned types. APS-to-ZDP conversion uses `zb_aps::Payload`.
 
-```mermaid
-flowchart TD
-    Feature[ZDP alloc feature] --> APS[APS alloc feature]
-    Feature --> Codec[le-stream alloc feature]
-    Feature --> Dynamic[Vec and Box storage]
-    Bounded[Default bounded mode] --> Lists[Heapless raw TLV lists]
-    Bounded --> Inline[Inline command and iterator variants]
-    Lists --> Wire[Unchanged ZDP wire encoding]
-    Dynamic --> Wire
-    Inline --> Wire
-```
+`storage` exposes vectors and boxed slices. The command macros use `Owned` and
+`unpack` to box command variants and extract their payloads. Address and management
+table response serializers return owning vector iterators. Core's `ByteSizedVec`
+remains available for lists sized by a one-byte count.
 
-`storage` defines conditional aliases for vectors, slices, boxed values, and
-returned cluster IDs. The command macros use `Owned` and `unpack` to retain
-boxed public variants with allocation and inline variants without it. Existing
-`ByteSizedVec` fields retain their core representation and codec.
+ZDP commands with locally scoped TLVs use a cluster-typed list and encode TLVs
+without a collection length prefix. Local tags and value lengths are validated
+against the cluster layout, while global TLVs use the shared core codec. The
+decoder rejects truncated TLV envelopes and duplicate non-repeatable tags.
 
-`RawList` deliberately implements unprefixed sequence serialization rather than
-using le-stream's prefixed heapless codec. Its parser distinguishes exhausted
-input from a truncated element and checks every insertion. Capacity exhaustion
-returns `None` through `FromLeStream`; fallible construction exposes
-`storage::CapacityError` or returns the rejected element from `push`.
+Binding, LQI, and routing responses share a table codec. It validates each entry
+against the command's record layout and checks the number of complete entries
+against the one-byte count. Binding entries select the destination width by
+address mode. Successful responses preserve the entries in wire order.
 
-Bounded response serialization uses `Stream`: a fixed protocol header followed
-by owned elements and the current element's iterator. This avoids whole-message
-scratch buffers and introduces no new wire-size limit. Allocating responses
-retain their original `Vec<u8>::IntoIter` representation. The 16-byte header
-buffer accommodates the largest address-response header (13 bytes).
-
-Binding, LQI, and routing responses use a common table codec. It reads each entry using the
-command's record layout and verifies the declared count against the complete page. Binding
-entries select the destination width by address mode. Allocating builds bound decoding by the
-one-byte entry count, and allocation-free builds also enforce a 255-byte storage limit. Successful
-responses preserve the entries in wire order for inspection or re-encoding.
-
-The build script tracks all `ZIGBEE_ZDP_*_CAPACITY` variables. Compile-time
-assertions reject zero TLV capacity or address/cluster capacities below 255,
-which would invalidate existing infallible conversions. TLV capacity defaults
-to two because core TLVs already contain substantial inline storage. Enums and
-iterators therefore remain relatively large; targeted size-lint allowances
-explain why boxing is unavailable in bounded mode.
-
-Validation includes shared wire fixtures in both modes, full byte-sized lists,
-TLV overflow/truncation, command dispatch and conversion, legacy allocating
-types, and independent APS allocation. Bare-metal and feature-tree checks run
-separately from workspace builds to prevent feature unification from concealing
-an accidental allocator dependency.
-
-ZDP commands with locally scoped TLVs use a cluster-typed list. Local tags and
-value lengths are validated against the cluster layout, while global TLVs use
-the shared core codec.
+Isolated CI checks exercise wire fixtures, count and length validation, command
+dispatch, APS conversions, and the public owned types. The bare-metal dependency
+feature check verifies that the isolated build uses no `std` features.

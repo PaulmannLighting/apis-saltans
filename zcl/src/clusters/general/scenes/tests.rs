@@ -41,15 +41,6 @@ const ON_OFF_FIELD_SET: [u8; 4] = [0x06, 0x00, 0x01, 0x01];
 
 #[test]
 fn focus_scene_has_one_wire_field_set_per_cluster() {
-    #[cfg(not(feature = "alloc"))]
-    if crate::storage::EXTENSIONS_CAPACITY < FOCUS.len() {
-        assert!(matches!(
-            ExtensionFieldSets::try_from_iter(FOCUS),
-            Err(ExtensionFieldSetsError::Capacity(_))
-        ));
-        return;
-    }
-
     let fields = ExtensionFieldSets::try_from_iter(FOCUS).expect("four extension attributes fit");
     let name = String::try_from("Focus").expect("short scene name");
     let scene = SceneData::new(Uint16::new(2), name.clone(), fields.clone());
@@ -192,19 +183,11 @@ fn rejects_gaps_before_supplied_scene_fields() {
         );
     }
 
-    #[cfg(not(feature = "alloc"))]
-    if crate::storage::EXTENSIONS_CAPACITY == 1 {
-        return;
-    }
-
     let fields = [
         COLOR_FIELDS[0],
         SceneTableExtension::EnhancedCurrentHue(Uint16::new(0x1234)),
     ];
-    #[cfg(feature = "alloc")]
     let fields = fields.into_iter().collect::<crate::storage::Extensions>();
-    #[cfg(not(feature = "alloc"))]
-    let fields = crate::storage::Extensions::try_from_iter(fields).expect("two fields fit");
     assert_eq!(
         ExtensionFieldSets::try_from(fields),
         Err(ExtensionFieldSetsError::MissingField {
@@ -220,11 +203,6 @@ fn color_readback_preserves_full_range_values_and_temperature() {
         .into_iter()
         .chain(COLOR_FIELD_SET);
     let view = ViewSceneResponse::from_le_stream(wire.clone());
-    #[cfg(not(feature = "alloc"))]
-    if crate::storage::EXTENSIONS_CAPACITY < COLOR_FIELDS.len() {
-        assert!(view.is_none());
-        return;
-    }
 
     let view = view.expect("full Color Control field set");
     assert_eq!(
@@ -244,11 +222,6 @@ fn color_coordinates_share_one_field_set_in_zcl_order() {
     let y = SceneTableExtension::CurrentY(Uint16::new(0x5678));
     let wire = [0x00, 0x03, 0x04, 0x34, 0x12, 0x78, 0x56];
     let decoded = ExtensionFieldSets::from_le_stream(wire.into_iter());
-    #[cfg(not(feature = "alloc"))]
-    if crate::storage::EXTENSIONS_CAPACITY == 1 {
-        assert!(decoded.is_none());
-        return;
-    }
 
     let fields = ExtensionFieldSets::try_from_iter([y, x]).expect("two color attributes fit");
     assert!(fields.to_le_stream().eq(wire));
@@ -465,11 +438,6 @@ mod serde_tests {
 #[test]
 fn thermostat_scene_setpoints_are_signed() {
     const WIRE: [u8; 7] = [0x01, 0x02, 4, 0x34, 0x08, 0x0c, 0xfe];
-    #[cfg(not(feature = "alloc"))]
-    if crate::storage::EXTENSIONS_CAPACITY < 2 {
-        assert!(ExtensionFieldSets::from_le_stream(WIRE.into_iter()).is_none());
-        return;
-    }
     let fields = ExtensionFieldSets::from_le_stream(WIRE.into_iter()).unwrap();
     assert_eq!(
         fields.as_slice(),

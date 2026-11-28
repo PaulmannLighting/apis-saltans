@@ -1,13 +1,10 @@
 //! Shared wire format for management table response pages.
 
-#[cfg(feature = "alloc")]
 use alloc::vec::{IntoIter, Vec};
 
 use zb_core::ByteSizedVec;
 
 use crate::Status;
-#[cfg(not(feature = "alloc"))]
-use crate::storage::Stream;
 
 const BINDING_HEADER_BYTES: usize = 12;
 const GROUP_MODE: u8 = 0x01;
@@ -27,14 +24,8 @@ const NEIGHBOR_JOIN_UNKNOWN: u8 = 0x02;
 const ROUTING_ENTRY_BYTES: usize = 5;
 const STATUS_BYTES: usize = 1;
 
-#[cfg(feature = "alloc")]
 type TableBytes = Vec<u8>;
-#[cfg(not(feature = "alloc"))]
-type TableBytes = ByteSizedVec<u8>;
-#[cfg(feature = "alloc")]
 pub(super) type TableIter = IntoIter<u8>;
-#[cfg(not(feature = "alloc"))]
-pub(super) type TableIter = Stream<<TableBytes as IntoIterator>::IntoIter>;
 
 /// Wire layout of one entry in a management response.
 #[derive(Clone, Copy)]
@@ -170,17 +161,10 @@ impl Table {
             &header[..STATUS_BYTES]
         };
 
-        #[cfg(feature = "alloc")]
-        {
-            let mut bytes = Vec::with_capacity(header.len() + self.list_bytes.len());
-            bytes.extend_from_slice(header);
-            bytes.extend(self.list_bytes);
-            bytes.into_iter()
-        }
-        #[cfg(not(feature = "alloc"))]
-        {
-            Stream::new(header, self.list_bytes.into_iter())
-        }
+        let mut bytes = Vec::with_capacity(header.len() + self.list_bytes.len());
+        bytes.extend_from_slice(header);
+        bytes.extend(self.list_bytes);
+        bytes.into_iter()
     }
 }
 
@@ -192,7 +176,7 @@ const fn valid_neighbor_flags(device: u8, joining: u8) -> bool {
         && joining <= NEIGHBOR_JOIN_UNKNOWN
 }
 
-/// Collect complete entries up to the wire count or the available storage capacity.
+/// Collect complete entries up to the declared wire count.
 fn read_entries<I>(bytes: I, layout: EntryLayout, limit: u8) -> Option<(TableBytes, u8)>
 where
     I: Iterator<Item = u8>,
@@ -210,17 +194,14 @@ where
     Some((list, count))
 }
 
-/// Append exactly one portion of an entry, accounting for allocation-free storage.
+/// Append exactly one portion of an entry.
 fn read_bytes<I>(bytes: &mut I, list: &mut TableBytes, length: usize) -> Option<()>
 where
     I: Iterator<Item = u8>,
 {
     for _ in 0..length {
         let byte = bytes.next()?;
-        #[cfg(feature = "alloc")]
         list.push(byte);
-        #[cfg(not(feature = "alloc"))]
-        list.push(byte).ok()?;
     }
     Some(())
 }

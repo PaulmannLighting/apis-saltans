@@ -4,14 +4,6 @@ use crate::storage::Owned;
 
 /// Successful Network Address Response payload.
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
-#[cfg_attr(
-    not(feature = "alloc"),
-    allow(
-        clippy::large_enum_variant,
-        variant_size_differences,
-        reason = "allocation-free variants own their bounded storage inline"
-    )
-)]
 pub enum NwkAddrRspResponse {
     /// Single-device response.
     Single {

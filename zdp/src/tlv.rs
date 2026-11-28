@@ -31,7 +31,7 @@ pub struct CommandTlvs<const CLUSTER: u16>(Tlvs<LocalTlv<CLUSTER>>);
 /// A TLV list cannot be constructed for transmission.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum TlvListError {
-    /// Bounded storage could not hold the list.
+    /// A storage capacity error retained for compatibility.
     #[error("ZDP TLV list capacity exceeded")]
     Capacity,
 
@@ -107,7 +107,7 @@ impl<const CLUSTER: u16> CommandTlvs<CLUSTER> {
     ///
     /// # Errors
     ///
-    /// Returns a duplicate tag or bounded capacity error.
+    /// Returns an error for a duplicate tag other than Manufacturer Specific.
     pub fn try_from_iter<I>(tlvs: I) -> Result<Self, TlvListError>
     where
         I: IntoIterator<Item = Tlv<LocalTlv<CLUSTER>>>,
@@ -120,10 +120,7 @@ impl<const CLUSTER: u16> CommandTlvs<CLUSTER> {
                 Tlv::Global(global) => global.tag(),
             };
             seen.insert(tag)?;
-            #[cfg(feature = "alloc")]
             result.push(tlv);
-            #[cfg(not(feature = "alloc"))]
-            result.push(tlv).map_err(|_| TlvListError::Capacity)?;
         }
         Ok(Self(result))
     }
@@ -183,10 +180,7 @@ where
             }
             _ => continue,
         };
-        #[cfg(feature = "alloc")]
         tlvs.push(tlv);
-        #[cfg(not(feature = "alloc"))]
-        tlvs.push(tlv).ok()?;
     }
     Some(tlvs)
 }

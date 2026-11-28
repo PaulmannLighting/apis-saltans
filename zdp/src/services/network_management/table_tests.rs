@@ -19,7 +19,6 @@ const NEIGHBOR: [u8; 22] = [
 const ROUTE: [u8; 5] = [0x34, 0x12, 0, 0x78, 0x56];
 const SUCCESSFUL_EMPTY_PAGE: [u8; 4] = [0, 0, 0, 0];
 const UNKNOWN_STATUS: [u8; 1] = [0xff];
-const BOUNDED_GROUP_COUNT: u8 = 18;
 const SEQUENCE: u8 = 0x42;
 
 #[test]
@@ -138,7 +137,7 @@ fn preserves_empty_pages_and_unknown_status() {
 }
 
 #[test]
-fn binding_pages_respect_storage_capacity_and_the_wire_count_limit() {
+fn binding_pages_support_the_full_wire_count() {
     let input = |count: u8| {
         [0, count, 0, count].into_iter().chain(
             GROUP_BINDING
@@ -147,25 +146,13 @@ fn binding_pages_respect_storage_capacity_and_the_wire_count_limit() {
                 .take(usize::from(count) * GROUP_BINDING.len()),
         )
     };
-    assert!(MgmtBindRsp::from_le_stream(input(BOUNDED_GROUP_COUNT)).is_some());
-
-    let beyond_bounded_capacity = MgmtBindRsp::from_le_stream(input(BOUNDED_GROUP_COUNT + 1));
-    #[cfg(not(feature = "alloc"))]
-    assert!(beyond_bounded_capacity.is_none());
-    #[cfg(feature = "alloc")]
-    {
-        assert_eq!(
-            beyond_bounded_capacity.unwrap().list_count(),
-            BOUNDED_GROUP_COUNT + 1
-        );
-        let full = MgmtBindRsp::from_le_stream(input(u8::MAX)).unwrap();
-        assert_eq!(full.list_count(), u8::MAX);
-        assert_eq!(
-            full.list_bytes().len(),
-            usize::from(u8::MAX) * GROUP_BINDING.len()
-        );
-        assert!(MgmtBindRsp::from_le_stream(input(u8::MAX).chain(GROUP_BINDING)).is_none());
-    }
+    let full = MgmtBindRsp::from_le_stream(input(u8::MAX)).unwrap();
+    assert_eq!(full.list_count(), u8::MAX);
+    assert_eq!(
+        full.list_bytes().len(),
+        usize::from(u8::MAX) * GROUP_BINDING.len()
+    );
+    assert!(MgmtBindRsp::from_le_stream(input(u8::MAX).chain(GROUP_BINDING)).is_none());
 }
 
 #[test]
