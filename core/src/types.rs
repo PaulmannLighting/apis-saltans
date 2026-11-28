@@ -122,6 +122,47 @@ zigbee_type_newtype! {
 }
 
 zigbee_type_newtype! {
+    /// IEEE 754 binary16 stored as its exact bit pattern.
+    SemiPrecision(u16)
+}
+
+zigbee_type_newtype! {
+    /// IEEE 754 binary32 stored as its exact bit pattern.
+    SinglePrecision(u32)
+}
+
+zigbee_type_newtype! {
+    /// IEEE 754 binary64 stored as its exact bit pattern.
+    DoublePrecision(u64)
+}
+
+impl SemiPrecision {
+    /// Returns whether the value is a NaN, the ZCL floating-point non-value.
+    #[must_use]
+    pub const fn is_non_value(self) -> bool {
+        const EXPONENT: u16 = 0x7c00;
+        const FRACTION: u16 = 0x03ff;
+        self.0 & EXPONENT == EXPONENT && self.0 & FRACTION != 0
+    }
+}
+
+impl SinglePrecision {
+    /// Returns whether the value is a NaN, the ZCL floating-point non-value.
+    #[must_use]
+    pub const fn is_non_value(self) -> bool {
+        f32::from_bits(self.0).is_nan()
+    }
+}
+
+impl DoublePrecision {
+    /// Returns whether the value is a NaN, the ZCL floating-point non-value.
+    #[must_use]
+    pub const fn is_non_value(self) -> bool {
+        f64::from_bits(self.0).is_nan()
+    }
+}
+
+zigbee_type_newtype! {
     /// A Zigbee cluster identifier data value.
     ClusterId(u16)
 }
@@ -258,6 +299,15 @@ pub enum Type {
     /// 16-bit enumerated type.
     Enum16(Enum16) = 0x31,
 
+    /// Semi-precision floating point.
+    SemiPrecision(SemiPrecision) = 0x38,
+
+    /// Single-precision floating point.
+    SinglePrecision(SinglePrecision) = 0x39,
+
+    /// Double-precision floating point.
+    DoublePrecision(DoublePrecision) = 0x3a,
+
     /// Octet string.
     OctetString(OctStr) = 0x41,
 
@@ -341,6 +391,9 @@ impl_zigbee_type!(0x2e => Int56);
 impl_zigbee_type!(0x2f => Int64);
 impl_zigbee_type!(0x30 => Enum8);
 impl_zigbee_type!(0x31 => Enum16);
+impl_zigbee_type!(0x38 => SemiPrecision);
+impl_zigbee_type!(0x39 => SinglePrecision);
+impl_zigbee_type!(0x3a => DoublePrecision);
 impl<const CAPACITY: usize> TypeId for OctStr<CAPACITY> {
     const ID: u8 = 0x41;
 }
@@ -392,6 +445,28 @@ mod tests {
             assert_eq!(stream.next(), Some(0xaa));
         }
         assert_eq!(u64::ID, 0x1f);
+    }
+
+    #[test]
+    fn floating_point_values_preserve_nan_bits_and_wire_width() {
+        const WIRES: &[&[u8]] = &[
+            &[0x38, 0x01, 0x7c],
+            &[0x39, 0x01, 0x00, 0x80, 0x7f],
+            &[0x3a, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0x7f],
+        ];
+        for wire in WIRES {
+            let mut bytes = wire.iter().copied().chain([0xaa]);
+            let value = Type::from_le_stream(&mut bytes).unwrap();
+            assert!(match value {
+                Type::SemiPrecision(float) => float.is_non_value(),
+                Type::SinglePrecision(float) => float.is_non_value(),
+                Type::DoublePrecision(float) => float.is_non_value(),
+                _ => false,
+            });
+            assert_eq!(bytes.next(), Some(0xaa));
+            assert!(value.to_le_stream().eq(wire.iter().copied()));
+        }
+        assert!(!SemiPrecision::new(0x7c00).is_non_value());
     }
 
     #[test]

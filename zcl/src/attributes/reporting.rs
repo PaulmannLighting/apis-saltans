@@ -5,8 +5,9 @@ use core::hash::Hash;
 
 use le_stream::ToLeStream;
 use zb_core::types::{
-    Bool, Date, Int8, Int16, Int24, Int32, Int40, Int48, Int56, Int64, OctStr, String, TimeOfDay,
-    Uint8, Uint16, Uint24, Uint32, Uint40, Uint48, Uint56, Uint64, UtcTime,
+    Bool, Date, DoublePrecision, Int8, Int16, Int24, Int32, Int40, Int48, Int56, Int64, OctStr,
+    SemiPrecision, SinglePrecision, String, TimeOfDay, Uint8, Uint16, Uint24, Uint32, Uint40,
+    Uint48, Uint56, Uint64, UtcTime,
 };
 use zb_core::units::Mireds;
 use zb_core::{IeeeAddress, TypeId};
@@ -74,8 +75,28 @@ macro_rules! analog_types {
 }
 
 analog_types!(
-    Uint8, Uint16, Uint24, Uint32, Uint40, Uint48, Uint56, Uint64, Int8, Int16, Int24, Int32,
-    Int40, Int48, Int56, Int64, Date, TimeOfDay, UtcTime
+    Uint8,
+    Uint16,
+    Uint24,
+    Uint32,
+    Uint40,
+    Uint48,
+    Uint56,
+    Uint64,
+    Int8,
+    Int16,
+    Int24,
+    Int32,
+    Int40,
+    Int48,
+    Int56,
+    Int64,
+    SemiPrecision,
+    SinglePrecision,
+    DoublePrecision,
+    Date,
+    TimeOfDay,
+    UtcTime
 );
 
 impl ReportingType for Bool {

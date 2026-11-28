@@ -102,7 +102,7 @@ fn validates_thresholds_and_status_before_encoding() {
     );
     assert_eq!(
         Status::try_reported(ATTRIBUTE_ID, configuration(FLOAT32, None)),
-        Err(InvalidReportingRecord::UnsupportedDatatype(FLOAT32))
+        Err(InvalidReportingRecord::InvalidReportableChange(FLOAT32))
     );
     assert!(Status::try_failed(ATTRIBUTE_ID, 0, RECEIVED).is_err());
     assert!(Status::try_failed(ATTRIBUTE_ID, FAILURE, 2).is_err());
@@ -193,4 +193,21 @@ fn validates_deserialized_fields_before_allowing_wire_encoding() {
     assert!(fields.validate().is_ok());
     fields.timeout_period = Some(300);
     assert!(fields.validate().is_err());
+}
+
+#[test]
+fn floating_point_thresholds_keep_the_next_record_aligned() {
+    const FLOAT: [u8; 13] = [0, 0, 0x34, 0x12, FLOAT32, 10, 0, 60, 0, 0, 0, 0x80, 0x3f];
+    let wire = FLOAT.into_iter().chain(TIMEOUT);
+    let response = Response::from_le_stream(wire.clone()).unwrap();
+    assert_eq!(
+        response.records()[0]
+            .reported_configuration()
+            .unwrap()
+            .reportable_change,
+        Some(Type::SinglePrecision(zb_core::types::SinglePrecision::new(
+            0x3f80_0000
+        )))
+    );
+    assert!(response.to_le_stream().eq(wire));
 }

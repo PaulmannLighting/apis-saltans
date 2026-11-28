@@ -1,5 +1,4 @@
 use core::iter::once;
-use core::ops::RangeInclusive;
 
 use heapless::Vec;
 use le_stream::{FromLeStream, ToLeStream};
@@ -14,21 +13,6 @@ const REPORTED_ATTRIBUTE: u8 = 0x00;
 const RECEIVED_ATTRIBUTE: u8 = 0x01;
 const REPORTED_HEADER_BYTES: usize = 9;
 const MAX_SUPPORTED_CHANGE_BYTES: usize = 8;
-
-// ZCL data type classes. Discrete reporting records carry only the datatype ID,
-// including for types whose values are not represented by zb_core::types::Type.
-const DISCRETE_TYPES: [RangeInclusive<u8>; 6] = [
-    0x08..=0x10, // General data and Boolean
-    0x18..=0x1f, // Bitmaps
-    0x30..=0x31, // Enumerations
-    0x41..=0x44, // Strings
-    0xe8..=0xea, // Identifiers
-    0xf0..=0xf1, // IEEE address and security key
-];
-const SUPPORTED_ANALOG_TYPES: [RangeInclusive<u8>; 2] = [
-    0x20..=0x2f, // Unsigned and signed integers
-    0xe0..=0xe2, // Time of day, date and UTC time
-];
 
 type RecordBytes = Vec<u8, { REPORTED_HEADER_BYTES + MAX_SUPPORTED_CHANGE_BYTES }>;
 
@@ -100,15 +84,10 @@ enum ChangeEncoding {
 
 impl ChangeEncoding {
     fn classify(datatype: u8) -> Result<Self, InvalidReportingRecord> {
-        if DISCRETE_TYPES.iter().any(|range| range.contains(&datatype)) {
-            Ok(Self::Discrete)
-        } else if SUPPORTED_ANALOG_TYPES
-            .iter()
-            .any(|range| range.contains(&datatype))
-        {
-            Ok(Self::Analog)
-        } else {
-            Err(InvalidReportingRecord::UnsupportedDatatype(datatype))
+        match super::super::reportable_change_width(datatype) {
+            Some(0) => Ok(Self::Discrete),
+            Some(_) => Ok(Self::Analog),
+            None => Err(InvalidReportingRecord::UnsupportedDatatype(datatype)),
         }
     }
 
