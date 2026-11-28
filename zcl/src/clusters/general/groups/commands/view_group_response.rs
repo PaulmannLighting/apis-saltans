@@ -77,7 +77,7 @@ zcl_command! {
                 let status = u8::from_le_stream(&mut bytes)?;
                 let group_id = Uint16::from_le_stream(&mut bytes)?;
                 let group_name = GroupName::from_le_stream(bytes)?;
-                if status != Status::Success as u8 && !group_name.as_str().is_empty() {
+                if status != Status::Success as u8 && !group_name.as_bytes().is_empty() {
                     return None;
                 }
                 Some(Self { status, group_id, group_name })

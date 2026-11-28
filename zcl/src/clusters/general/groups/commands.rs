@@ -70,6 +70,19 @@ mod tests {
     }
 
     #[test]
+    fn group_frame_preserves_names_in_the_peers_declared_encoding() {
+        use crate::{Cluster, Frame};
+
+        const WIRE: [u8; 7] = [0x01, 0x42, 0x00, 0x34, 0x12, 1, 0xe9];
+        let frame = Frame::<Cluster>::parse(0x0004, WIRE.into_iter()).unwrap();
+        let command = AddGroup::try_from(frame.into_payload()).unwrap();
+        assert_eq!(command.group_name_raw(), [0xe9]);
+        assert!(command.group_name().is_err());
+        assert!(command.to_le_stream().eq(WIRE[3..].iter().copied()));
+        assert!(AddGroup::from_le_stream([0x34, 0x12, 0xff].into_iter()).is_none());
+    }
+
+    #[test]
     fn group_names_use_a_character_limit_and_failures_have_empty_names() {
         let unicode = "é".repeat(16);
         assert_eq!(
@@ -84,8 +97,11 @@ mod tests {
             Err(InvalidGroupName::TooLong)
         );
         let oversized = [0x34, 0x12, 17].into_iter().chain(*b"abcdefghijklmnopq");
-        assert!(AddGroup::from_le_stream(oversized.clone()).is_none());
-        assert!(AddGroupIfIdentifying::from_le_stream(oversized).is_none());
+        let oversized = AddGroupIfIdentifying::from_le_stream(oversized).unwrap();
+        assert_eq!(
+            oversized.group_name().validate_utf8(),
+            Err(InvalidGroupName::TooLong)
+        );
 
         let failure = ViewGroupResponse::new(
             Status::NotFound,

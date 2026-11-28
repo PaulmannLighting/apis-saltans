@@ -1,3 +1,5 @@
+use core::str::Utf8Error;
+
 use zb_core::types::Uint16;
 use zb_core::{Cluster, Direction, GroupId};
 
@@ -48,10 +50,12 @@ zcl_command! {
                 self.group_id
             }
 
-            /// Returns the validated UTF-8 group name.
-            #[must_use]
-            pub fn group_name(&self) -> &str {
-                self.group_name.as_str()
+            /// Interprets the group name as UTF-8.
+            ///
+            /// # Errors
+            /// Returns an error if the name uses a different encoding.
+            pub fn group_name(&self) -> Result<&str, Utf8Error> {
+                self.group_name.try_as_str()
             }
 
             /// Returns the raw bytes of the group name.

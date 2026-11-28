@@ -6,8 +6,6 @@ use zb_core::types::{String, Uint8, Uint16};
 const AT_LEAST_ONE_CAPACITY: u8 = Uint8::MAX.into_inner();
 
 const MAX_NAME_CHARACTERS: usize = 16;
-const MAX_UTF8_CHARACTER_OCTETS: usize = 4;
-const MAX_NAME_OCTETS: usize = MAX_NAME_CHARACTERS * MAX_UTF8_CHARACTER_OCTETS;
 
 /// Remaining capacity of a device's group table.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -37,14 +35,17 @@ impl Capacity {
 /// A list of group IDs.
 pub type GroupList = heapless::Vec<Uint16, { Uint8::MAX.into_inner() as usize }, u8>;
 
-/// A group name encoded using the default ZCL UTF-8 character set.
+/// A group name in the peer's character encoding.
+///
+/// The frame carries only the octets. Use `validate_utf8` when the peer uses the default
+/// encoding, or validate the name after decoding it with the peer's declared character set.
 #[cfg_attr(
     feature = "serde",
     derive(serde::Serialize, serde::Deserialize),
-    serde(try_from = "String<MAX_NAME_OCTETS>", into = "String<MAX_NAME_OCTETS>")
+    serde(try_from = "String", into = "String")
 )]
 #[derive(Clone, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd, ToLeStream)]
-pub struct GroupName(heapless::String<MAX_NAME_OCTETS, u8>);
+pub struct GroupName(String);
 
 /// A group name is not valid UTF-8 or exceeds the ZCL name limit.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
@@ -63,16 +64,33 @@ pub enum InvalidGroupName {
 }
 
 impl GroupName {
-    /// Returns the group name.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        self.0.as_str()
+    /// Interprets the raw name as UTF-8.
+    ///
+    /// # Errors
+    /// Returns a UTF-8 error if the name uses a different encoding.
+    pub fn try_as_str(&self) -> Result<&str, Utf8Error> {
+        self.0.try_as_str()
+    }
+
+    /// Checks the character limit when the peer uses UTF-8.
+    ///
+    /// # Errors
+    /// Returns an error for invalid UTF-8 or more than sixteen characters.
+    pub fn validate_utf8(&self) -> Result<&str, InvalidGroupName> {
+        Self::checked_utf8(self.try_as_str()?)
+    }
+
+    fn checked_utf8(value: &str) -> Result<&str, InvalidGroupName> {
+        if value.chars().take(MAX_NAME_CHARACTERS + 1).count() > MAX_NAME_CHARACTERS {
+            return Err(InvalidGroupName::TooLong);
+        }
+        Ok(value)
     }
 
     /// Returns the encoded characters.
     #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
-        self.0.as_bytes()
+        self.0.as_ref()
     }
 }
 
@@ -80,12 +98,9 @@ impl TryFrom<&str> for GroupName {
     type Error = InvalidGroupName;
 
     fn try_from(value: &str) -> Result<Self, Self::Error> {
-        if value.chars().count() > MAX_NAME_CHARACTERS {
-            return Err(InvalidGroupName::TooLong);
-        }
-        heapless::String::try_from(value)
+        String::try_from(Self::checked_utf8(value)?)
             .map(Self)
-            .map_err(|_| InvalidGroupName::TooLong)
+            .map_err(|()| InvalidGroupName::TooLong)
     }
 }
 
@@ -96,13 +111,16 @@ impl<const CAPACITY: usize> TryFrom<String<CAPACITY>> for GroupName {
         if value.is_non_value() {
             return Err(InvalidGroupName::NonValue);
         }
-        Self::try_from(value.try_as_str()?)
+        value
+            .try_resize_capacity()
+            .map(Self)
+            .map_err(|_| InvalidGroupName::TooLong)
     }
 }
 
-impl From<GroupName> for String<MAX_NAME_OCTETS> {
+impl From<GroupName> for String {
     fn from(value: GroupName) -> Self {
-        Self::from(value.0)
+        value.0
     }
 }
 
@@ -111,6 +129,7 @@ impl FromLeStream for GroupName {
     where
         I: Iterator<Item = u8>,
     {
-        Self::try_from(String::<MAX_NAME_OCTETS>::from_le_stream(bytes)?).ok()
+        let value: String = String::from_le_stream(bytes)?;
+        (!value.is_non_value()).then_some(Self(value))
     }
 }
