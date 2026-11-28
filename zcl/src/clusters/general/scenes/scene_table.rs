@@ -22,6 +22,10 @@ const MAX_TRANSITION_FRACTION: u8 = 9;
 pub struct SceneTable {
     group_id: Uint16,
     scene_id: Uint8,
+    #[cfg_attr(
+        feature = "serde",
+        serde(deserialize_with = "SceneName::deserialize_encoded")
+    )]
     scene_name: SceneName,
     transition_time: Uint16,
     extension_field_sets: ExtensionFieldSets,

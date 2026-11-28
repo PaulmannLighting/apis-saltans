@@ -22,6 +22,7 @@ zcl_command! {
         fields {
             status: u8,
             group_id: Uint16,
+            #[cfg_attr(feature = "serde", serde(deserialize_with = "GroupName::deserialize_encoded"))]
             group_name: GroupName,
         }
 

@@ -165,21 +165,53 @@ fn default_scene_parser_rejects_oversized_utf8_names() {
 
 #[cfg(feature = "serde")]
 #[test]
-fn scene_command_serde_rejects_overlong_utf8_names() {
+fn scene_name_serde_validates_standalone_utf8() {
+    for invalid in [
+        serde_json::json!([233]),
+        serde_json::json!(b"abcdefghijklmnopq"),
+    ] {
+        assert!(serde_json::from_value::<SceneName>(invalid).is_err());
+    }
+    let name = SceneName::try_from("é".repeat(16).as_str()).unwrap();
+    let json = serde_json::to_string(&name).unwrap();
+    assert_eq!(serde_json::from_str::<SceneName>(&json).unwrap(), name);
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn scene_command_and_table_serde_round_trip_peer_encoded_names() {
+    use crate::Frame;
+
+    const SCENES_CLUSTER: u16 = 0x0005;
+    const ADD_SCENE: [u8; 10] = [0x01, 0x42, 0x00, 0x34, 0x12, 7, 2, 0, 1, 0xe9];
+    let latin1 = |bytes: &[u8]| Some(bytes.len());
+    let frame =
+        Frame::parse_with_name_decoder(SCENES_CLUSTER, ADD_SCENE.into_iter(), &latin1).unwrap();
+    let scene = AddScene::try_from(frame.into_payload()).unwrap();
     let json = serde_json::json!({
         "group_id": 4660,
         "scene_id": 7,
         "scene": {
-            "transition_time": 0,
-            "scene_name": b"abcdefghijklmnopq",
+            "transition_time": 2,
+            "scene_name": [233],
             "extension_field_sets": []
         }
     });
-    assert!(serde_json::from_value::<AddScene>(json.clone()).is_err());
-    assert!(serde_json::from_value::<EnhancedAddScene>(json).is_err());
-    let name = SceneName::try_from("é".repeat(16).as_str()).unwrap();
-    let json = serde_json::to_string(&name).unwrap();
-    assert_eq!(serde_json::from_str::<SceneName>(&json).unwrap(), name);
+    assert_eq!(serde_json::to_value(&scene).unwrap(), json);
+    assert_eq!(serde_json::from_value::<AddScene>(json).unwrap(), scene);
+
+    let data = scene.scene();
+    let table = SceneTable::new_with_name(
+        GROUP,
+        SCENE_ID,
+        data.scene_name().clone(),
+        data.transition_time(),
+        ExtensionFieldSets::default(),
+        SceneTransitionFraction::default(),
+    );
+    let json = serde_json::to_value(&table).unwrap();
+    assert_eq!(json["scene_name"], serde_json::json!([233]));
+    assert_eq!(serde_json::from_value::<SceneTable>(json).unwrap(), table);
 }
 
 #[test]

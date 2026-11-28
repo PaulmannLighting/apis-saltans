@@ -228,6 +228,10 @@ impl<'de> serde::Deserialize<'de> for SceneName {
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, ToLeStream)]
 pub struct SceneData {
     transition_time: Uint16,
+    #[cfg_attr(
+        feature = "serde",
+        serde(deserialize_with = "SceneName::deserialize_encoded")
+    )]
     scene_name: SceneName,
     extension_field_sets: ExtensionFieldSets,
 }

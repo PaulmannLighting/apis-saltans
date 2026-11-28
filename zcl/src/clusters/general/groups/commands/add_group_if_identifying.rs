@@ -16,6 +16,7 @@ zcl_command! {
         response: DefaultResponse;
         fields {
             group_id: Uint16,
+            #[cfg_attr(feature = "serde", serde(deserialize_with = "GroupName::deserialize_encoded"))]
             group_name: GroupName,
         }
 

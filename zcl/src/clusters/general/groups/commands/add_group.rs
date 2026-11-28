@@ -20,6 +20,7 @@ zcl_command! {
             /// The identifier of the group to be added.
             group_id: Uint16,
             /// The name of the group to be added, if supported.
+            #[cfg_attr(feature = "serde", serde(deserialize_with = "GroupName::deserialize_encoded"))]
             group_name: GroupName,
         }
 

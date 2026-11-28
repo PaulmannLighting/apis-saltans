@@ -140,14 +140,52 @@ mod tests {
         let json = serde_json::to_value(&valid).unwrap();
         assert_eq!(serde_json::from_value::<GroupName>(json).unwrap(), valid);
         for invalid in [
-            serde_json::json!({"group_id": 4660, "group_name": [233]}),
-            serde_json::json!({"group_id": 4660, "group_name": b"abcdefghijklmnopq"}),
+            serde_json::json!([233]),
+            serde_json::json!(b"abcdefghijklmnopq"),
         ] {
-            assert!(serde_json::from_value::<AddGroup>(invalid).is_err());
+            assert!(serde_json::from_value::<GroupName>(invalid).is_err());
         }
 
         let stored = serde_json::from_str::<Stored>(r#"{"name":[233]}"#).unwrap();
         assert_eq!(stored.name.as_bytes(), [233]);
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn group_command_serde_round_trips_peer_encoded_names() {
+        use crate::Frame;
+
+        const GROUP_CLUSTER: u16 = 0x0004;
+        const ADD_GROUP: [u8; 7] = [0x01, 0x42, 0x00, 0x34, 0x12, 1, 0xe9];
+        const ADD_IF_IDENTIFYING: [u8; 7] = [0x01, 0x42, 0x05, 0x34, 0x12, 1, 0xe9];
+        const VIEW_RESPONSE: [u8; 8] = [0x09, 0x42, 0x01, 0, 0x34, 0x12, 1, 0xe9];
+        let latin1 = |bytes: &[u8]| Some(bytes.len());
+        let parse = |wire: &[u8]| {
+            Frame::parse_with_name_decoder(GROUP_CLUSTER, wire.iter().copied(), &latin1)
+                .unwrap()
+                .into_payload()
+        };
+
+        let add = AddGroup::try_from(parse(&ADD_GROUP)).unwrap();
+        let add_if = AddGroupIfIdentifying::try_from(parse(&ADD_IF_IDENTIFYING)).unwrap();
+        let view = ViewGroupResponse::try_from(parse(&VIEW_RESPONSE)).unwrap();
+        let request = serde_json::json!({"group_id": 4660, "group_name": [233]});
+        let response = serde_json::json!({"status": 0, "group_id": 4660, "group_name": [233]});
+        assert_eq!(serde_json::to_value(&add).unwrap(), request);
+        assert_eq!(serde_json::to_value(&add_if).unwrap(), request);
+        assert_eq!(serde_json::to_value(&view).unwrap(), response);
+        assert_eq!(
+            serde_json::from_value::<AddGroup>(request.clone()).unwrap(),
+            add
+        );
+        assert_eq!(
+            serde_json::from_value::<AddGroupIfIdentifying>(request).unwrap(),
+            add_if
+        );
+        assert_eq!(
+            serde_json::from_value::<ViewGroupResponse>(response).unwrap(),
+            view
+        );
     }
 
     #[test]
