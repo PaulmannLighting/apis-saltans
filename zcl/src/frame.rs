@@ -107,6 +107,23 @@ mod tests {
     const COMMAND_ID: u8 = 1;
 
     #[test]
+    fn manufacturer_specific_command_does_not_match_a_standard_command_id() {
+        const ON_OFF_CLUSTER: u16 = 0x0006;
+
+        assert!(Frame::parse(ON_OFF_CLUSTER, [0x01, 0x42, 0x01].into_iter()).is_ok());
+        assert_eq!(
+            Frame::parse(ON_OFF_CLUSTER, [0x05, 0x34, 0x12, 0x42, 0x01].into_iter()),
+            Err(crate::ParseFrameError::InvalidCommandId(0x01)),
+        );
+        let read = Frame::parse(
+            ON_OFF_CLUSTER,
+            [0x04, 0x34, 0x12, 0x42, 0x00, 0x00, 0x00].into_iter(),
+        )
+        .unwrap();
+        assert_eq!(read.header().manufacturer_code(), Some(0x1234));
+    }
+
+    #[test]
     fn overrides_default_response_flag() {
         let frame = Frame::new(
             Header::new(

@@ -84,7 +84,10 @@ macro_rules! zcl_command_enum {
                         (command_id, direction)
                             if command_id == <$command as $crate::Command>::ID
                                 && <$command as $crate::Command>::PARSE_DIRECTION
-                                    .accepts(direction) =>
+                                    .accepts(direction)
+                                && (header.control().typ() != Ok($crate::Scope::ClusterSpecific)
+                                    || header.manufacturer_code()
+                                        == <$command as $crate::Command>::MANUFACTURER_CODE) =>
                         {
                             <$crate::storage::Owned<$command> as le_stream::FromLeStream>::from_le_stream(
                                 bytes,
