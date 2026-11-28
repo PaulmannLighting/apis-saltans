@@ -71,7 +71,8 @@ macro_rules! zcl_command {
             command_id: $command_id:expr;
             direction: $direction:expr;
             parse_direction: $parse_direction:expr;
-            response: $response:ty;
+            $(disable_default_response: $disable_default_response:expr;)?
+            $(response: $response:ty;)?
             => $try_module:ident::$try_variant_or_module:ident $(::$try_variant:ident)?;
             non_empty_records {
                 $field:ident: $list:ty $(,)?
@@ -86,7 +87,8 @@ macro_rules! zcl_command {
                 command_id: $command_id;
                 direction: $direction;
                 parse_direction: $parse_direction;
-                response: $response;
+                $(disable_default_response: $disable_default_response;)?
+                $(response: $response;)?
                 => $try_module::$try_variant_or_module $(::$try_variant)?;
                 fields {
                     #[cfg_attr(feature = "serde", serde(deserialize_with = "crate::storage::deserialize_non_empty_records"))]
