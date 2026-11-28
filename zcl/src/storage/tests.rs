@@ -116,6 +116,20 @@ mod bounded {
     }
 
     #[test]
+    fn bounded_decoding_accepts_more_than_four_records_when_capacity_allows() {
+        use crate::global::read_attributes::Response;
+
+        const RECORD: [u8; 5] = [0x34, 0x12, 0x00, 0x10, 0x01];
+        const COUNT: usize = 5;
+        let decoded = Response::from_le_stream(RECORD.repeat(COUNT).into_iter());
+        if RECORDS_CAPACITY < COUNT {
+            assert!(decoded.is_none());
+        } else {
+            assert_eq!(decoded.unwrap().records().len(), COUNT);
+        }
+    }
+
+    #[test]
     fn command_serialization_checks_payload_capacity() {
         let full = UnsequencedFrame::try_from_command(ArbitraryBytes(PAYLOAD_CAPACITY))
             .expect("exact capacity");

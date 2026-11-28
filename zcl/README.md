@@ -348,7 +348,7 @@ All capacities must be positive; `WIRE_CAPACITY` must be at least 269.
 
 | Environment variable | Default | Storage |
 | --- | ---: | --- |
-| `ZIGBEE_ZCL_RECORDS_CAPACITY` | 4 | Attribute/reporting/discovery records |
+| `ZIGBEE_ZCL_RECORDS_CAPACITY` | 16 | Attribute/reporting/discovery records |
 | `ZIGBEE_ZCL_ATTRIBUTE_IDS_CAPACITY` | 64 | Requested attribute IDs |
 | `ZIGBEE_ZCL_COMMAND_IDS_CAPACITY` | 64 | Discovered command IDs |
 | `ZIGBEE_ZCL_INDEXES_CAPACITY` | 15 | Structured selector indexes |
