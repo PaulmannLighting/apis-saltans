@@ -1,4 +1,5 @@
 use std::future::poll_fn;
+use std::iter::once;
 use std::num::NonZeroUsize;
 use std::sync::Mutex;
 use std::task::Poll;
@@ -516,8 +517,7 @@ fn delegated_address_requests_use_a_snapshot_with_the_default_ownership_mode() {
             (0, TEST_CHILD_IEEE, 0x1234_u16, &[][..]),
             (1, COORDINATOR_IEEE, LOCAL_ADDRESS, &[1, 0, 0x34, 0x12][..]),
         ] {
-            let bytes = [SEQUENCE]
-                .into_iter()
+            let bytes = once(SEQUENCE)
                 .chain(query.iter().copied())
                 .chain([request_type, 0])
                 .collect::<Vec<_>>();
@@ -627,8 +627,7 @@ fn fixed_address_replies_fit_a_twelve_byte_asdu_budget() {
             0xabcd,
         ),
     ] {
-        let bytes = [SEQUENCE]
-            .into_iter()
+        let bytes = once(SEQUENCE)
             .chain(query)
             .chain([request_type, 0])
             .collect::<Vec<_>>();
@@ -659,8 +658,7 @@ fn fixed_address_replies_fit_a_twelve_byte_asdu_budget() {
 
 #[test]
 fn a_broadcast_network_address_miss_does_not_need_a_reply_budget() {
-    let bytes = [SEQUENCE]
-        .into_iter()
+    let bytes = once(SEQUENCE)
         .chain(IeeeAddress::new(0, 0, 0, 0, 0, 0, 0, 9).to_le_stream())
         .chain([1, 0])
         .collect::<Vec<_>>();

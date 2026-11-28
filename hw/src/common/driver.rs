@@ -233,36 +233,26 @@ where
 {
     while let Some(message) = receiver.recv().await {
         match message {
-            Message::GetBackupCapabilities { response } => {
-                response
-                    .send(Ok(BackupCapabilities::new(Dump::ENABLED, Restore::ENABLED)))
-                    .unwrap_or_else(drop);
-            }
-            Message::DumpNetwork { response } => {
-                response
-                    .send(Dump::dump(&mut driver).await)
-                    .unwrap_or_else(drop);
-            }
+            Message::GetBackupCapabilities { response } => response
+                .send(Ok(BackupCapabilities::new(Dump::ENABLED, Restore::ENABLED)))
+                .unwrap_or_else(drop),
+            Message::DumpNetwork { response } => response
+                .send(Dump::dump(&mut driver).await)
+                .unwrap_or_else(drop),
             Message::RestoreNetwork { request, response } => {
                 response
                     .send(Restore::restore(&mut driver, request.backup, request.options).await)
                     .unwrap_or_else(drop);
             }
-            Message::GetEndpoints { response } => {
-                response
-                    .send(driver.get_endpoints().await)
-                    .unwrap_or_else(drop);
-            }
-            Message::GetPanId { response } => {
-                response
-                    .send(driver.get_pan_id().await)
-                    .unwrap_or_else(drop);
-            }
-            Message::GetIeeeAddress { response } => {
-                response
-                    .send(driver.get_ieee_address().await)
-                    .unwrap_or_else(drop);
-            }
+            Message::GetEndpoints { response } => response
+                .send(driver.get_endpoints().await)
+                .unwrap_or_else(drop),
+            Message::GetPanId { response } => response
+                .send(driver.get_pan_id().await)
+                .unwrap_or_else(drop),
+            Message::GetIeeeAddress { response } => response
+                .send(driver.get_ieee_address().await)
+                .unwrap_or_else(drop),
             Message::ScanNetworks {
                 channel_mask,
                 duration,
@@ -281,16 +271,12 @@ where
                     .send(driver.scan_channels(channel_mask, duration).await)
                     .unwrap_or_else(drop);
             }
-            Message::AllowJoins { duration, response } => {
-                response
-                    .send(driver.allow_joins(duration).await)
-                    .unwrap_or_else(drop);
-            }
-            Message::RouteRequest { radius, response } => {
-                response
-                    .send(driver.route_request(radius).await)
-                    .unwrap_or_else(drop);
-            }
+            Message::AllowJoins { duration, response } => response
+                .send(driver.allow_joins(duration).await)
+                .unwrap_or_else(drop),
+            Message::RouteRequest { radius, response } => response
+                .send(driver.route_request(radius).await)
+                .unwrap_or_else(drop),
             Message::AddressDiscovery {
                 destination,
                 response,
