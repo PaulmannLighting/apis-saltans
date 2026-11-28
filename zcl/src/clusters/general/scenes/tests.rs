@@ -68,7 +68,7 @@ fn focus_scene_has_one_wire_field_set_per_cluster() {
     let view =
         ViewSceneResponse::from_le_stream(view_bytes).expect("successful view without a name");
     let stored = view.scene().expect("scene data");
-    assert!(stored.scene_name().is_empty());
+    assert!(stored.scene_name().is_non_value());
     assert_eq!(stored.transition_time(), scene.transition_time());
     assert_eq!(stored.extension_field_sets(), FOCUS);
 

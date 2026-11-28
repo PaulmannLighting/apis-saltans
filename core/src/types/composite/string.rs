@@ -13,6 +13,21 @@ use crate::types::{OctStr, Type};
 pub struct String<const CAPACITY: usize = U8_CAPACITY>(OctStr<CAPACITY>);
 
 impl<const CAPACITY: usize> String<CAPACITY> {
+    /// The ZCL non-value, encoded with length byte `0xff`.
+    pub const NON_VALUE: Self = Self(OctStr::NON_VALUE);
+
+    /// Returns whether the string is the ZCL non-value.
+    #[must_use]
+    pub const fn is_non_value(&self) -> bool {
+        self.0.is_non_value()
+    }
+
+    /// Returns the encoded characters, or `None` for the non-value.
+    #[must_use]
+    pub fn as_bytes(&self) -> Option<&[u8]> {
+        self.0.as_bytes()
+    }
+
     /// Return the length in bytes.
     #[must_use]
     pub fn len(&self) -> usize {
