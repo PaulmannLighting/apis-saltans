@@ -192,9 +192,7 @@ fn read_reporting_response_requires_at_least_one_record() {
     assert!(Frame::parse(ON_OFF_CLUSTER, HEADER.into_iter()).is_err());
     assert!(Frame::parse(ON_OFF_CLUSTER, HEADER.into_iter().chain(FAILED)).is_ok());
     assert!(Response::try_new(alloc::boxed::Box::new([])).is_none());
-    let records = [Status::failed(ATTRIBUTE_ID, FAILURE, RECEIVED)]
-        .into_iter()
-        .collect();
+    let records = core::iter::once(Status::failed(ATTRIBUTE_ID, FAILURE, RECEIVED)).collect();
     assert!(Response::new(records).to_le_stream().eq(FAILED));
 }
 
@@ -265,7 +263,7 @@ fn calendar_change_thresholds_are_independent_of_calendar_values() {
                 .reportable_change
                 .unwrap()
                 .to_le_stream()
-                .eq([datatype].into_iter().chain(change))
+                .eq(core::iter::once(datatype).chain(change))
         );
         assert_eq!(next.timeout_period(), Some(300));
         assert!(response.to_le_stream().eq(wire));

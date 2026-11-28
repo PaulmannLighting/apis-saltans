@@ -121,8 +121,7 @@ mod tests {
         const WHOLE_ATTRIBUTE: u8 = 0;
 
         let records = (0..COUNT).map(|id| {
-            let wire = [UNSUPPORTED_ATTRIBUTE]
-                .into_iter()
+            let wire = core::iter::once(UNSUPPORTED_ATTRIBUTE)
                 .chain(id.to_le_bytes())
                 .chain([WHOLE_ATTRIBUTE]);
             Status::from_le_stream_exact(wire).unwrap()
