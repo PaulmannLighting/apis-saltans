@@ -490,6 +490,45 @@ fn extended_address_replies_page_the_end_device_table_with_the_aps_budget() {
 }
 
 #[test]
+fn delegated_address_requests_use_a_snapshot_with_the_default_ownership_mode() {
+    for (cluster, query) in [
+        (
+            NwkAddrReq::ID,
+            TEST_CHILD_IEEE.to_le_stream().collect::<Vec<_>>(),
+        ),
+        (0x0001, 0x1234_u16.to_le_bytes().to_vec()),
+    ] {
+        for (request_type, ieee, address, page) in [
+            (0, TEST_CHILD_IEEE, 0x1234_u16, &[][..]),
+            (1, COORDINATOR_IEEE, LOCAL_ADDRESS, &[1, 0, 0x34, 0x12][..]),
+        ] {
+            let bytes = [SEQUENCE]
+                .into_iter()
+                .chain(query.iter().copied())
+                .chain([request_type, 0])
+                .collect::<Vec<_>>();
+            let expected = [SEQUENCE, 0]
+                .into_iter()
+                .chain(ieee.to_le_stream())
+                .chain(address.to_le_bytes())
+                .chain(page.iter().copied())
+                .collect();
+            let (sender, native) = std::sync::mpsc::channel();
+            let driver = DelayedEndpointDriver {
+                discovery_mode: AddressDiscoveryMode::default(),
+                native_discovery: Some(sender),
+                ..address_discovery_driver(16)
+            };
+            assert_eq!(
+                server_request_response(cluster, &bytes, false, true, driver),
+                Some((cluster | 0x8000, expected)),
+            );
+            assert!(native.try_recv().is_err());
+        }
+    }
+}
+
+#[test]
 fn address_discovery_uses_the_required_failure_status_and_addresses() {
     let unknown = IeeeAddress::new(0, 0, 0, 0, 0, 0, 0, 9);
     let nwk_request: Vec<_> = [SEQUENCE]

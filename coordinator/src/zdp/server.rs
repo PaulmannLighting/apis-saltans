@@ -8,8 +8,8 @@ use zb_core::node::Descriptor;
 use zb_core::short_id::Device;
 use zb_core::{ByteSizedVec, ClusterSpecific, Endpoint, Profile};
 use zb_hw::{
-    AddressDiscovery, AddressDiscoveryCommand, AddressDiscoveryMode, AddressDiscoveryRequest,
-    NcpHandle, NetworkUpdateCommand, NetworkUpdateOutcome, NetworkUpdateRequest, Operation,
+    AddressDiscovery, AddressDiscoveryCommand, AddressDiscoveryRequest, NcpHandle,
+    NetworkUpdateCommand, NetworkUpdateOutcome, NetworkUpdateRequest, Operation,
 };
 use zb_zdp::{
     ActiveEpReq, ActiveEpRsp, AddressResponseFailure, Command, DeviceAndServiceDiscovery, Frame,
@@ -262,42 +262,38 @@ impl Server {
     }
 
     async fn handle_address_discovery(&self, request: AddressDiscoveryRequest) {
-        if self.ncp.address_discovery_mode() == AddressDiscoveryMode::Host {
-            match self.ncp.address_discovery(request.source).await {
-                Ok(discovery)
-                    if discovery.max_asdu_length.get() >= EMPTY_ADDRESS_RESPONSE_LENGTH =>
-                {
-                    match request.command {
-                        AddressDiscoveryCommand::Network(command) => {
-                            self.handle_nwk_addr_req(
-                                request.source,
-                                request.broadcast,
-                                request.sequence,
-                                command,
-                                &discovery,
-                            )
-                            .await;
-                        }
-                        AddressDiscoveryCommand::Ieee(command) => {
-                            self.handle_ieee_addr_req(
-                                request.source,
-                                request.sequence,
-                                command,
-                                &discovery,
-                            )
-                            .await;
-                        }
+        match self.ncp.address_discovery(request.source).await {
+            Ok(discovery) if discovery.max_asdu_length.get() >= EMPTY_ADDRESS_RESPONSE_LENGTH => {
+                match request.command {
+                    AddressDiscoveryCommand::Network(command) => {
+                        self.handle_nwk_addr_req(
+                            request.source,
+                            request.broadcast,
+                            request.sequence,
+                            command,
+                            &discovery,
+                        )
+                        .await;
                     }
-                    return;
+                    AddressDiscoveryCommand::Ieee(command) => {
+                        self.handle_ieee_addr_req(
+                            request.source,
+                            request.sequence,
+                            command,
+                            &discovery,
+                        )
+                        .await;
+                    }
                 }
-                Ok(discovery) => {
-                    warn!(
-                        "NCP address discovery ASDU budget of {} bytes is too small",
-                        discovery.max_asdu_length
-                    );
-                }
-                Err(error) => warn!("NCP address discovery data is unavailable: {error}"),
+                return;
             }
+            Ok(discovery) => {
+                warn!(
+                    "NCP address discovery ASDU budget of {} bytes is too small",
+                    discovery.max_asdu_length
+                );
+            }
+            Err(error) => warn!("NCP address discovery data is unavailable: {error}"),
         }
 
         let source = request.source;

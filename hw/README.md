@@ -71,10 +71,12 @@ source, while a stopped driver actor is represented by `Error::ActorUnavailable`
 
 The default `Driver::address_discovery_mode` expects firmware to serve ZDP Network Address and
 IEEE Address requests. In this mode the backend forwards those indications with
-`zdo_response_required` set to false. A driver that delegates these requests must select
-`AddressDiscoveryMode::Host` and implement `Driver::address_discovery`. Supply the local IEEE
-address, all End Device neighbor entries in report order, and the unfragmented APS payload
-budget for the reply destination. An empty table is a confirmed result.
+`zdo_response_required` set to false. Drivers can declare `AddressDiscoveryMode::Host` to
+indicate that they provide snapshots for delegated requests. The per-indication flag decides
+ownership. The coordinator calls `Driver::address_discovery` for delegated requests, including
+requests from drivers that use the default mode. Supply the local IEEE address, all End Device
+neighbor entries in report order, and the unfragmented APS payload budget for the reply
+destination. An empty table is a confirmed result.
 
 A driver that can explicitly hand an already delegated request back to firmware can also implement
 `Driver::handle_address_discovery`. If obtaining a snapshot fails, the host offers the request to

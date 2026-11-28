@@ -37,7 +37,9 @@ pub trait Driver: Send + 'static {
     ///
     /// The default assumes the firmware processes these commands itself. Drivers reporting
     /// [`AddressDiscoveryMode::Host`] must implement [`Self::address_discovery`]. Drivers with
-    /// neither capability report [`AddressDiscoveryMode::Unavailable`].
+    /// neither capability report [`AddressDiscoveryMode::Unavailable`]. The coordinator uses
+    /// the indication's response-required flag to determine ownership of each request and can
+    /// use an available snapshot for delegated requests from drivers using the default mode.
     fn address_discovery_mode(&self) -> AddressDiscoveryMode {
         AddressDiscoveryMode::Firmware
     }
