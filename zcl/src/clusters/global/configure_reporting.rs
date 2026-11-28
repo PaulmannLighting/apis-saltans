@@ -32,7 +32,7 @@ pub enum ReportingDirection {
 
 zcl_command! {
     /// Configure Reporting response containing success or failed attribute configurations.
-    #[cfg_attr(feature = "serde", serde(try_from = "ResponseFields"))]
+    #[cfg_attr(feature = "serde", serde(from = "ResponseFields"))]
     Response {
         Global;
         command_id: 0x07;
@@ -44,9 +44,28 @@ zcl_command! {
         }
 
         constructor {
-            /// Creates a response with one success record or one or more complete failures.
+            /// Creates a response, retaining failures or using a single request-wide success.
             #[must_use]
-            pub fn new(status: Records<AttributeStatus>) -> Option<Self> {
+            pub fn new(status: Records<AttributeStatus>) -> Self {
+                #[cfg(feature = "alloc")]
+                let mut status = status.into_vec();
+                #[cfg(not(feature = "alloc"))]
+                let mut status = status;
+                status.retain(|record| record.status() != Status::Success as u8);
+                if status.is_empty() {
+                    #[cfg(feature = "alloc")]
+                    status.push(AttributeStatus::success());
+                    #[cfg(not(feature = "alloc"))]
+                    status.push(AttributeStatus::success()).expect("empty nonzero record storage");
+                }
+                #[cfg(feature = "alloc")]
+                let status = status.into_boxed_slice();
+                Self { status }
+            }
+
+            /// Validates a list of response records in canonical wire form.
+            #[must_use]
+            pub fn try_new(status: Records<AttributeStatus>) -> Option<Self> {
                 let first = status.first()?;
                 let success = Status::Success as u8;
                 if first.status() == success {
@@ -75,7 +94,7 @@ zcl_command! {
             where
                 I: Iterator<Item = u8>,
             {
-                Self::new(crate::storage::read_records(bytes)?)
+                Self::try_new(crate::storage::read_records(bytes)?)
             }
         }
     }
@@ -88,11 +107,9 @@ struct ResponseFields {
 }
 
 #[cfg(feature = "serde")]
-impl TryFrom<ResponseFields> for Response {
-    type Error = &'static str;
-
-    fn try_from(fields: ResponseFields) -> Result<Self, Self::Error> {
-        Self::new(fields.status).ok_or("invalid Configure Reporting response")
+impl From<ResponseFields> for Response {
+    fn from(fields: ResponseFields) -> Self {
+        Self::new(fields.status)
     }
 }
 
@@ -183,15 +200,40 @@ mod tests {
         )
         .unwrap();
         assert!(
-            Response::new(crate::storage::test_records([
+            Response::try_new(crate::storage::test_records([
                 AttributeStatus::success(),
                 failure
             ]))
             .is_none()
         );
-        let success =
-            Response::new(crate::storage::test_records([AttributeStatus::success()])).unwrap();
+        let success = Response::new(crate::storage::test_records([AttributeStatus::success()]));
         assert_eq!(success.to_le_stream().collect::<Vec<_>>(), [0]);
+    }
+
+    #[test]
+    fn reporting_response_constructor_canonicalizes_statuses() {
+        let failure = AttributeStatus::failure(
+            Status::UnsupportedAttribute,
+            super::ReportingDirection::Send,
+            0x1234,
+        )
+        .unwrap();
+        let response = Response::new(crate::storage::test_records([
+            AttributeStatus::success(),
+            failure,
+        ]));
+        assert_eq!(response.status(), [failure]);
+        assert_eq!(
+            response.to_le_stream().collect::<Vec<_>>(),
+            [0x86, 0, 0x34, 0x12]
+        );
+        let empty = Response::new(crate::storage::test_records([]));
+        assert_eq!(empty.status(), [AttributeStatus::success()]);
+        #[cfg(feature = "serde")]
+        assert_eq!(
+            serde_json::from_str::<Response>(r#"{"status":[]}"#).unwrap(),
+            empty
+        );
     }
 
     #[test]
