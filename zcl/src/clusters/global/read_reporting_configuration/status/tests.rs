@@ -17,6 +17,8 @@ const FLOAT32: u8 = 0x39;
 const FAILURE: u8 = 0x86;
 const REPORTED: u8 = 0;
 const RECEIVED: u8 = 1;
+const TIME_OF_DAY: u8 = 0xe0;
+const DATE: u8 = 0xe1;
 const ANALOG: [u8; 11] = [0, 0, 0x34, 0x12, UINT16, 10, 0, 60, 0, 2, 0];
 const DISCRETE: [u8; 9] = [0, 0, 0x34, 0x12, BITMAP64, 10, 0, 60, 0];
 const TIMEOUT: [u8; 6] = [0, 1, 0x34, 0x12, 0x2c, 1];
@@ -215,4 +217,53 @@ fn floating_point_thresholds_keep_the_next_record_aligned() {
         )))
     );
     assert!(response.to_le_stream().eq(wire));
+}
+
+#[test]
+fn calendar_change_thresholds_are_independent_of_calendar_values() {
+    for (datatype, change) in [
+        (DATE, [0; 4]),
+        (DATE, [0xff; 4]),
+        (TIME_OF_DAY, [24, 0, 0, 0]),
+    ] {
+        let wire = [0, REPORTED, 0x34, 0x12, datatype, 10, 0, 60, 0]
+            .into_iter()
+            .chain(change)
+            .chain(TIMEOUT);
+        let response = Response::from_le_stream_exact(wire.clone()).unwrap();
+        let [record, next] = response.records() else {
+            panic!("expected a threshold and a timeout record");
+        };
+        let configuration = record.reported_configuration().unwrap();
+        assert!(
+            configuration
+                .reportable_change
+                .unwrap()
+                .to_le_stream()
+                .eq([datatype].into_iter().chain(change))
+        );
+        assert_eq!(next.timeout_period(), Some(300));
+        assert!(response.to_le_stream().eq(wire));
+    }
+    assert!(Type::from_le_stream_exact([DATE, 0, 0, 0, 0].into_iter()).is_err());
+    assert!(Type::from_le_stream_exact([TIME_OF_DAY, 24, 0, 0, 0].into_iter()).is_err());
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn serde_retains_the_existing_date_threshold_representation() {
+    let json = serde_json::json!({
+        "code": 0, "direction": 0, "attribute_id": ATTRIBUTE_ID,
+        "attribute_data_type": DATE, "minimum_reporting_interval": MINIMUM,
+        "maximum_reporting_interval": MAXIMUM, "timeout_period": null,
+        "reportable_change": {"Date": {"year": 0, "month": 0, "day_of_month": 0, "day_of_week": 0}}
+    });
+    assert!(serde_json::from_value::<Type>(json["reportable_change"].clone()).is_err());
+    let record = serde_json::from_value::<Status>(json.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&record).unwrap(), json);
+    assert!(
+        record
+            .to_le_stream()
+            .eq([0, REPORTED, 0x34, 0x12, DATE, 10, 0, 60, 0, 0, 0, 0, 0])
+    );
 }

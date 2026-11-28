@@ -1,5 +1,3 @@
-use core::iter::once;
-
 use heapless::Vec;
 use le_stream::{FromLeStream, ToLeStream};
 use repr_discriminant::ReprDiscriminant;
@@ -71,6 +69,13 @@ struct StatusFields {
     attribute_data_type: Option<u8>,
     minimum_reporting_interval: Option<u16>,
     maximum_reporting_interval: Option<u16>,
+    #[cfg_attr(
+        feature = "serde",
+        serde(
+            deserialize_with = "Type::deserialize_optional_reportable_change",
+            default
+        )
+    )]
     reportable_change: Option<Type>,
     timeout_period: Option<u16>,
 }
@@ -246,9 +251,9 @@ impl FromLeStream for Status {
                 let maximum_reporting_interval = u16::from_le_stream(&mut bytes)?;
                 let reportable_change = match ChangeEncoding::classify(attribute_data_type).ok()? {
                     ChangeEncoding::Discrete => None,
-                    ChangeEncoding::Analog => Some(Type::from_le_stream(
-                        once(attribute_data_type).chain(bytes),
-                    )?),
+                    ChangeEncoding::Analog => {
+                        Some(Type::read_reportable_change(attribute_data_type, bytes)?)
+                    }
                 };
                 Self::try_reported(
                     attribute_id,

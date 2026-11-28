@@ -38,6 +38,23 @@ struct DateFields {
 }
 
 impl Date {
+    pub(in crate::types) fn read_reportable_change<I>(bytes: I) -> Option<Self>
+    where
+        I: Iterator<Item = u8>,
+    {
+        DateFields::from_le_stream(bytes).map(DateFields::into_value)
+    }
+
+    #[cfg(feature = "serde")]
+    pub(in crate::types) fn deserialize_reportable_change<'de, D>(
+        deserializer: D,
+    ) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        serde::Deserialize::deserialize(deserializer).map(DateFields::into_value)
+    }
+
     /// Return the year.
     #[must_use]
     pub fn year(self) -> Option<u16> {
@@ -108,16 +125,22 @@ impl Date {
     }
 }
 
+impl DateFields {
+    const fn into_value(self) -> Date {
+        Date {
+            year: self.year,
+            month: self.month,
+            day_of_month: self.day_of_month,
+            day_of_week: self.day_of_week,
+        }
+    }
+}
+
 impl TryFrom<DateFields> for Date {
     type Error = &'static str;
 
     fn try_from(fields: DateFields) -> Result<Self, Self::Error> {
-        let value = Self {
-            year: fields.year,
-            month: fields.month,
-            day_of_month: fields.day_of_month,
-            day_of_week: fields.day_of_week,
-        };
+        let value = fields.into_value();
         if !value
             .month()
             .is_none_or(|month| (1..=MONTHS_IN_YEAR).contains(&month))

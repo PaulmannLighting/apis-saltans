@@ -1,6 +1,7 @@
 //! Common types used across the protocol.
 
 use core::convert::Infallible;
+use core::iter::once;
 
 use le_stream::{FromLeStream, ToLeStream};
 use repr_discriminant::ReprDiscriminant;
@@ -177,6 +178,54 @@ zigbee_type_newtype! {
     BacnetObjectId(u32)
 }
 
+// Generate the reporting view from the same variants so positional Serde formats keep their tags.
+macro_rules! define_value_type {
+    (
+        $(#[$attr:meta])*
+        pub enum Type {
+            $($(#[$doc:meta])* $variant:ident $(($value:ty $(, $threshold:literal)?))? = $id:literal,)+
+        }
+    ) => {
+        $(#[$attr])*
+        pub enum Type {
+            $($(#[$doc])* $variant $(($value))? = $id,)+
+        }
+
+        #[cfg(feature = "serde")]
+        impl Type {
+            /// Deserializes an optional reporting threshold in the existing `Type` representation.
+            ///
+            /// Date and time thresholds preserve the octets of the change, including zero.
+            ///
+            /// # Errors
+            /// Returns an error for malformed Serde data.
+            pub fn deserialize_optional_reportable_change<'de, D>(
+                deserializer: D,
+            ) -> Result<Option<Self>, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                use serde::Deserialize;
+
+                #[derive(Deserialize)]
+                #[serde(rename = "Type")]
+                enum Threshold {
+                    $($variant $(( $(#[serde(deserialize_with = $threshold)])? $value ))?,)+
+                }
+
+                let threshold = Option::<Threshold>::deserialize(deserializer)?;
+                Ok(threshold.map(|value| match value {
+                    $(define_value_type!(@variant Threshold, $variant $(($value, inner))?) =>
+                        define_value_type!(@variant Type, $variant $(($value, inner))?),)+
+                }))
+            }
+        }
+    };
+    (@variant $enum:ident, $variant:ident ($value:ty, $binding:ident)) => { $enum::$variant($binding) };
+    (@variant $enum:ident, $variant:ident) => { $enum::$variant };
+}
+
+define_value_type! {
 /// Commonly used type identifiers.
 #[cfg_attr(
     feature = "serde",
@@ -294,10 +343,10 @@ pub enum Type {
     String(String) = 0x42,
 
     /// Time of day.
-    TimeOfDay(TimeOfDay) = 0xe0,
+    TimeOfDay(TimeOfDay, "TimeOfDay::deserialize_reportable_change") = 0xe0,
 
     /// Date type.
-    Date(Date) = 0xe1,
+    Date(Date, "Date::deserialize_reportable_change") = 0xe1,
 
     /// UTC time.
     UtcTime(UtcTime) = 0xe2,
@@ -356,6 +405,23 @@ pub enum Type {
 
     /// Homogeneous unordered bag.
     Bag(Bag) = 0x51,
+}
+}
+
+impl Type {
+    /// Reads the threshold for a reporting record with a separate datatype field.
+    ///
+    /// Date and time thresholds encode a change and may contain octets outside calendar ranges.
+    pub fn read_reportable_change<I>(datatype: u8, bytes: I) -> Option<Self>
+    where
+        I: Iterator<Item = u8>,
+    {
+        match datatype {
+            Date::ID => Date::read_reportable_change(bytes).map(Self::Date),
+            TimeOfDay::ID => TimeOfDay::read_reportable_change(bytes).map(Self::TimeOfDay),
+            _ => Self::from_le_stream(once(datatype).chain(bytes)),
+        }
+    }
 }
 
 /// Conversion implementation for types that require `From<Type, Error: Into<Type>>`.

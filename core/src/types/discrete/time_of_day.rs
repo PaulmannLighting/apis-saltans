@@ -43,6 +43,23 @@ struct TimeOfDayFields {
 }
 
 impl TimeOfDay {
+    pub(in crate::types) fn read_reportable_change<I>(bytes: I) -> Option<Self>
+    where
+        I: Iterator<Item = u8>,
+    {
+        TimeOfDayFields::from_le_stream(bytes).map(TimeOfDayFields::into_value)
+    }
+
+    #[cfg(feature = "serde")]
+    pub(in crate::types) fn deserialize_reportable_change<'de, D>(
+        deserializer: D,
+    ) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        serde::Deserialize::deserialize(deserializer).map(TimeOfDayFields::into_value)
+    }
+
     /// Get the hour of the day.
     #[must_use]
     pub const fn hour(self) -> Option<u8> {
@@ -84,16 +101,22 @@ impl TimeOfDay {
     }
 }
 
+impl TimeOfDayFields {
+    const fn into_value(self) -> TimeOfDay {
+        TimeOfDay {
+            hour: self.hour,
+            minute: self.minute,
+            second: self.second,
+            hundredths: self.hundredths,
+        }
+    }
+}
+
 impl TryFrom<TimeOfDayFields> for TimeOfDay {
     type Error = &'static str;
 
     fn try_from(fields: TimeOfDayFields) -> Result<Self, Self::Error> {
-        let value = Self {
-            hour: fields.hour,
-            minute: fields.minute,
-            second: fields.second,
-            hundredths: fields.hundredths,
-        };
+        let value = fields.into_value();
         if value.hour().is_none_or(|hour| hour <= MAX_HOUR)
             && value.minute().is_none_or(|minute| minute <= MAX_MINUTE)
             && value.second().is_none_or(|second| second <= MAX_SECOND)
