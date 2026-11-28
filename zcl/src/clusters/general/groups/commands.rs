@@ -188,6 +188,25 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "serde")]
+    #[test]
+    fn failed_view_group_response_requires_an_empty_name_in_serde() {
+        const GROUP_ID: u16 = 0x1234;
+        const UNKNOWN_STATUS: u8 = 0xf0;
+        for status in [Status::NotFound as u8, UNKNOWN_STATUS] {
+            for name in [serde_json::json!([233]), serde_json::json!(b"Room")] {
+                let json =
+                    serde_json::json!({"status": status, "group_id": GROUP_ID, "group_name": name});
+                assert!(serde_json::from_value::<ViewGroupResponse>(json).is_err());
+            }
+            let empty =
+                serde_json::json!({"status": status, "group_id": GROUP_ID, "group_name": []});
+            let response = serde_json::from_value::<ViewGroupResponse>(empty.clone()).unwrap();
+            assert_eq!(serde_json::to_value(&response).unwrap(), empty);
+            assert!(response.to_le_stream().eq([status, 0x34, 0x12, 0]));
+        }
+    }
+
     #[test]
     fn group_names_use_a_character_limit_and_failures_have_empty_names() {
         let unicode = "é".repeat(16);

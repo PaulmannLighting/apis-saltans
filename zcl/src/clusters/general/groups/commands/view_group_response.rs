@@ -14,6 +14,7 @@ type ResponseBytes =
 
 zcl_command! {
     /// Represents a response to an `ViewGroup` command.
+    #[cfg_attr(feature = "serde", serde(try_from = "ResponseFields"))]
     ViewGroupResponse {
         { Cluster::Groups } => Groups;
         command_id: 0x01;
@@ -22,7 +23,6 @@ zcl_command! {
         fields {
             status: u8,
             group_id: Uint16,
-            #[cfg_attr(feature = "serde", serde(deserialize_with = "GroupName::deserialize_encoded"))]
             group_name: GroupName,
         }
 
@@ -84,14 +84,31 @@ zcl_command! {
             type Iter = ResponseBytes;
 
             fn to_le_stream(self) -> Self::Iter {
-                let name = if self.status == Status::Success as u8 {
-                    self.group_name
-                } else {
-                    GroupName::default()
-                };
-                once(self.status).chain(self.group_id.to_le_stream()).chain(name.to_le_stream())
+                once(self.status)
+                    .chain(self.group_id.to_le_stream())
+                    .chain(self.group_name.to_le_stream())
             }
         }
+    }
+}
+
+#[cfg(feature = "serde")]
+#[derive(serde::Deserialize)]
+#[serde(rename = "ViewGroupResponse")]
+struct ResponseFields {
+    status: u8,
+    group_id: Uint16,
+    #[serde(deserialize_with = "GroupName::deserialize_encoded")]
+    group_name: GroupName,
+}
+
+#[cfg(feature = "serde")]
+impl TryFrom<ResponseFields> for ViewGroupResponse {
+    type Error = &'static str;
+
+    fn try_from(fields: ResponseFields) -> Result<Self, Self::Error> {
+        Self::try_from_fields(fields.status, fields.group_id, fields.group_name)
+            .ok_or("a failed View Group response must have an empty name")
     }
 }
 
@@ -103,6 +120,10 @@ impl ViewGroupResponse {
         let status = u8::from_le_stream(&mut bytes)?;
         let group_id = Uint16::from_le_stream(&mut bytes)?;
         let group_name = GroupName::read_with_names(bytes, names)?;
+        Self::try_from_fields(status, group_id, group_name)
+    }
+
+    fn try_from_fields(status: u8, group_id: Uint16, group_name: GroupName) -> Option<Self> {
         if status != Status::Success as u8 && !group_name.as_bytes().is_empty() {
             return None;
         }
