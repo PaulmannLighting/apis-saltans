@@ -1,12 +1,14 @@
 use core::fmt::Formatter;
-mod enhanced_update_parameters;
-
 use core::iter::once;
 
 use zb_core::types::{ChannelList, ConfigurationBitmask};
 
 pub use self::enhanced_update_parameters::EnhancedNwkUpdateParameters;
 use crate::ScanDuration;
+
+mod enhanced_update_parameters;
+
+const SINGLE_SCAN_PAGE: usize = 1;
 
 crate::zdp_command! {
     /// Management Network Enhanced Update Request.
@@ -15,9 +17,7 @@ crate::zdp_command! {
     group: NetworkManagement;
     fields {
         scan_channels: ChannelList,
-        scan_duration: u8,
-        scan_count_or_nwk_update_id: u8,
-        nwk_manager_addr: Option<u16>,
+        scan_duration: ScanDuration,
         configuration_bitmask: Option<ConfigurationBitmask>,
     }
     constructor {
@@ -27,61 +27,27 @@ crate::zdp_command! {
             parameters: EnhancedNwkUpdateParameters,
             configuration_bitmask: Option<ConfigurationBitmask>,
         ) -> Self {
-            let scan_duration = parameters.discriminant();
-
-            match parameters {
-                EnhancedNwkUpdateParameters::Zero {
-                    channel,
-                    energy_scan,
-                }
-                | EnhancedNwkUpdateParameters::One {
-                    channel,
-                    energy_scan,
-                }
-                | EnhancedNwkUpdateParameters::Two {
-                    channel,
-                    energy_scan,
-                }
-                | EnhancedNwkUpdateParameters::Three {
-                    channel,
-                    energy_scan,
-                }
-                | EnhancedNwkUpdateParameters::Four {
-                    channel,
-                    energy_scan,
-                }
-                | EnhancedNwkUpdateParameters::Five {
-                    channel,
-                    energy_scan,
-                } => Self {
-                    scan_channels: ChannelList::new(once(channel).collect()),
-                    scan_duration,
-                    scan_count_or_nwk_update_id: u8::from(energy_scan),
-                    nwk_manager_addr: None,
-                    configuration_bitmask,
-                },
-                EnhancedNwkUpdateParameters::ChannelChange {
-                    scan_channels,
-                    nwk_update_id,
-                } => Self {
-                    scan_channels,
-                    scan_duration,
-                    scan_count_or_nwk_update_id: nwk_update_id,
-                    nwk_manager_addr: None,
-                    configuration_bitmask,
-                },
+            let single_page = |channel| ChannelList::new(once(channel).collect());
+            let (scan_channels, scan_duration) = match parameters {
+                EnhancedNwkUpdateParameters::Zero { channel, energy_scan } =>
+                    (single_page(channel), ScanDuration::Zero { energy_scan }),
+                EnhancedNwkUpdateParameters::One { channel, energy_scan } =>
+                    (single_page(channel), ScanDuration::One { energy_scan }),
+                EnhancedNwkUpdateParameters::Two { channel, energy_scan } =>
+                    (single_page(channel), ScanDuration::Two { energy_scan }),
+                EnhancedNwkUpdateParameters::Three { channel, energy_scan } =>
+                    (single_page(channel), ScanDuration::Three { energy_scan }),
+                EnhancedNwkUpdateParameters::Four { channel, energy_scan } =>
+                    (single_page(channel), ScanDuration::Four { energy_scan }),
+                EnhancedNwkUpdateParameters::Five { channel, energy_scan } =>
+                    (single_page(channel), ScanDuration::Five { energy_scan }),
+                EnhancedNwkUpdateParameters::ChannelChange { scan_channels, nwk_update_id } =>
+                    (scan_channels, ScanDuration::ChannelChange { nwk_update_id }),
                 EnhancedNwkUpdateParameters::AttributeChange {
-                    scan_channels,
-                    nwk_update_id,
-                    nwk_manager_addr,
-                } => Self {
-                    scan_channels,
-                    scan_duration,
-                    scan_count_or_nwk_update_id: nwk_update_id,
-                    nwk_manager_addr: Some(nwk_manager_addr),
-                    configuration_bitmask,
-                },
-            }
+                    scan_channels, nwk_update_id, nwk_manager_addr,
+                } => (scan_channels, ScanDuration::AttributeChange { nwk_update_id, nwk_manager_addr }),
+            };
+            Self { scan_channels, scan_duration, configuration_bitmask }
         }
     }
     getters {
@@ -91,48 +57,10 @@ crate::zdp_command! {
             &self.scan_channels
         }
 
-        /// Returns the scan duration.
-        ///
-        /// # Errors
-        ///
-        /// When an invalid scan duration was specified, it returns the appropriate [`u8`] value in the `Err` variant.
-        ///
-        /// In the case of `0xFF`, this indicates that the required `nwk_manager_addr` field was not set.
-        pub const fn scan_duration(&self) -> Result<ScanDuration, u8> {
-            match self.scan_duration {
-                0x00 => Ok(ScanDuration::Zero {
-                    energy_scan: self.scan_count_or_nwk_update_id != 0,
-                }),
-                0x01 => Ok(ScanDuration::One {
-                    energy_scan: self.scan_count_or_nwk_update_id != 0,
-                }),
-                0x02 => Ok(ScanDuration::Two {
-                    energy_scan: self.scan_count_or_nwk_update_id != 0,
-                }),
-                0x03 => Ok(ScanDuration::Three {
-                    energy_scan: self.scan_count_or_nwk_update_id != 0,
-                }),
-                0x04 => Ok(ScanDuration::Four {
-                    energy_scan: self.scan_count_or_nwk_update_id != 0,
-                }),
-                0x05 => Ok(ScanDuration::Five {
-                    energy_scan: self.scan_count_or_nwk_update_id != 0,
-                }),
-                0xFE => Ok(ScanDuration::ChannelChange {
-                    nwk_update_id: self.scan_count_or_nwk_update_id,
-                }),
-                scan_duration @ 0xFF => {
-                    if let Some(nwk_manager_addr) = self.nwk_manager_addr {
-                        Ok(ScanDuration::AttributeChange {
-                            nwk_update_id: self.scan_count_or_nwk_update_id,
-                            nwk_manager_addr,
-                        })
-                    } else {
-                        Err(scan_duration)
-                    }
-                }
-                invalid_scan_duration => Err(invalid_scan_duration),
-            }
+        /// Returns the validated scan duration.
+        #[must_use]
+        pub const fn scan_duration(&self) -> ScanDuration {
+            self.scan_duration
         }
 
         /// Returns the configuration bitmask, if present.
@@ -143,44 +71,89 @@ crate::zdp_command! {
     }
     display {
         fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
-            match self.scan_duration() {
-                Ok(scan_duration) => {
-                    if let Some(configuration_bitmask) = self.configuration_bitmask() {
-                        write!(
-                            f,
-                            "{} {{ scan_channels: {}, scan_duration: {scan_duration}, configuration_bitmask: {:#04X} }}",
-                            Self::NAME,
-                            self.scan_channels,
-                            configuration_bitmask
-                        )
-                    } else {
-                        write!(
-                            f,
-                            "{} {{ scan_channels: {}, scan_duration: {scan_duration} }}",
-                            Self::NAME,
-                            self.scan_channels,
-                        )
-                    }
+            write!(f, "{} {{ scan_channels: {}, scan_duration: {}", Self::NAME, self.scan_channels, self.scan_duration)?;
+            if let Some(configuration_bitmask) = self.configuration_bitmask {
+                write!(f, ", configuration_bitmask: {configuration_bitmask:#04X}")?;
+            }
+            write!(f, " }}")
+        }
+    }
+    le_stream {
+        from {
+            fn from_le_stream<I>(mut bytes: I) -> Option<Self>
+            where
+                I: Iterator<Item = u8>,
+            {
+                let scan_channels = ChannelList::from_le_stream(&mut bytes)?;
+                let scan_duration = ScanDuration::from_le_stream(&mut bytes)?;
+                let configuration_bitmask = Option::<ConfigurationBitmask>::from_le_stream(&mut bytes)?;
+                if bytes.next().is_some() || (scan_duration.is_scan() && scan_channels.pages().len() > SINGLE_SCAN_PAGE) {
+                    return None;
                 }
-                Err(invalid_scan_duration) => {
-                    if let Some(configuration_bitmask) = self.configuration_bitmask() {
-                        write!(
-                            f,
-                            "{} {{ scan_channels: {}, invalid_scan_duration: {invalid_scan_duration:#04X}, configuration_bitmask: {:#04X} }}",
-                            Self::NAME,
-                            self.scan_channels,
-                            configuration_bitmask
-                        )
-                    } else {
-                        write!(
-                            f,
-                            "{} {{ scan_channels: {}, invalid_scan_duration: {invalid_scan_duration:#04X} }}",
-                            Self::NAME,
-                            self.scan_channels,
-                        )
-                    }
-                }
+                Some(Self { scan_channels, scan_duration, configuration_bitmask })
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec::Vec;
+
+    use le_stream::{FromLeStream, ToLeStream};
+
+    use super::MgmtNwkEnhancedUpdateReq;
+    use crate::{MgmtNwkUpdateReq, ScanDuration};
+
+    #[test]
+    fn configuration_mask_follows_the_fields_selected_by_duration() {
+        for (bytes, duration) in [
+            (
+                &[1, 0, 8, 0, 0, 0, 1, 1][..],
+                ScanDuration::Zero { energy_scan: true },
+            ),
+            (
+                &[1, 0, 8, 0, 0, 0xfe, 9, 1][..],
+                ScanDuration::ChannelChange { nwk_update_id: 9 },
+            ),
+            (
+                &[1, 0, 8, 0, 0, 0xff, 9, 0x34, 0x12, 1][..],
+                ScanDuration::AttributeChange {
+                    nwk_update_id: 9,
+                    nwk_manager_addr: 0x1234,
+                },
+            ),
+        ] {
+            let request = MgmtNwkEnhancedUpdateReq::from_le_stream(bytes.iter().copied())
+                .expect("valid request");
+            assert_eq!(request.scan_duration(), duration);
+            assert_eq!(
+                request.configuration_bitmask().map(|mask| mask.bits()),
+                Some(1)
+            );
+            assert_eq!(request.to_le_stream().collect::<Vec<_>>(), bytes);
+        }
+    }
+
+    #[test]
+    fn reject_invalid_counts_and_missing_manager_addresses() {
+        for suffix in [&[0, 2][..], &[6, 0], &[0xff, 1], &[0xff, 1, 0]] {
+            assert!(
+                MgmtNwkUpdateReq::from_le_stream(
+                    [0, 8, 0, 0].into_iter().chain(suffix.iter().copied())
+                )
+                .is_none()
+            );
+            assert!(
+                MgmtNwkEnhancedUpdateReq::from_le_stream(
+                    [1, 0, 8, 0, 0].into_iter().chain(suffix.iter().copied())
+                )
+                .is_none()
+            );
+        }
+        assert!(
+            MgmtNwkEnhancedUpdateReq::from_le_stream([2, 0, 8, 0, 0, 0, 8, 0, 8, 0, 1].into_iter())
+                .is_none()
+        );
     }
 }

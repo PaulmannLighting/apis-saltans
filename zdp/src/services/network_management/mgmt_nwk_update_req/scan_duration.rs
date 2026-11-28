@@ -1,6 +1,13 @@
 use core::fmt::{Display, Formatter};
+use core::iter::Chain;
 
+use le_stream::{FromLeStream, ToLeStream};
 use repr_discriminant::ReprDiscriminant;
+
+const CHANNEL_CHANGE: u8 = 0xfe;
+const ATTRIBUTE_CHANGE: u8 = 0xff;
+const MAX_SCAN_COUNT: u8 = 1;
+const SCAN_HEADER_LENGTH: usize = 2;
 
 /// Scan Duration enumeration.
 ///
@@ -48,7 +55,7 @@ pub enum ScanDuration {
     ChannelChange {
         /// Network update ID.
         nwk_update_id: u8,
-    } = 0xFE,
+    } = CHANNEL_CHANGE,
 
     /// `aps_channel_mask_list` and `nwk_manager_addr` attribute change request.
     AttributeChange {
@@ -56,7 +63,72 @@ pub enum ScanDuration {
         nwk_update_id: u8,
         /// Network manager address.
         nwk_manager_addr: u16,
-    } = 0xFF,
+    } = ATTRIBUTE_CHANGE,
+}
+
+impl ScanDuration {
+    /// Check whether this duration requests an energy scan.
+    #[must_use]
+    pub const fn is_scan(self) -> bool {
+        !matches!(
+            self,
+            Self::ChannelChange { .. } | Self::AttributeChange { .. }
+        )
+    }
+}
+
+impl FromLeStream for ScanDuration {
+    fn from_le_stream<I>(mut bytes: I) -> Option<Self>
+    where
+        I: Iterator<Item = u8>,
+    {
+        let duration = bytes.next()?;
+        let count_or_update_id = bytes.next()?;
+        let energy_scan = count_or_update_id == MAX_SCAN_COUNT;
+        if duration < CHANNEL_CHANGE && count_or_update_id > MAX_SCAN_COUNT {
+            return None;
+        }
+        match duration {
+            0 => Some(Self::Zero { energy_scan }),
+            1 => Some(Self::One { energy_scan }),
+            2 => Some(Self::Two { energy_scan }),
+            3 => Some(Self::Three { energy_scan }),
+            4 => Some(Self::Four { energy_scan }),
+            5 => Some(Self::Five { energy_scan }),
+            CHANNEL_CHANGE => Some(Self::ChannelChange {
+                nwk_update_id: count_or_update_id,
+            }),
+            ATTRIBUTE_CHANGE => Some(Self::AttributeChange {
+                nwk_update_id: count_or_update_id,
+                nwk_manager_addr: u16::from_le_stream(&mut bytes)?,
+            }),
+            _ => None,
+        }
+    }
+}
+
+impl ToLeStream for ScanDuration {
+    type Iter =
+        Chain<core::array::IntoIter<u8, SCAN_HEADER_LENGTH>, <Option<u16> as ToLeStream>::Iter>;
+
+    fn to_le_stream(self) -> Self::Iter {
+        let (count_or_update_id, manager) = match self {
+            Self::Zero { energy_scan }
+            | Self::One { energy_scan }
+            | Self::Two { energy_scan }
+            | Self::Three { energy_scan }
+            | Self::Four { energy_scan }
+            | Self::Five { energy_scan } => (u8::from(energy_scan), None),
+            Self::ChannelChange { nwk_update_id } => (nwk_update_id, None),
+            Self::AttributeChange {
+                nwk_update_id,
+                nwk_manager_addr,
+            } => (nwk_update_id, Some(nwk_manager_addr)),
+        };
+        [self.discriminant(), count_or_update_id]
+            .into_iter()
+            .chain(manager.to_le_stream())
+    }
 }
 
 impl Display for ScanDuration {
