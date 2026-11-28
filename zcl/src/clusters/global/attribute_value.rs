@@ -6,8 +6,8 @@ use zb_core::types::Type;
 /// An actual attribute value carried by a foundation command.
 #[cfg_attr(
     feature = "serde",
-    derive(serde::Serialize, serde::Deserialize),
-    serde(try_from = "Type", into = "Type")
+    derive(serde::Deserialize),
+    serde(try_from = "Type")
 )]
 #[derive(Clone, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(super) struct AttributeValue(Type);
@@ -46,6 +46,16 @@ impl From<AttributeValue> for Type {
 impl Debug for AttributeValue {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         self.0.fmt(formatter)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl serde::Serialize for AttributeValue {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        self.0.serialize(serializer)
     }
 }
 

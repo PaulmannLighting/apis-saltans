@@ -149,6 +149,46 @@ mod tests {
         assert!(AttributeReport::try_new(ID, Type::Unknown).is_none());
     }
 
+    #[cfg(feature = "serde")]
+    #[test]
+    fn serde_preserves_allocator_backed_attribute_payloads() {
+        use le_stream::ToLeStream;
+
+        use super::read_attributes::ReadAttributesStatus;
+        use super::write_attributes::Record;
+
+        const ID: u16 = 0x1234;
+        const LENGTH: u16 = 257;
+        const LONG_OCTET_STRING: u8 = 0x43;
+        let octets = core::iter::repeat_n(0xab, usize::from(LENGTH));
+        let value_wire = core::iter::once(LONG_OCTET_STRING)
+            .chain(LENGTH.to_le_bytes())
+            .chain(octets.clone());
+        let value = Type::from_le_stream_exact(value_wire.clone()).unwrap();
+        let legacy_value =
+            serde_json::json!({"LongOctetString": octets.collect::<alloc::vec::Vec<_>>()});
+
+        let write = Record::try_new(ID, value).unwrap();
+        let write_json = serde_json::json!({"id": ID, "typ": legacy_value});
+        assert_eq!(serde_json::to_value(&write).unwrap(), write_json);
+        assert_eq!(serde_json::from_value::<Record>(write_json).unwrap(), write);
+        assert!(
+            write
+                .to_le_stream()
+                .eq(ID.to_le_bytes().into_iter().chain(value_wire.clone()))
+        );
+
+        let read_wire = ID.to_le_bytes().into_iter().chain([0]).chain(value_wire);
+        let read = ReadAttributesStatus::from_le_stream_exact(read_wire.clone()).unwrap();
+        let read_json = serde_json::json!({"attribute_id": ID, "data": {"Ok": legacy_value}});
+        assert_eq!(serde_json::to_value(&read).unwrap(), read_json);
+        assert_eq!(
+            serde_json::from_value::<ReadAttributesStatus>(read_json).unwrap(),
+            read
+        );
+        assert!(read.to_le_stream().eq(read_wire));
+    }
+
     #[test]
     fn foundation_attribute_commands_accept_either_frame_direction() {
         const OTA_CLUSTER: u16 = 0x0019;
