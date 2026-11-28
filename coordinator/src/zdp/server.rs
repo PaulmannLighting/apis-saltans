@@ -26,7 +26,7 @@ use super::match_desc::{
     matching_endpoints,
 };
 use super::node_desc::{
-    Action as NodeDescAction, action as node_desc_action, unavailable_child_status,
+    Action as NodeDescAction, action as node_desc_action, response_tlvs, unavailable_child_status,
 };
 use crate::Error;
 use crate::aps::{Aps, Metadata, TransmissionResponse};
@@ -437,11 +437,19 @@ impl Server {
             }
             NodeDescAction::RespondWithError(status) => Err(status),
         };
-        let payload = NodeDescRsp::new(
-            nwk_addr_of_interest,
-            node_descriptor,
-            zb_zdp::tlv::CommandTlvs::default(),
-        );
+        let ieee_address = match self.ncp.get_ieee_address().await {
+            Ok(address) => address,
+            Err(error) => {
+                error!("Failed to get the coordinator IEEE address for Node_Desc_rsp: {error}");
+                return;
+            }
+        };
+        let Some(payload) = response_tlvs(&self.descriptor, ieee_address)
+            .and_then(|tlvs| NodeDescRsp::new(nwk_addr_of_interest, node_descriptor, tlvs))
+        else {
+            error!("Failed to construct the required Node_Desc_rsp TLVs");
+            return;
+        };
 
         if let Err(error) = self.respond(seq, node_id, payload).await {
             error!("Failed to send Node_Desc_rsp: {error:?}");

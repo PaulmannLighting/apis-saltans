@@ -1,5 +1,5 @@
 use zb_core::node::Descriptor;
-use zb_core::short_id::Device;
+use zb_core::short_id::{Device, ShortId};
 use zb_core::types::tlv::FragmentationParameters;
 use zb_zdp::NodeDescReq;
 
@@ -10,7 +10,7 @@ use crate::api::Zdp;
 pub trait Node {
     /// Read the node descriptor for a device.
     ///
-    /// If `fragmentation` is `None`, a default fragmentation request is built for `device`.
+    /// If `fragmentation` is `None`, the request advertises the local coordinator short address.
     ///
     /// # Errors
     ///
@@ -32,11 +32,15 @@ where
         device: Device,
         fragmentation: Option<FragmentationParameters>,
     ) -> Result<Descriptor, Error> {
-        let fragmentation = fragmentation
-            .unwrap_or_else(|| FragmentationParameters::new(device.into(), None, None));
+        let fragmentation = fragmentation.unwrap_or_else(|| {
+            FragmentationParameters::new(ShortId::Coordinator.as_u16(), None, None)
+        });
 
         let response = self
-            .communicate(device, NodeDescReq::from(fragmentation))
+            .communicate(
+                device,
+                NodeDescReq::with_fragmentation(device.as_u16(), fragmentation),
+            )
             .await?
             .await?;
 

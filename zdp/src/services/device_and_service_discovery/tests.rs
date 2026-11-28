@@ -140,3 +140,33 @@ fn address_failures_reject_associated_device_fields() {
     assert!(NwkAddrRsp::from_le_stream(NWK_FAILURE.iter().copied().chain([0])).is_none());
     assert!(IeeeAddrRsp::from_le_stream(IEEE_FAILURE.iter().copied().chain([0])).is_none());
 }
+
+#[test]
+fn node_descriptor_request_distinguishes_target_and_sender() {
+    use zb_core::types::tlv::FragmentationParameters;
+
+    let request = super::NodeDescReq::with_fragmentation(
+        NETWORK_ADDRESS,
+        FragmentationParameters::new(0, None, None),
+    );
+    let expected = [0x34, 0x12, 71, 1, 0, 0];
+    assert_eq!(request.to_le_stream().collect::<Vec<_>>(), expected);
+}
+
+#[test]
+fn node_descriptor_transmit_requires_both_tlvs_and_receive_accepts_legacy() {
+    use crate::tlv::CommandTlvs;
+
+    let status = Status::NoDescriptor;
+    assert!(
+        super::NodeDescRsp::new(NETWORK_ADDRESS, Err(status), CommandTlvs::default()).is_none()
+    );
+    let bytes = [
+        0x89, 0x34, 0x12, 0, 9, 0, 0xff, 1, 2, 3, 4, 5, 6, 7, 8, 71, 4, 0, 0, 1, 0, 4,
+    ];
+    let response =
+        super::NodeDescRsp::from_le_stream(bytes.into_iter()).expect("both required TLVs");
+    assert_eq!(response.to_le_stream().collect::<Vec<_>>(), bytes);
+    assert!(super::NodeDescRsp::from_le_stream(bytes[..3].iter().copied()).is_some());
+    assert!(super::NodeDescRsp::from_le_stream(bytes[..15].iter().copied()).is_none());
+}

@@ -3,9 +3,12 @@ use core::iter::Chain;
 
 use le_stream::ToLeStream;
 use zb_core::node::Descriptor;
+use zb_core::types::tlv::{Global, Tlv};
 
 use crate::Status;
 use crate::tlv::CommandTlvs;
+
+const SELECTED_KEY_NEGOTIATION_TAG: u8 = 0;
 
 crate::zdp_command! {
     /// Node Descriptor Response structure.
@@ -18,21 +21,26 @@ crate::zdp_command! {
         tlvs: CommandTlvs<0x8002>,
     }
     constructor {
-        /// Creates a new `NodeDescRsp`.
+        /// Create a Revision 23 response with the required TLVs.
+        ///
+        /// Returns `None` if either required TLV is absent or an error carries success.
         #[must_use]
-        pub const fn new(
+        pub fn new(
             nwk_addr_of_interest: u16,
             node_descriptor: Result<Descriptor, Status>,
             tlvs: CommandTlvs<0x8002>,
-        ) -> Self {
-            Self {
+        ) -> Option<Self> {
+            if !has_required_tlvs(&tlvs) || node_descriptor == Err(Status::Success) {
+                return None;
+            }
+            Some(Self {
                 nwk_addr_of_interest,
                 node_descriptor: match node_descriptor {
                     Ok(node_descriptor) => Ok(node_descriptor),
                     Err(status) => Err(Ok(status)),
                 },
                 tlvs,
-            }
+            })
         }
     }
     getters {
@@ -110,6 +118,10 @@ crate::zdp_command! {
                 };
 
                 let tlvs = CommandTlvs::from_le_stream(&mut bytes)?;
+                // Pre-Revision 23 responses omit TLVs and remain valid on reception.
+                if !tlvs.is_empty() && !has_required_tlvs(&tlvs) {
+                    return None;
+                }
 
                 Some(Self {
                     nwk_addr_of_interest,
@@ -152,4 +164,11 @@ crate::zdp_command! {
             }
         }
     }
+}
+
+fn has_required_tlvs(tlvs: &CommandTlvs<0x8002>) -> bool {
+    tlvs.has_local(SELECTED_KEY_NEGOTIATION_TAG)
+        && tlvs
+            .iter()
+            .any(|tlv| matches!(tlv, Tlv::Global(Global::FragmentationParameters(_))))
 }

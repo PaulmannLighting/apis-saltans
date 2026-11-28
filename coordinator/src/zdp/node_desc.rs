@@ -1,8 +1,17 @@
 //! Node Descriptor request processing helpers.
 
-use zb_core::node::LogicalType;
+use le_stream::ToLeStream;
+use zb_core::IeeeAddress;
+use zb_core::node::{Descriptor, Flags, LogicalType};
 use zb_core::short_id::{Device, ShortId};
+use zb_core::types::tlv::{FragmentationOptions, FragmentationParameters, Global, Tlv};
 use zb_zdp::Status;
+use zb_zdp::tlv::{CommandTlvs, LocalTlv};
+
+const SELECTED_KEY_NEGOTIATION_TAG: u8 = 0;
+const LEGACY_KEY_NEGOTIATION_METHOD: u8 = 0;
+const ANONYMOUS_WELL_KNOWN_SECRET: u8 = u8::MAX;
+const KEY_NEGOTIATION_VALUE_BYTES: usize = 10;
 
 /// Processing selected for an incoming Node Descriptor request.
 pub(super) enum Action {
@@ -41,9 +50,40 @@ pub(super) const fn unavailable_child_status(child_is_known: bool) -> Status {
     }
 }
 
+/// Build the TLVs advertising the coordinator's own capabilities.
+pub(super) fn response_tlvs(
+    descriptor: &Descriptor,
+    ieee_address: IeeeAddress,
+) -> Option<CommandTlvs<0x8002>> {
+    let mut options = FragmentationOptions::empty();
+    options.set(
+        FragmentationOptions::FRAGMENTATION_SUPPORTED,
+        descriptor.flags().contains(Flags::FRAGMENTATION_SUPPORTED),
+    );
+    let fragmentation = FragmentationParameters::new(
+        ShortId::Coordinator.as_u16(),
+        Some(options),
+        Some(descriptor.maximum_incoming_transfer_size()),
+    );
+    let mut selected = [0; KEY_NEGOTIATION_VALUE_BYTES];
+    let [method, secret, address @ ..] = &mut selected;
+    *method = LEGACY_KEY_NEGOTIATION_METHOD;
+    *secret = ANONYMOUS_WELL_KNOWN_SECRET;
+    for (destination, byte) in address.iter_mut().zip(ieee_address.to_le_stream()) {
+        *destination = byte;
+    }
+    CommandTlvs::try_from_iter([
+        Tlv::Local(LocalTlv::new(SELECTED_KEY_NEGOTIATION_TAG, &selected)?),
+        Tlv::Global(Global::FragmentationParameters(fragmentation)),
+    ])
+    .ok()
+}
+
 #[cfg(test)]
 mod tests {
-    use zb_core::node::LogicalType;
+    use le_stream::ToLeStream;
+    use zb_core::IeeeAddress;
+    use zb_core::node::{Descriptor, LogicalType};
     use zb_zdp::Status;
 
     use super::{Action, action, unavailable_child_status};
@@ -83,5 +123,13 @@ mod tests {
     fn reports_the_status_for_an_unavailable_child_descriptor() {
         assert_eq!(unavailable_child_status(false), Status::DeviceNotFound);
         assert_eq!(unavailable_child_status(true), Status::NoDescriptor);
+    }
+
+    #[test]
+    fn response_advertises_coordinator_fragmentation_and_ieee_address() {
+        let ieee = IeeeAddress::new(1, 2, 3, 4, 5, 6, 7, 8);
+        let tlvs = super::response_tlvs(&Descriptor::default(), ieee).expect("response TLVs");
+        let expected = [0, 9, 0, 0xff, 8, 7, 6, 5, 4, 3, 2, 1, 71, 4, 0, 0, 0, 0, 0];
+        assert_eq!(tlvs.to_le_stream().collect::<Vec<_>>(), expected);
     }
 }

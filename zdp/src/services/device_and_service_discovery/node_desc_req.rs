@@ -53,14 +53,17 @@ crate::zdp_command! {
             )
         }
     }
-    from {
-        impl From<FragmentationParameters> for NodeDescReq {
-            fn from(fragmentation: FragmentationParameters) -> Self {
-                Self {
-                    nwk_addr: fragmentation.node_id(),
-                    tlvs: crate::storage::single_tlv(Tlv::Global(Global::FragmentationParameters(fragmentation))),
-                }
-            }
+}
+
+impl NodeDescReq {
+    /// Create a discovery request using the sender's fragmentation parameters.
+    #[must_use]
+    pub fn with_fragmentation(nwk_addr: u16, fragmentation: FragmentationParameters) -> Self {
+        Self {
+            nwk_addr,
+            tlvs: crate::storage::single_tlv(Tlv::Global(Global::FragmentationParameters(
+                fragmentation,
+            ))),
         }
     }
 }
