@@ -1194,7 +1194,9 @@ macro_rules! zcl_attributes {
             ]
             [
                 $($conversion_arms)*
-                SendReport::$variant(value) => $crate::ReportingConfiguration::into_configuration(value, $id),
+                SendReport::$variant(value) => $crate::attributes::into_typed_configuration(
+                    $crate::ReportingConfiguration::into_configuration(value, $id)
+                ),
             ]
             [$($rest)*]
         }

@@ -4,7 +4,10 @@ use zb_core::{ClusterSpecific, Profiled};
 pub use self::analog::Analog;
 pub use self::discrete::Discrete;
 pub use self::errors::{InvalidType, ParseAttributeError};
-pub use self::reporting::{ConfigurationResult, ReportingConfiguration, ReportingType};
+pub(crate) use self::reporting::into_typed_configuration;
+pub use self::reporting::{
+    ConfigurationError, ConfigurationResult, ReportingConfiguration, ReportingType,
+};
 use crate::alarms::Reportable as AlarmsAttributes;
 use crate::ballast_configuration::Reportable as BallastConfigurationAttributes;
 use crate::basic::Reportable as BasicAttributes;
@@ -315,3 +318,9 @@ mod tests {
         assert!(matches!(error, ParseAttributeError::InvalidType(_)));
     }
 }
+
+#[cfg(feature = "alloc")]
+type TypedConfigurationResult = AttributeReportingConfiguration;
+#[cfg(not(feature = "alloc"))]
+type TypedConfigurationResult =
+    Result<AttributeReportingConfiguration, crate::storage::CapacityError>;

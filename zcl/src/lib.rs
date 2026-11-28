@@ -25,8 +25,9 @@
 extern crate alloc;
 
 pub use self::attributes::{
-    Analog, AttributeReport, AttributeReportingStatus, ConfigurationResult, Discrete, InvalidType,
-    ParseAttributeError, Readable, Reportable, ReportingConfiguration, ReportingType, Writable,
+    Analog, AttributeReport, AttributeReportingStatus, ConfigurationError, ConfigurationResult,
+    Discrete, InvalidType, ParseAttributeError, Readable, Reportable, ReportingConfiguration,
+    ReportingType, Writable,
 };
 pub use self::clusters::general::{
     alarms, basic, device_temperature_configuration, groups, identify, level, on_off, ota_upgrade,

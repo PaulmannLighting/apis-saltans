@@ -11,12 +11,36 @@ use crate::storage::Records;
 const DIRECTION: Direction = Direction::ServerToClient;
 
 /// Configuration for an attribute report that the target device shall receive.
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(try_from = "ConfigurationFields")
+)]
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, ToLeStream)]
 pub struct AttributeReportingConfiguration {
     direction: u8,
     attribute_id: u16,
     timeout_period: u16,
+}
+
+#[cfg(feature = "serde")]
+#[derive(serde::Deserialize)]
+struct ConfigurationFields {
+    direction: u8,
+    attribute_id: u16,
+    timeout_period: u16,
+}
+
+#[cfg(feature = "serde")]
+impl TryFrom<ConfigurationFields> for AttributeReportingConfiguration {
+    type Error = &'static str;
+
+    fn try_from(fields: ConfigurationFields) -> Result<Self, Self::Error> {
+        if fields.direction != ReportingDirection::Receive as u8 {
+            return Err("expected Configure Reporting receive direction");
+        }
+        Ok(Self::new(fields.attribute_id, fields.timeout_period))
+    }
 }
 
 impl AttributeReportingConfiguration {

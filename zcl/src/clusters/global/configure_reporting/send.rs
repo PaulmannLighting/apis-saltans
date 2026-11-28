@@ -5,14 +5,18 @@ use zb_core::{Direction, TypeId};
 
 use super::record::{configuration_records, read_configuration_records};
 use super::{ConfigurationRecord, ReportingDirection, Response};
-use crate::attributes::{Analog, Discrete};
+use crate::attributes::{Analog, ConfigurationError, ConfigurationResult, Discrete};
 use crate::macros::zcl_command;
 use crate::storage::{Records, ReportableChange};
 
 const DIRECTION: Direction = Direction::ClientToServer;
 
 /// Configuration for an attribute that the target device shall report.
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(try_from = "ConfigurationFields")
+)]
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, ToLeStream)]
 pub struct AttributeReportingConfiguration {
     direction: u8,
@@ -23,57 +27,87 @@ pub struct AttributeReportingConfiguration {
     reportable_change: ReportableChange,
 }
 
+#[cfg(feature = "serde")]
+#[derive(serde::Deserialize)]
+struct ConfigurationFields {
+    direction: u8,
+    attribute_id: u16,
+    attribute_data_type: u8,
+    minimum_reporting_interval: u16,
+    maximum_reporting_interval: u16,
+    reportable_change: ReportableChange,
+}
+
+#[cfg(feature = "serde")]
+impl TryFrom<ConfigurationFields> for AttributeReportingConfiguration {
+    type Error = &'static str;
+
+    fn try_from(fields: ConfigurationFields) -> Result<Self, Self::Error> {
+        if fields.direction != ReportingDirection::Send as u8 {
+            return Err("expected Configure Reporting send direction");
+        }
+        if super::super::reportable_change_width(fields.attribute_data_type)
+            != Some(fields.reportable_change.len())
+        {
+            return Err("invalid Configure Reporting reportable change");
+        }
+        Ok(Self {
+            direction: fields.direction,
+            attribute_id: fields.attribute_id,
+            attribute_data_type: fields.attribute_data_type,
+            minimum_reporting_interval: fields.minimum_reporting_interval,
+            maximum_reporting_interval: fields.maximum_reporting_interval,
+            reportable_change: fields.reportable_change,
+        })
+    }
+}
+
 impl AttributeReportingConfiguration {
     /// Creates a reporting configuration for an analog attribute.
-    #[cfg_attr(feature = "alloc", must_use)]
-    #[cfg_attr(
-        feature = "alloc",
-        expect(
-            clippy::use_self,
-            reason = "the shared result alias is fallible without allocation"
-        )
-    )]
-    pub(crate) fn analog<T>(attribute_id: u16, analog: Analog<T>) -> crate::ConfigurationResult
+    pub(crate) fn analog<T>(attribute_id: u16, analog: Analog<T>) -> ConfigurationResult
     where
         T: TypeId + ToLeStream,
     {
+        let width = super::super::reportable_change_width(T::ID)
+            .filter(|width| *width != 0)
+            .ok_or(ConfigurationError::InvalidDatatype(T::ID))?;
+        let bytes = analog.reportable_change.to_le_stream().take(width + 1);
         #[cfg(feature = "alloc")]
-        let reportable_change = analog.reportable_change.to_le_stream().collect();
+        let reportable_change: ReportableChange = bytes.collect();
         #[cfg(not(feature = "alloc"))]
-        let reportable_change =
-            ReportableChange::try_from_iter(analog.reportable_change.to_le_stream())?;
-        let record = Self {
+        let reportable_change = ReportableChange::try_from_iter(bytes)?;
+        if reportable_change.len() != width {
+            return Err(ConfigurationError::InvalidChangeWidth { expected: width });
+        }
+        Ok(Self {
             direction: ReportingDirection::Send as u8,
             attribute_id,
             attribute_data_type: T::ID,
             minimum_reporting_interval: analog.minimum_reporting_interval,
             maximum_reporting_interval: analog.maximum_reporting_interval,
             reportable_change,
-        };
-        #[cfg(feature = "alloc")]
-        {
-            record
-        }
-        #[cfg(not(feature = "alloc"))]
-        {
-            Ok(record)
-        }
+        })
     }
 
     /// Creates a reporting configuration for a discrete attribute.
-    #[must_use]
-    pub(crate) const fn discrete<T>(attribute_id: u16, discrete: &Discrete<T>) -> Self
+    pub(crate) const fn discrete<T>(
+        attribute_id: u16,
+        discrete: &Discrete<T>,
+    ) -> ConfigurationResult
     where
         T: TypeId,
     {
-        Self {
+        if !matches!(super::super::reportable_change_width(T::ID), Some(0)) {
+            return Err(ConfigurationError::InvalidDatatype(T::ID));
+        }
+        Ok(Self {
             direction: ReportingDirection::Send as u8,
             attribute_id,
             attribute_data_type: T::ID,
             minimum_reporting_interval: discrete.minimum_reporting_interval,
             maximum_reporting_interval: discrete.maximum_reporting_interval,
             reportable_change: ReportableChange::new(),
-        }
+        })
     }
 }
 

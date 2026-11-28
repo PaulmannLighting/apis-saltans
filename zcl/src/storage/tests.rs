@@ -143,19 +143,28 @@ mod bounded {
     }
 
     #[test]
-    fn generic_analog_configuration_reports_overflow() {
-        assert!(
-            Analog::new(0, 1, ArbitraryBytes(REPORTABLE_CHANGE_CAPACITY))
-                .into_configuration(0)
-                .is_ok()
-        );
+    fn generic_analog_configuration_checks_width_and_capacity() {
+        use crate::ConfigurationError;
+
+        let short = Analog::new(0, 1, ArbitraryBytes(1)).into_configuration(0);
         assert_eq!(
-            Analog::new(0, 1, ArbitraryBytes(REPORTABLE_CHANGE_CAPACITY + 1))
-                .into_configuration(0)
-                .expect_err("overflow")
-                .capacity,
-            REPORTABLE_CHANGE_CAPACITY
+            short,
+            Err(ConfigurationError::InvalidChangeWidth { expected: 2 })
         );
+        let exact = Analog::new(0, 1, ArbitraryBytes(2)).into_configuration(0);
+        assert_eq!(exact.is_ok(), REPORTABLE_CHANGE_CAPACITY >= 2);
+        let long = Analog::new(0, 1, ArbitraryBytes(3)).into_configuration(0);
+        if REPORTABLE_CHANGE_CAPACITY < 3 {
+            assert!(matches!(
+                long,
+                Err(ConfigurationError::Capacity(error)) if error.capacity == REPORTABLE_CHANGE_CAPACITY
+            ));
+        } else {
+            assert_eq!(
+                long,
+                Err(ConfigurationError::InvalidChangeWidth { expected: 2 })
+            );
+        }
     }
 }
 

@@ -14,15 +14,44 @@ use zb_core::{IeeeAddress, TypeId};
 
 use super::{Analog, Discrete};
 use crate::global::configure_reporting::send::AttributeReportingConfiguration;
-#[cfg(not(feature = "alloc"))]
 use crate::storage::CapacityError;
 
-/// Result of constructing a reporting record; bounded mode can exhaust storage.
-#[cfg(feature = "alloc")]
-pub type ConfigurationResult = AttributeReportingConfiguration;
-/// Result of constructing a bounded reporting record.
-#[cfg(not(feature = "alloc"))]
-pub type ConfigurationResult = Result<AttributeReportingConfiguration, CapacityError>;
+/// Result of validating and constructing a reporting record.
+pub type ConfigurationResult = Result<AttributeReportingConfiguration, ConfigurationError>;
+
+/// Failure to construct a valid reporting record.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
+pub enum ConfigurationError {
+    /// The parameter kind disagrees with the ZCL datatype.
+    #[error("invalid reporting parameters for ZCL datatype {0:#04x}")]
+    InvalidDatatype(u8),
+
+    /// The encoded threshold disagrees with the datatype's width.
+    #[error("reportable change must contain {expected} bytes")]
+    InvalidChangeWidth {
+        /// Required number of threshold bytes.
+        expected: usize,
+    },
+
+    /// The reportable change exceeds the configured bounded capacity.
+    #[error(transparent)]
+    Capacity(#[from] CapacityError),
+}
+
+pub(crate) fn into_typed_configuration(
+    result: ConfigurationResult,
+) -> super::TypedConfigurationResult {
+    match result {
+        #[cfg(feature = "alloc")]
+        Ok(record) => record,
+        #[cfg(not(feature = "alloc"))]
+        Ok(record) => Ok(record),
+        #[cfg(not(feature = "alloc"))]
+        Err(ConfigurationError::Capacity(error)) => Err(error),
+        // The crate's generated configurations pair known datatypes and their wire codecs.
+        Err(error) => unreachable!("invalid typed reporting configuration: {error}"),
+    }
+}
 
 /// Reporting parameters associated with an attribute value type.
 ///
@@ -38,7 +67,8 @@ pub trait ReportingConfiguration {
     /// Build the record for the supplied attribute identifier.
     ///
     /// # Errors
-    /// Without `alloc`, returns a capacity error if the reportable change is too large.
+    /// Returns an error for an incompatible datatype or threshold width, or if
+    /// bounded storage cannot hold the threshold.
     fn into_configuration(self, attribute_id: u16) -> ConfigurationResult;
 }
 
@@ -56,15 +86,7 @@ where
     T: TypeId,
 {
     fn into_configuration(self, attribute_id: u16) -> ConfigurationResult {
-        let record = AttributeReportingConfiguration::discrete(attribute_id, &self);
-        #[cfg(feature = "alloc")]
-        {
-            record
-        }
-        #[cfg(not(feature = "alloc"))]
-        {
-            Ok(record)
-        }
+        AttributeReportingConfiguration::discrete(attribute_id, &self)
     }
 }
 

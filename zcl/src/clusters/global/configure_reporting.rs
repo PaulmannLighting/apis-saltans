@@ -260,6 +260,48 @@ mod tests {
         assert_eq!(Receive::from_le_stream(bytes.into_iter()), Some(command));
     }
     #[test]
+    fn reporting_parameters_reject_a_mismatched_datatype() {
+        use crate::{ConfigurationError, ReportingConfiguration};
+
+        assert_eq!(
+            Analog::new(0, 60, Bool::TRUE).into_configuration(SEND_ATTRIBUTE_ID),
+            Err(ConfigurationError::InvalidDatatype(Bool::ID))
+        );
+        assert_eq!(
+            Discrete::<Uint16>::new(0, 60).into_configuration(SEND_ATTRIBUTE_ID),
+            Err(ConfigurationError::InvalidDatatype(Uint16::ID))
+        );
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn serde_validates_record_direction_and_reportable_change() {
+        const RECEIVE: &str = r#"{"Receive":{"direction":1,"attribute_id":6,"timeout_period":60}}"#;
+        let record: ConfigurationRecord = serde_json::from_str(RECEIVE).unwrap();
+        assert_eq!(serde_json::to_string(&record).unwrap(), RECEIVE);
+        assert_eq!(record.to_le_stream().collect::<Vec<_>>(), [1, 6, 0, 60, 0]);
+        let wrong_direction = RECEIVE.replace(r#""direction":1"#, r#""direction":0"#);
+        assert!(serde_json::from_str::<ConfigurationRecord>(&wrong_direction).is_err());
+
+        const SEND: &str = r#"{"Send":{"direction":0,"attribute_id":6,"attribute_data_type":33,"minimum_reporting_interval":0,"maximum_reporting_interval":60,"reportable_change":[18,52]}}"#;
+        let record: ConfigurationRecord = serde_json::from_str(SEND).unwrap();
+        assert_eq!(serde_json::to_string(&record).unwrap(), SEND);
+        assert_eq!(
+            record.to_le_stream().collect::<Vec<_>>(),
+            [0, 6, 0, 33, 0, 0, 60, 0, 18, 52]
+        );
+        for invalid in [
+            SEND.replace(r#""direction":0"#, r#""direction":1"#),
+            SEND.replace("[18,52]", "[18]"),
+            SEND.replace("[18,52]", "[18,52,0]"),
+            SEND.replace(":33,", ":16,"),
+            SEND.replace(":33,", ":255,"),
+        ] {
+            assert!(serde_json::from_str::<ConfigurationRecord>(&invalid).is_err());
+        }
+    }
+
+    #[test]
     fn mixed_reporting_records_are_framed_by_record_direction() {
         const SEND_DISCRETE: [u8; 8] = [0, 1, 0, 0x10, 2, 0, 60, 0];
         const RECEIVE: [u8; 5] = [1, 2, 0, 120, 0];
