@@ -538,7 +538,10 @@ fn read_attributes_only_completes_for_an_ordered_prefix_of_requested_ids() {
             let (_, _, mut receiver) = transceiver
                 .responses
                 .registry()
-                .try_register_with_metadata(|_| Ok(key), expectation.with_request_records(request))
+                .try_register_with_metadata(
+                    |_| Ok(key),
+                    expectation.with_request_payload(request, key.cluster_id),
+                )
                 .unwrap();
 
             for invalid in [
@@ -560,6 +563,70 @@ fn read_attributes_only_completes_for_an_ordered_prefix_of_requested_ids() {
             ));
             assert!(transceiver.responses.registry().metadata(key).is_none());
         }
+    }
+}
+
+#[test]
+fn group_replies_only_complete_for_the_requested_group() {
+    use zb_core::GroupId;
+    use zb_core::types::Uint16;
+    use zb_zcl::groups::{AddGroup, GroupName, RemoveGroup, ViewGroup};
+
+    const GROUP_ID: u16 = 0x1234;
+    const OTHER_GROUP: u16 = 0x5678;
+    const GROUPS: u16 = ClusterId::Groups.as_u16();
+    const RESPONSE_CONTROL: u8 = 0x09;
+    const EMPTY_NAME: u8 = 0;
+
+    let group_id = GroupId::new(GROUP_ID).unwrap();
+    for (request, expectation) in [
+        (
+            UnsequencedFrame::from_command(AddGroup::new(group_id, GroupName::default())),
+            ResponseExpectation::for_request::<AddGroup>(),
+        ),
+        (
+            UnsequencedFrame::from_command(ViewGroup::new(Uint16::new(GROUP_ID))),
+            ResponseExpectation::for_request::<ViewGroup>(),
+        ),
+        (
+            UnsequencedFrame::from_command(RemoveGroup::new(group_id)),
+            ResponseExpectation::for_request::<RemoveGroup>(),
+        ),
+    ] {
+        let command_id = request.header().command_id();
+        let indication = |id: u16| {
+            let bytes = [
+                RESPONSE_CONTROL,
+                TRANSACTION_SEQUENCE,
+                command_id,
+                Status::Success as u8,
+            ]
+            .into_iter()
+            .chain(id.to_le_bytes())
+            .chain((command_id == ViewGroup::ID).then_some(EMPTY_NAME));
+            let (mut metadata, _) = subscribed_indication().into_parts();
+            metadata.cluster_id = GROUPS;
+            DataIndication::new(metadata, Frame::parse(GROUPS, bytes).unwrap())
+        };
+        let (mut transceiver, mut events) = unstarted_transceiver();
+        let good = indication(GROUP_ID);
+        let key = ZclKey::from_indication(&good).unwrap();
+        let (_, _, mut receiver) = transceiver
+            .responses
+            .registry()
+            .try_register_with_metadata(
+                |_| Ok(key),
+                expectation.with_request_payload(&request, GROUPS),
+            )
+            .unwrap();
+
+        transceiver.handle_message_received(indication(OTHER_GROUP));
+        assert!(matches!(receiver.try_recv(), Err(TryRecvError::Empty)));
+        assert!(matches!(events.try_recv(), Ok(Event::Zcl { .. })));
+
+        transceiver.handle_message_received(good);
+        assert!(matches!(receiver.try_recv(), Ok(Ok(Cluster::Groups(_)))));
+        assert!(transceiver.responses.registry().metadata(key).is_none());
     }
 }
 
@@ -599,7 +666,10 @@ fn reporting_configuration_only_completes_for_the_requested_records() {
         let (_, _, mut receiver) = transceiver
             .responses
             .registry()
-            .try_register_with_metadata(|_| Ok(key), expectation.with_request_records(&request))
+            .try_register_with_metadata(
+                |_| Ok(key),
+                expectation.with_request_payload(&request, key.cluster_id),
+            )
             .unwrap();
         for invalid in [
             &[RECEIVED, REPORTED][..],

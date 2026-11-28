@@ -103,7 +103,7 @@ impl Responses {
         request: DataRequest<UnsequencedFrame<Bytes>>,
         expected: ResponseExpectation,
     ) -> Result<ApsProtocolResponse<Cluster>, Error> {
-        let expected = expected.with_request_records(request.asdu());
+        let expected = expected.with_request_payload(request.asdu(), request.cluster_id());
         let (sequence_number, token, rx) = self.registry.try_register_with_metadata(
             |sequence| ZclKey::from_request(&request, sequence),
             expected,

@@ -4,11 +4,12 @@ use std::marker::PhantomData;
 
 use bytes::Bytes;
 use le_stream::FromLeStream;
-use zb_core::ExpectResponse;
+use zb_core::{Cluster as ClusterId, Direction, ExpectResponse};
 use zb_zcl::global::default_response::DefaultResponse;
 use zb_zcl::global::{read_attributes, read_attributes_structured, read_reporting_configuration};
 use zb_zcl::{
     Cluster, Command, Frame, Header, Scope, Status, UnsequencedFrame, ZclResponseType, global,
+    groups,
 };
 
 type ReportingRecordKey = (u8, u16);
@@ -20,15 +21,20 @@ type ReportingRecordKey = (u8, u16);
 #[derive(Debug)]
 pub struct ResponseExpectation {
     contract: Box<dyn ResponseContract>,
-    request_records: Option<RequestRecords>,
+    request_payload: Option<RequestPayload>,
 }
 
-/// Record identity needed to correlate selected global requests.
+/// Payload identity needed to correlate selected requests.
 #[derive(Debug)]
-enum RequestRecords {
+enum RequestPayload {
     ReadAttributes(Option<Box<[u16]>>),
 
     ReadReportingConfiguration(Vec<ReportingRecordKey>),
+
+    GroupId {
+        command_id: u8,
+        expected: Option<u16>,
+    },
 }
 
 /// Object-safe classification shared by typed and encoded response contracts.
@@ -93,7 +99,7 @@ impl ResponseExpectation {
                 response: PhantomData,
                 request_command_id: C::ID,
             }),
-            request_records: None,
+            request_payload: None,
         }
     }
 
@@ -109,38 +115,40 @@ impl ResponseExpectation {
                 response: PhantomData,
                 request_command_id: request.header().command_id(),
             }),
-            request_records: None,
+            request_payload: None,
         }
     }
 
-    /// Retain the record identifiers needed to match a global command's response.
-    pub(in crate::zcl) fn with_request_records(
+    /// Retain the payload identifiers needed to match a command's response.
+    pub(in crate::zcl) fn with_request_payload(
         mut self,
         request: &UnsequencedFrame<Bytes>,
+        cluster_id: u16,
     ) -> Self {
         let header = request.header();
-        if header.control().typ() != Ok(Scope::Global) {
-            return self;
-        }
         let bytes = request.payload().iter().copied();
         // Malformed raw requests can still receive a Default Response.
-        self.request_records = match header.command_id() {
-            read_attributes::Command::ID => Some(RequestRecords::ReadAttributes(
-                read_attributes::Command::from_le_stream(bytes)
-                    .map(|command| Box::from(command.attribute_ids())),
-            )),
-            read_attributes_structured::Command::ID => Some(RequestRecords::ReadAttributes(
-                read_attributes_structured::Command::from_le_stream(bytes).map(|command| {
-                    command
-                        .records()
-                        .iter()
-                        .map(read_attributes_structured::Record::attribute_id)
-                        .collect()
-                }),
-            )),
-            read_reporting_configuration::Command::ID => {
+        self.request_payload = match (header.control().typ(), header.command_id()) {
+            (Ok(Scope::Global), read_attributes::Command::ID) => {
+                Some(RequestPayload::ReadAttributes(
+                    read_attributes::Command::from_le_stream(bytes)
+                        .map(|command| Box::from(command.attribute_ids())),
+                ))
+            }
+            (Ok(Scope::Global), read_attributes_structured::Command::ID) => {
+                Some(RequestPayload::ReadAttributes(
+                    read_attributes_structured::Command::from_le_stream(bytes).map(|command| {
+                        command
+                            .records()
+                            .iter()
+                            .map(read_attributes_structured::Record::attribute_id)
+                            .collect()
+                    }),
+                ))
+            }
+            (Ok(Scope::Global), read_reporting_configuration::Command::ID) => {
                 let records = read_reporting_configuration::Command::from_le_stream(bytes);
-                Some(RequestRecords::ReadReportingConfiguration(
+                Some(RequestPayload::ReadReportingConfiguration(
                     records.map_or_else(Vec::new, |command| {
                         sorted_reporting_keys(
                             command
@@ -150,6 +158,21 @@ impl ResponseExpectation {
                         )
                     }),
                 ))
+            }
+            (
+                Ok(Scope::ClusterSpecific),
+                command_id @ (groups::AddGroup::ID
+                | groups::ViewGroup::ID
+                | groups::RemoveGroup::ID),
+            ) if cluster_id == ClusterId::Groups.as_u16()
+                && header.control().direction() == Direction::ClientToServer
+                && header.manufacturer_code().is_none() =>
+            {
+                // The reply echoes the raw ID even when the requested ID is invalid.
+                Some(RequestPayload::GroupId {
+                    command_id,
+                    expected: u16::from_le_stream(bytes),
+                })
             }
             _ => None,
         };
@@ -163,9 +186,9 @@ impl ResponseExpectation {
             return classification;
         }
 
-        let records_match = match (&self.request_records, frame.payload()) {
+        let payload_matches = match (&self.request_payload, frame.payload()) {
             (
-                Some(RequestRecords::ReadAttributes(expected)),
+                Some(RequestPayload::ReadAttributes(expected)),
                 Cluster::Global(global::Command::ReadAttributesResponse(response)),
             ) => expected.as_ref().is_some_and(|ids| {
                 // A peer may stop after any record if the next record cannot fit.
@@ -176,7 +199,7 @@ impl ResponseExpectation {
                     .eq(ids.iter().copied().take(response.records().len()))
             }),
             (
-                Some(RequestRecords::ReadReportingConfiguration(expected)),
+                Some(RequestPayload::ReadReportingConfiguration(expected)),
                 Cluster::Global(global::Command::ReadReportingConfigurationResponse(response)),
             ) => {
                 response.records().len() == expected.len()
@@ -187,9 +210,27 @@ impl ResponseExpectation {
                             .map(|record| (record.direction(), record.attribute_id())),
                     ) == *expected
             }
+            (
+                Some(RequestPayload::GroupId {
+                    command_id,
+                    expected,
+                }),
+                Cluster::Groups(reply),
+            ) => match (*command_id, reply) {
+                (groups::AddGroup::ID, groups::Command::AddGroupResponse(reply)) => {
+                    *expected == Some(reply.group_id().into_inner())
+                }
+                (groups::ViewGroup::ID, groups::Command::ViewGroupResponse(reply)) => {
+                    *expected == Some(reply.group_id().into_inner())
+                }
+                (groups::RemoveGroup::ID, groups::Command::RemoveGroupResponse(reply)) => {
+                    *expected == Some(reply.group_id().into_inner())
+                }
+                _ => true,
+            },
             _ => true,
         };
-        if records_match {
+        if payload_matches {
             ResponseMatch::Expected
         } else {
             ResponseMatch::Unrelated
@@ -412,7 +453,7 @@ mod tests {
                 .map_payload(|_| Bytes::from_static(WRITE_SELECTOR)),
         ] {
             let expectation = ResponseExpectation::for_encoded::<ReadOrDefault>(&request)
-                .with_request_records(&request);
+                .with_request_payload(&request, CLUSTER_ID);
             let reply = Frame::parse(CLUSTER_ID, EMPTY_REPLY.into_iter()).unwrap();
             assert_eq!(expectation.classify(&reply), ResponseMatch::Unrelated);
             let default = Frame::parse(
@@ -442,11 +483,61 @@ mod tests {
 
         let request = encoded_request(REQUEST_ID);
         let expectation = ResponseExpectation::for_encoded::<MaybeDefault<Response>>(&request)
-            .with_request_records(&request);
+            .with_request_payload(&request, CLUSTER_ID);
         let reply = Frame::parse(CLUSTER_ID, STATUS_REPLY.into_iter()).unwrap();
         assert_eq!(expectation.classify(&reply), ResponseMatch::Unrelated);
         let default = Frame::parse(CLUSTER_ID, DEFAULT_REPLY.into_iter()).unwrap();
         assert_eq!(expectation.classify(&default), ResponseMatch::Expected);
+    }
+
+    #[test]
+    fn encoded_group_error_matches_the_raw_group_id() {
+        use zb_core::Cluster as ClusterId;
+        use zb_zcl::groups::{AddGroup, AddGroupResponse};
+
+        const GROUPS: u16 = ClusterId::Groups.as_u16();
+        const RAW_PAYLOAD: &[u8] = &[0xf8, 0xff, 1, 0xe9];
+        const REPLY_CONTROL: u8 = 0x09;
+        const DEFAULT_CONTROL: u8 = 0x18;
+        const STATUS: u8 = Status::InvalidValue as u8;
+        let request = UnsequencedFrame::new(
+            UnsequencedHeader::new(
+                Scope::ClusterSpecific,
+                Direction::ClientToServer,
+                false,
+                None,
+                AddGroup::ID,
+            ),
+            Bytes::from_static(RAW_PAYLOAD),
+        );
+        let expected = ResponseExpectation::for_encoded::<MaybeDefault<AddGroupResponse>>(&request)
+            .with_request_payload(&request, GROUPS);
+        for (id, result) in [
+            ([0xf8, 0xff], ResponseMatch::Expected),
+            ([0xf7, 0xff], ResponseMatch::Unrelated),
+        ] {
+            let reply = Frame::parse(
+                GROUPS,
+                [REPLY_CONTROL, SEQUENCE, AddGroupResponse::ID, STATUS]
+                    .into_iter()
+                    .chain(id),
+            )
+            .unwrap();
+            assert_eq!(expected.classify(&reply), result);
+        }
+        let default = Frame::parse(
+            GROUPS,
+            [
+                DEFAULT_CONTROL,
+                SEQUENCE,
+                DefaultResponse::ID,
+                AddGroup::ID,
+                STATUS,
+            ]
+            .into_iter(),
+        )
+        .unwrap();
+        assert_eq!(expected.classify(&default), ResponseMatch::Expected);
     }
 
     #[test]
