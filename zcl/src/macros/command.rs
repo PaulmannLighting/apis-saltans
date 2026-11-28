@@ -27,6 +27,7 @@
 /// `impl` section can contain custom inherent or trait implementations for the
 /// type. The `response` type defines all accepted response forms: a concrete response,
 /// [`crate::global::default_response::DefaultResponse`], or [`crate::MaybeDefault<T>`].
+/// Global requests with a single required record list declare it with `non_empty_records`.
 /// Acceptance is independent of the outgoing `disable_default_response` flag:
 ///
 /// ```ignore
@@ -63,6 +64,67 @@
 /// }
 /// ```
 macro_rules! zcl_command {
+    (
+        $(#[$attr:meta])*
+        $command:ident {
+            Global;
+            command_id: $command_id:expr;
+            direction: $direction:expr;
+            parse_direction: $parse_direction:expr;
+            response: $response:ty;
+            => $try_module:ident::$try_variant_or_module:ident $(::$try_variant:ident)?;
+            non_empty_records {
+                $field:ident: $list:ty $(,)?
+            }
+            $(getters { $($getter:item)* })?
+        }
+    ) => {
+        $crate::macros::zcl_command! {
+            $(#[$attr])*
+            $command {
+                Global;
+                command_id: $command_id;
+                direction: $direction;
+                parse_direction: $parse_direction;
+                response: $response;
+                => $try_module::$try_variant_or_module $(::$try_variant)?;
+                fields {
+                    #[cfg_attr(feature = "serde", serde(deserialize_with = "crate::storage::deserialize_non_empty_records"))]
+                    $field: $list,
+                }
+
+                constructor {
+                    /// Creates a request with at least one attribute record.
+                    ///
+                    /// # Panics
+                    /// Panics if the list is empty. Use [`Self::try_new`] for untrusted input.
+                    #[must_use]
+                    pub const fn new($field: $list) -> Self {
+                        assert!(!$field.is_empty(), "a ZCL attribute request needs records");
+                        Self { $field }
+                    }
+
+                    /// Creates a request, returning `None` for an empty list.
+                    #[must_use]
+                    pub fn try_new($field: $list) -> Option<Self> {
+                        (!$field.is_empty()).then_some(Self { $field })
+                    }
+                }
+
+                $(getters { $($getter)* })?
+
+                from_le_stream {
+                    fn from_le_stream<I>(bytes: I) -> Option<Self>
+                    where
+                        I: Iterator<Item = u8>,
+                    {
+                        let records = <$list as ::le_stream::FromLeStream>::from_le_stream(bytes)?;
+                        Self::try_new(records)
+                    }
+                }
+            }
+        }
+    };
     (
         $(#[$attr:meta])*
         $command:ident {

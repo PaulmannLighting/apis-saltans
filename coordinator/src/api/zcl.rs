@@ -481,12 +481,14 @@ mod tests {
         use crate::zcl::{Message, ResponseMatch};
 
         const CHANNEL_CAPACITY: usize = 1;
+        const ON_OFF_ATTRIBUTE: u16 = 0;
         const FAILURE_RESPONSE: [u8; 5] = [0x18, 0x07, 0x0b, 0x00, 0x01];
         for disabled in [false, true] {
             let (sender, mut messages) = tokio::sync::mpsc::channel(CHANNEL_CAPACITY);
-            let frame =
-                UnsequencedFrame::from_command(read_attributes::Command::new(Box::default()))
-                    .with_disable_default_response(disabled);
+            let frame = UnsequencedFrame::from_command(read_attributes::Command::new(Box::new([
+                ON_OFF_ATTRIBUTE,
+            ])))
+            .with_disable_default_response(disabled);
             let request = request_with_ids(
                 destination(),
                 source_endpoint(),
@@ -614,7 +616,8 @@ mod tests {
         const PROFILE: u16 = 0x0104;
         const CLUSTER: u16 = 0x0006;
         const MANUFACTURER: u16 = 0x1234;
-        let command = read_attributes::Command::new(Box::default());
+        const ON_OFF_ATTRIBUTE: u16 = 0;
+        let command = read_attributes::Command::new(Box::new([ON_OFF_ATTRIBUTE]));
         let original = DataRequest::new(
             RequestParameters {
                 destination: destination(),

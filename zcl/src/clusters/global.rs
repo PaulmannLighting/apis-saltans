@@ -74,10 +74,74 @@ pub(crate) const fn reportable_change_width(datatype: u8) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
+    use alloc::boxed::Box;
+
     use le_stream::FromLeStream;
     use zb_core::types::Type;
 
+    use super::{
+        read_attributes, read_attributes_structured, write_attributes,
+        write_attributes_no_response, write_attributes_structured, write_attributes_undivided,
+    };
     use crate::{Cluster, Frame};
+
+    #[test]
+    fn attribute_requests_require_at_least_one_record() {
+        use crate::Command;
+
+        const CLUSTER: u16 = 0x0006;
+        const REQUESTS: [u8; 6] = [
+            read_attributes::Command::ID,
+            write_attributes::Command::ID,
+            write_attributes_undivided::Command::ID,
+            write_attributes_no_response::Command::ID,
+            read_attributes_structured::Command::ID,
+            write_attributes_structured::Command::ID,
+        ];
+        for command_id in REQUESTS {
+            for control in [0x00, 0x08] {
+                assert!(Frame::parse(CLUSTER, [control, 0x42, command_id].into_iter()).is_err());
+            }
+        }
+        assert!(read_attributes::Command::try_new(Box::default()).is_none());
+        assert!(write_attributes::Command::try_new(Box::default()).is_none());
+        assert!(write_attributes_undivided::Command::try_new(Box::default()).is_none());
+        assert!(write_attributes_no_response::Command::try_new(Box::default()).is_none());
+        assert!(read_attributes_structured::Command::try_new(Box::default()).is_none());
+        assert!(write_attributes_structured::Command::try_new(Box::default()).is_none());
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn serde_attribute_requests_require_records_and_keep_the_existing_fields() {
+        use serde_json::{Value, json};
+
+        fn check<T>(empty: &Value, valid: &Value)
+        where
+            T: serde::Serialize + serde::de::DeserializeOwned,
+        {
+            assert!(serde_json::from_value::<T>(empty.clone()).is_err());
+            let command = serde_json::from_value::<T>(valid.clone()).unwrap();
+            assert_eq!(&serde_json::to_value(command).unwrap(), valid);
+        }
+
+        let empty = json!({"records": []});
+        let write = json!({"records": [{"id": 4660, "typ": "NoData"}]});
+        let selector = json!({"operation": 0, "indexes": []});
+        let structured_read = json!({"records": [{"attribute_id": 4660, "selector": selector}]});
+        let structured_write =
+            json!({"records": [{"attribute_id": 4660, "selector": selector, "data": "NoData"}]});
+
+        check::<read_attributes::Command>(
+            &json!({"attribute_ids": []}),
+            &json!({"attribute_ids": [4660]}),
+        );
+        check::<write_attributes::Command>(&empty, &write);
+        check::<write_attributes_undivided::Command>(&empty, &write);
+        check::<write_attributes_no_response::Command>(&empty, &write);
+        check::<read_attributes_structured::Command>(&empty, &structured_read);
+        check::<write_attributes_structured::Command>(&empty, &structured_write);
+    }
 
     #[test]
     fn foundation_commands_reject_unknown_attribute_values() {

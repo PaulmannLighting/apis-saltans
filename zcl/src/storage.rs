@@ -45,6 +45,20 @@ pub(crate) fn unpack<T>(value: Owned<T>) -> T {
     *value
 }
 
+#[cfg(feature = "serde")]
+pub(crate) fn deserialize_non_empty_records<'de, D, T>(
+    deserializer: D,
+) -> Result<Records<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    let records: Records<T> = serde::Deserialize::deserialize(deserializer)?;
+    (!records.is_empty())
+        .then_some(records)
+        .ok_or_else(|| serde::de::Error::custom("a ZCL attribute request needs records"))
+}
+
 #[cfg(test)]
 pub(crate) fn test_records<T, I>(items: I) -> Records<T>
 where

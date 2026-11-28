@@ -17,7 +17,7 @@ zcl_command! {
         parse_direction: crate::ParseDirection::Both;
         response: Response;
         => crate::global::WriteAttributesNoResponse;
-        fields {
+        non_empty_records {
             records: Records<Record>,
         }
     }

@@ -18,7 +18,7 @@ zcl_command! {
         parse_direction: crate::ParseDirection::Both;
         response: Response;
         => crate::global::ReadAttributesStructured;
-        fields {
+        non_empty_records {
             records: Records<Record>,
         }
 
