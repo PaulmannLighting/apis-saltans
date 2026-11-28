@@ -389,6 +389,9 @@ ZCL registration carries an erased `ResponseExpectation` owning a `Box<dyn Respo
 The private, object-safe trait classifies frames by reference and requires `Debug + Send + Sync`.
 `ResponseTypeContract<T>` holds the request's command ID alongside a response type
 marker. Both typed and encoded request constructors use this same adapter.
+For Read Reporting Configuration, registration also retains the requested direction and attribute
+ID pairs. The response must contain the same pairs with the same multiplicities. A reply with
+missing or unrelated records follows normal unmatched-frame routing and leaves the request pending.
 `ZclResponseType` supplies the scope/ID predicate and is defined in the ZCL crate, re-exported by
 the coordinator. Core's `ExpectResponse<Cluster>` supplies the complete response type. Commands
 select a specific response, `DefaultResponse`, or `MaybeDefault<T>` through `zcl_command!` or a

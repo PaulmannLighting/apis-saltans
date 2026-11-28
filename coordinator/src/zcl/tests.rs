@@ -486,6 +486,66 @@ fn unrelated_reports_preserve_pending_responses_and_reach_normal_routing() {
 }
 
 #[test]
+fn reporting_configuration_only_completes_for_the_requested_records() {
+    use zb_zcl::global::read_reporting_configuration::{Command, Record, Response};
+
+    const HEADER: [u8; 3] = [0x18, TRANSACTION_SEQUENCE, 0x09];
+    const REPORTED: [u8; 4] = [0x86, 0, 0x34, 0x12];
+    const RECEIVED: [u8; 4] = [0x86, 1, 0x34, 0x12];
+    const OTHER_ID: [u8; 4] = [0x86, 1, 0x78, 0x56];
+
+    let request = UnsequencedFrame::from_command(Command::new(
+        [
+            Record::new(0, 0x1234),
+            Record::new(1, 0x1234),
+            Record::new(0, 0x1234),
+        ]
+        .into_iter()
+        .collect(),
+    ));
+    let indication = |records: &[[u8; 4]]| {
+        let bytes: Vec<_> = HEADER
+            .into_iter()
+            .chain(records.iter().flatten().copied())
+            .collect();
+        incoming_frame(&bytes)
+    };
+
+    for expectation in [
+        ResponseExpectation::for_request::<Command>(),
+        ResponseExpectation::for_encoded::<Response>(&request),
+    ] {
+        let (mut transceiver, mut events) = unstarted_transceiver();
+        let good = indication(&[RECEIVED, REPORTED, REPORTED]);
+        let key = ZclKey::from_indication(&good).unwrap();
+        let (_, _, mut receiver) = transceiver
+            .responses
+            .registry()
+            .try_register_with_metadata(|_| Ok(key), expectation.with_request_records(&request))
+            .unwrap();
+        for invalid in [
+            &[RECEIVED, REPORTED][..],
+            &[RECEIVED, REPORTED, REPORTED, REPORTED],
+            &[OTHER_ID, REPORTED, REPORTED],
+            &[RECEIVED, RECEIVED, REPORTED],
+        ] {
+            transceiver.handle_message_received(indication(invalid));
+            assert!(matches!(receiver.try_recv(), Err(TryRecvError::Empty)));
+            assert!(transceiver.responses.registry().metadata(key).is_some());
+            assert!(matches!(events.try_recv(), Ok(Event::Zcl { .. })));
+        }
+        transceiver.handle_message_received(good);
+        assert!(matches!(
+            receiver.try_recv(),
+            Ok(Ok(Cluster::Global(
+                zb_zcl::global::Command::ReadReportingConfigurationResponse(_)
+            )))
+        ));
+        assert!(transceiver.responses.registry().metadata(key).is_none());
+    }
+}
+
+#[test]
 fn unrelated_reports_do_not_release_cancelled_or_timed_out_transactions() {
     Builder::new_current_thread()
         .build()
