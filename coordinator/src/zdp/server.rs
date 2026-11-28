@@ -282,8 +282,12 @@ impl Server {
             return;
         }
         if enhanced {
-            let response =
-                MgmtNwkEnhancedUpdateNotify::new(status, channels, total, failures, energies);
+            let Ok(response) =
+                MgmtNwkEnhancedUpdateNotify::try_new(status, channels, total, failures, energies)
+            else {
+                error!("Invalid Enhanced Network Update scan report for {source:?}");
+                return;
+            };
             self.respond_to_source(
                 source,
                 sequence,
@@ -292,7 +296,12 @@ impl Server {
             )
             .await;
         } else {
-            let response = MgmtNwkUpdateNotify::new(status, channels, total, failures, energies);
+            let Ok(response) =
+                MgmtNwkUpdateNotify::try_new(status, channels, total, failures, energies)
+            else {
+                error!("Invalid Network Update scan report for {source:?}");
+                return;
+            };
             self.respond_to_source(source, sequence, response, MgmtNwkUpdateNotify::NAME)
                 .await;
         }

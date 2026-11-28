@@ -26,6 +26,7 @@ pub use self::mgmt_permit_joining_req::{MgmtPermitJoiningReq, PermitDuration};
 pub use self::mgmt_permit_joining_rsp::MgmtPermitJoiningRsp;
 pub use self::mgmt_rtg_req::MgmtRtgReq;
 pub use self::mgmt_rtg_rsp::{MgmtRtgRsp, MgmtRtgRspPayload};
+pub use self::notify_energy::EnergyValueCountMismatch;
 
 mod mgmt_bind_req;
 mod mgmt_bind_rsp;
@@ -46,6 +47,7 @@ mod mgmt_permit_joining_req;
 mod mgmt_permit_joining_rsp;
 mod mgmt_rtg_req;
 mod mgmt_rtg_rsp;
+mod notify_energy;
 mod table;
 #[cfg(test)]
 mod table_tests;

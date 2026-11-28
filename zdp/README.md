@@ -179,6 +179,10 @@ bytes can describe either an explicit zero mask or a complete extension list, th
 uses the explicit mask. `MgmtNwkEnhancedUpdateReq::decode_with_mask_policy` reports this overlap
 and accepts an omitted-mask policy for peers known to use that layout.
 
+Solicited Network Update Notify decoders require one energy value per scanned-channel bit.
+Use `try_new` for checked construction of either notification, or `validate` to check an
+existing value built with `new`.
+
 Core's `ByteSizedVec` fields still hold up to 255 elements. Management binding,
 LQI, and routing responses expose `table_entries()`, `start_index()`,
 `list_count()`, and `list_bytes()`. The decoder checks that the page contains
