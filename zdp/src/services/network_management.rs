@@ -20,7 +20,7 @@ pub use self::mgmt_nwk_ieee_joining_list_rsp::{
 pub use self::mgmt_nwk_unsolicited_enhanced_update_notify::MgmtNwkUnsolicitedEnhancedUpdateNotify;
 pub use self::mgmt_nwk_update_notify::MgmtNwkUpdateNotify;
 pub use self::mgmt_nwk_update_req::{MgmtNwkUpdateReq, ScanDuration};
-pub use self::mgmt_permit_joining_req::MgmtPermitJoiningReq;
+pub use self::mgmt_permit_joining_req::{MgmtPermitJoiningReq, PermitDuration};
 pub use self::mgmt_permit_joining_rsp::MgmtPermitJoiningRsp;
 pub use self::mgmt_rtg_req::MgmtRtgReq;
 pub use self::mgmt_rtg_rsp::{MgmtRtgRsp, MgmtRtgRspPayload};
