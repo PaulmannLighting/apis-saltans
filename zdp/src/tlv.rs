@@ -11,7 +11,6 @@ use crate::storage::Tlvs;
 
 const FIRST_GLOBAL_TAG: u8 = 64;
 const LAST_SUPPORTED_GLOBAL_TAG: u8 = 76;
-const BDB_ENCAPSULATION_TAG: u8 = 74;
 const TAGS_PER_BITSET_WORD: usize = u32::BITS as usize;
 const TAG_BITSET_WORDS: usize = (u8::MAX as usize + 1) / TAGS_PER_BITSET_WORD;
 const EUI64_BYTES: usize = 8;
@@ -172,9 +171,11 @@ where
         seen.insert(tag).ok()?;
 
         let tlv = match tag {
-            FIRST_GLOBAL_TAG..=LAST_SUPPORTED_GLOBAL_TAG if tag != BDB_ENCAPSULATION_TAG => {
-                Tlv::Global(Global::try_from(envelope).ok()?)
-            }
+            FIRST_GLOBAL_TAG..=LAST_SUPPORTED_GLOBAL_TAG => match Global::try_from(envelope) {
+                Ok(global) => Tlv::Global(global),
+                Err(_) if Global::is_encapsulation_tag(tag) => continue,
+                Err(_) => return None,
+            },
             local if local < FIRST_GLOBAL_TAG && knows_local(local) => {
                 Tlv::Local(L::try_from(envelope).ok()?)
             }
@@ -319,6 +320,17 @@ mod tests {
 
         let vendor = Tlv::from_le_stream([64, 1, 0x34, 0x12].into_iter()).unwrap();
         assert!(CommandTlvs::<0x0041>::try_from_iter([vendor.clone(), vendor]).is_ok());
+    }
+
+    #[test]
+    fn malformed_encapsulation_is_discarded_and_bdb_is_preserved() {
+        use crate::MgmtPermitJoiningReq;
+
+        let bdb = [74, 2, 1, 0, 0xab];
+        let wire = [0xfe, 1, 73, 2, 74, 0, 0].into_iter().chain(bdb);
+        let parsed = MgmtPermitJoiningReq::from_le_stream(wire).unwrap();
+        assert_eq!(parsed.tlv_data().len(), 1);
+        assert!(parsed.to_le_stream().eq([0xfe, 1].into_iter().chain(bdb)));
     }
 
     #[test]

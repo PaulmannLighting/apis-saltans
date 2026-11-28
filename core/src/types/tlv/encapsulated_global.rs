@@ -70,37 +70,37 @@ impl TryFrom<General> for EncapsulatedGlobal {
                 .map(Self::ManufacturerSpecific)
                 .ok_or(typ),
             SupportedKeyNegotiation::TAG => {
-                SupportedKeyNegotiation::from_le_stream(payload.to_le_stream())
+                SupportedKeyNegotiation::from_le_stream(payload.into_iter())
                     .map(Self::SupportedKeyNegotiationMethods)
                     .ok_or(typ)
             }
-            PanIdConflictReport::TAG => PanIdConflictReport::from_le_stream(payload.to_le_stream())
+            PanIdConflictReport::TAG => PanIdConflictReport::from_le_stream(payload.into_iter())
                 .map(Self::PanIdConflictReport)
                 .ok_or(typ),
-            NextPanIdChange::TAG => NextPanIdChange::from_le_stream(payload.to_le_stream())
+            NextPanIdChange::TAG => NextPanIdChange::from_le_stream(payload.into_iter())
                 .map(Self::NextPanIdChange)
                 .ok_or(typ),
-            NextChannelChange::TAG => NextChannelChange::from_le_stream(payload.to_le_stream())
+            NextChannelChange::TAG => NextChannelChange::from_le_stream(payload.into_iter())
                 .map(Self::NextChannelChange)
                 .ok_or(typ),
-            SymmetricPassphrase::TAG => SymmetricPassphrase::from_le_stream(payload.to_le_stream())
+            SymmetricPassphrase::TAG => SymmetricPassphrase::from_le_stream(payload.into_iter())
                 .map(Self::SymmetricPassphrase)
                 .ok_or(typ),
-            RouterInformation::TAG => RouterInformation::from_le_stream(payload.to_le_stream())
+            RouterInformation::TAG => RouterInformation::from_le_stream(payload.into_iter())
                 .map(Self::RouterInformation)
                 .ok_or(typ),
             FragmentationParameters::TAG => {
-                FragmentationParameters::from_le_stream(payload.to_le_stream())
+                FragmentationParameters::from_le_stream(payload.into_iter())
                     .map(Self::FragmentationParameters)
                     .ok_or(typ)
             }
             ConfigurationParameters::TAG => {
-                ConfigurationParameters::from_le_stream(payload.to_le_stream())
+                ConfigurationParameters::from_le_stream(payload.into_iter())
                     .map(Self::ConfigurationParameters)
                     .ok_or(typ)
             }
             DeviceCapabilityExtension::TAG => {
-                DeviceCapabilityExtension::from_le_stream(payload.to_le_stream())
+                DeviceCapabilityExtension::from_le_stream(payload.into_iter())
                     .map(Self::DeviceCapabilityExtension)
                     .ok_or(typ)
             }

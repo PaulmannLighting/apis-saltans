@@ -1,5 +1,6 @@
 use le_stream::{FromLeStream, ToLeStream};
 
+pub use self::bdb_encapsulation::BdbEncapsulation;
 pub use self::beacon_appendix_encapsulation::BeaconAppendixEncapsulation;
 pub use self::configuration_parameters::ConfigurationParameters;
 pub use self::device_capability_extension::DeviceCapabilityExtension;
@@ -14,8 +15,10 @@ pub use self::supported_key_negotiation::{
     KeyNegotiationProtocols, PreSharedSecrets, SupportedKeyNegotiation,
 };
 pub use self::symmetric_passphrase::SymmetricPassphrase;
-use super::{General, Payload, Tag};
+use super::encapsulation::Encapsulation;
+use super::{General, Tag};
 
+mod bdb_encapsulation;
 mod beacon_appendix_encapsulation;
 mod configuration_parameters;
 mod device_capability_extension;
@@ -63,7 +66,7 @@ pub enum Global {
     BeaconAppendixEncapsulation(BeaconAppendixEncapsulation),
 
     /// BDB Encapsulation TLV.
-    BdbEncapsulation,
+    BdbEncapsulation(BdbEncapsulation),
 
     /// Configuration Parameters TLV.
     ConfigurationParameters(ConfigurationParameters),
@@ -73,6 +76,15 @@ pub enum Global {
 }
 
 impl Global {
+    /// Return whether the global tag encloses a TLV list.
+    #[must_use]
+    pub const fn is_encapsulation_tag(tag: u8) -> bool {
+        matches!(
+            tag,
+            JoinerEncapsulation::TAG | BeaconAppendixEncapsulation::TAG | BdbEncapsulation::TAG
+        )
+    }
+
     /// Return the tag ID of the global TLV.
     #[must_use]
     pub const fn tag(&self) -> u8 {
@@ -87,7 +99,7 @@ impl Global {
             Self::FragmentationParameters(_) => FragmentationParameters::TAG,
             Self::JoinerEncapsulation(_) => JoinerEncapsulation::TAG,
             Self::BeaconAppendixEncapsulation(_) => BeaconAppendixEncapsulation::TAG,
-            Self::BdbEncapsulation => 74,
+            Self::BdbEncapsulation(_) => BdbEncapsulation::TAG,
             Self::ConfigurationParameters(_) => ConfigurationParameters::TAG,
             Self::DeviceCapabilityExtension(_) => DeviceCapabilityExtension::TAG,
         }
@@ -107,7 +119,7 @@ impl From<Global> for General {
             Global::FragmentationParameters(value) => Self::serialize(value),
             Global::JoinerEncapsulation(value) => Self::from(value),
             Global::BeaconAppendixEncapsulation(value) => Self::from(value),
-            Global::BdbEncapsulation => Self::new(74, Payload::new()),
+            Global::BdbEncapsulation(value) => Self::from(value),
             Global::ConfigurationParameters(value) => Self::serialize(value),
             Global::DeviceCapabilityExtension(value) => Self::serialize(value),
         }
@@ -149,13 +161,18 @@ impl TryFrom<General> for Global {
                     .map(Self::FragmentationParameters)
                     .ok_or(typ)
             }
-            JoinerEncapsulation::TAG => Ok(Self::JoinerEncapsulation(JoinerEncapsulation::from(
-                payload,
-            ))),
-            BeaconAppendixEncapsulation::TAG => Ok(Self::BeaconAppendixEncapsulation(
-                BeaconAppendixEncapsulation::from(payload),
-            )),
-            // TODO: Define BdbEncapsulation parsing when its structure is known.
+            JoinerEncapsulation::TAG => Encapsulation::from_payload(payload)
+                .map(JoinerEncapsulation::from)
+                .map(Self::JoinerEncapsulation)
+                .ok_or(typ),
+            BeaconAppendixEncapsulation::TAG => Encapsulation::from_payload(payload)
+                .map(BeaconAppendixEncapsulation::from)
+                .map(Self::BeaconAppendixEncapsulation)
+                .ok_or(typ),
+            BdbEncapsulation::TAG => Encapsulation::from_payload(payload)
+                .map(BdbEncapsulation::from)
+                .map(Self::BdbEncapsulation)
+                .ok_or(typ),
             ConfigurationParameters::TAG => {
                 ConfigurationParameters::from_le_stream(payload.into_iter())
                     .map(Self::ConfigurationParameters)
