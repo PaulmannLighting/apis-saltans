@@ -22,7 +22,7 @@ pub use self::network_management::{
     MgmtNwkIeeeJoiningListRspEntries, MgmtNwkIeeeJoiningListRspPayload,
     MgmtNwkUnsolicitedEnhancedUpdateNotify, MgmtNwkUpdateNotify, MgmtNwkUpdateReq,
     MgmtPermitJoiningReq, MgmtPermitJoiningRsp, MgmtRtgReq, MgmtRtgRsp, MgmtRtgRspPayload,
-    NetworkManagement, PermitDuration, ScanDuration,
+    NetworkManagement, PermitDuration, ReservedScanDuration, ScanDuration,
 };
 pub use self::security::{
     Security, SecurityChallengeReq, SecurityChallengeRsp, SecurityDecommissionReq,

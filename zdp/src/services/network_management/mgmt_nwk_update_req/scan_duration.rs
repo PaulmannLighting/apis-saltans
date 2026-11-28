@@ -1,61 +1,67 @@
 use core::fmt::{Display, Formatter};
-use core::iter::Chain;
+use core::iter::{Chain, Take};
 
 use le_stream::{FromLeStream, ToLeStream};
-use repr_discriminant::ReprDiscriminant;
 
+const FIRST_RESERVED: u8 = 0x06;
 const CHANNEL_CHANGE: u8 = 0xfe;
 const ATTRIBUTE_CHANGE: u8 = 0xff;
 const MAX_SCAN_COUNT: u8 = 1;
 const SCAN_HEADER_LENGTH: usize = 2;
 
+/// A reserved scan-duration byte retained from an incoming network update.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub struct ReservedScanDuration(u8);
+
 /// Scan Duration enumeration.
 ///
 /// For `Zero` to `Five`, the duration is calculated as `<const> * (2^n)` symbols.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, ReprDiscriminant)]
-#[repr(u8)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum ScanDuration {
     /// Scan duration of `<const> * (2^0)` symbols.
     Zero {
         /// Perform an energy scan if `true`.
         energy_scan: bool,
-    } = 0x00,
+    },
 
     /// Scan duration of `<const> * (2^1)` symbols.
     One {
         /// Perform an energy scan if `true`.
         energy_scan: bool,
-    } = 0x01,
+    },
 
     /// Scan duration of `<const> * (2^2)` symbols.
     Two {
         /// Perform an energy scan if `true`.
         energy_scan: bool,
-    } = 0x02,
+    },
 
     /// Scan duration of `<const> * (2^3)` symbols.
     Three {
         /// Perform an energy scan if `true`.
         energy_scan: bool,
-    } = 0x03,
+    },
 
     /// Scan duration of `<const> * (2^4)` symbols.
     Four {
         /// Perform an energy scan if `true`.
         energy_scan: bool,
-    } = 0x04,
+    },
 
     /// Scan duration of `<const> * (2^5)` symbols.
     Five {
         /// Perform an energy scan if `true`.
         energy_scan: bool,
-    } = 0x05,
+    },
+
+    /// A reserved duration retained for the receiver to report `INV_REQUESTTYPE`.
+    Reserved(ReservedScanDuration),
 
     /// Channel change request.
     ChannelChange {
         /// Network update ID.
         nwk_update_id: u8,
-    } = CHANNEL_CHANGE,
+    },
 
     /// `aps_channel_mask_list` and `nwk_manager_addr` attribute change request.
     AttributeChange {
@@ -63,16 +69,32 @@ pub enum ScanDuration {
         nwk_update_id: u8,
         /// Network manager address.
         nwk_manager_addr: u16,
-    } = ATTRIBUTE_CHANGE,
+    },
 }
 
 impl ScanDuration {
+    /// Return the duration byte used on the wire.
+    #[must_use]
+    pub const fn discriminant(self) -> u8 {
+        match self {
+            Self::Zero { .. } => 0x00,
+            Self::One { .. } => 0x01,
+            Self::Two { .. } => 0x02,
+            Self::Three { .. } => 0x03,
+            Self::Four { .. } => 0x04,
+            Self::Five { .. } => 0x05,
+            Self::Reserved(ReservedScanDuration(value)) => value,
+            Self::ChannelChange { .. } => CHANNEL_CHANGE,
+            Self::AttributeChange { .. } => ATTRIBUTE_CHANGE,
+        }
+    }
+
     /// Check whether this duration requests an energy scan.
     #[must_use]
     pub const fn is_scan(self) -> bool {
         !matches!(
             self,
-            Self::ChannelChange { .. } | Self::AttributeChange { .. }
+            Self::Reserved(_) | Self::ChannelChange { .. } | Self::AttributeChange { .. }
         )
     }
 }
@@ -83,6 +105,9 @@ impl FromLeStream for ScanDuration {
         I: Iterator<Item = u8>,
     {
         let duration = bytes.next()?;
+        if (FIRST_RESERVED..CHANNEL_CHANGE).contains(&duration) {
+            return Some(Self::Reserved(ReservedScanDuration(duration)));
+        }
         let count_or_update_id = bytes.next()?;
         let energy_scan = count_or_update_id == MAX_SCAN_COUNT;
         if duration < CHANNEL_CHANGE && count_or_update_id > MAX_SCAN_COUNT {
@@ -108,10 +133,18 @@ impl FromLeStream for ScanDuration {
 }
 
 impl ToLeStream for ScanDuration {
-    type Iter =
-        Chain<core::array::IntoIter<u8, SCAN_HEADER_LENGTH>, <Option<u16> as ToLeStream>::Iter>;
+    type Iter = Chain<
+        Take<core::array::IntoIter<u8, SCAN_HEADER_LENGTH>>,
+        <Option<u16> as ToLeStream>::Iter,
+    >;
 
     fn to_le_stream(self) -> Self::Iter {
+        if let Self::Reserved(ReservedScanDuration(value)) = self {
+            return [value, 0]
+                .into_iter()
+                .take(1)
+                .chain(None::<u16>.to_le_stream());
+        }
         let (count_or_update_id, manager) = match self {
             Self::Zero { energy_scan }
             | Self::One { energy_scan }
@@ -120,6 +153,7 @@ impl ToLeStream for ScanDuration {
             | Self::Four { energy_scan }
             | Self::Five { energy_scan } => (u8::from(energy_scan), None),
             Self::ChannelChange { nwk_update_id } => (nwk_update_id, None),
+            Self::Reserved(_) => unreachable!("reserved duration already encoded"),
             Self::AttributeChange {
                 nwk_update_id,
                 nwk_manager_addr,
@@ -127,6 +161,7 @@ impl ToLeStream for ScanDuration {
         };
         [self.discriminant(), count_or_update_id]
             .into_iter()
+            .take(SCAN_HEADER_LENGTH)
             .chain(manager.to_le_stream())
     }
 }
@@ -152,6 +187,7 @@ impl Display for ScanDuration {
             Self::Five { energy_scan } => {
                 write!(f, "Five {{ energy_scan: {energy_scan} }}")
             }
+            Self::Reserved(ReservedScanDuration(value)) => write!(f, "Reserved({value:#04X})"),
             Self::ChannelChange { nwk_update_id } => {
                 write!(f, "ChannelChange {{ nwk_update_id: {nwk_update_id:#04X} }}")
             }

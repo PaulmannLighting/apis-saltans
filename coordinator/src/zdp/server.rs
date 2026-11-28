@@ -6,14 +6,15 @@ use tokio::sync::mpsc::WeakSender;
 use zb_aps::apsde::{IndividualEndpoint, NetworkAddress, NetworkDestination, RequestDestination};
 use zb_core::node::Descriptor;
 use zb_core::short_id::Device;
-use zb_core::{ClusterSpecific, Endpoint, IeeeAddress, Profile};
+use zb_core::{ByteSizedVec, ClusterSpecific, Endpoint, IeeeAddress, Profile};
 use zb_hw::NcpHandle;
 use zb_zdp::{
     ActiveEpReq, ActiveEpRsp, AddressResponseFailure, Command, DeviceAndServiceDiscovery, Frame,
     IeeeAddrReq, IeeeAddrRsp, IeeeAddrRspResponse, MatchDescReq, MatchDescRsp,
-    MgmtNwkBeaconSurveyRsp, MgmtPermitJoiningRsp, NetworkManagement, NodeDescReq, NodeDescRsp,
-    NwkAddrReq, NwkAddrRsp, NwkAddrRspResponse, PowerDescReq, PowerDescRsp, RequestType,
-    SimpleDescReq, SimpleDescRsp, Status, SystemServerDiscoveryReq, SystemServerDiscoveryRsp,
+    MgmtNwkBeaconSurveyRsp, MgmtNwkEnhancedUpdateNotify, MgmtNwkUpdateNotify, MgmtPermitJoiningRsp,
+    NetworkManagement, NodeDescReq, NodeDescRsp, NwkAddrReq, NwkAddrRsp, NwkAddrRspResponse,
+    PowerDescReq, PowerDescRsp, RequestType, SimpleDescReq, SimpleDescRsp, Status,
+    SystemServerDiscoveryReq, SystemServerDiscoveryRsp,
 };
 
 use super::Message;
@@ -124,6 +125,46 @@ impl Server {
                         )
                         .await;
                     }
+                }
+            }
+            Command::NetworkManagement(NetworkManagement::MgmtNwkUpdateReq(request)) => {
+                if !request_was_broadcast {
+                    let status = request.validate().err().or_else(|| {
+                        request
+                            .scan_duration()
+                            .is_scan()
+                            .then_some(Status::NotSupported)
+                    });
+                    if let Some(status) = status {
+                        let response =
+                            MgmtNwkUpdateNotify::new(status.into(), 0, 0, 0, ByteSizedVec::new());
+                        self.respond_to_source(
+                            source,
+                            sequence,
+                            response,
+                            MgmtNwkUpdateNotify::NAME,
+                        )
+                        .await;
+                    }
+                }
+            }
+            Command::NetworkManagement(NetworkManagement::MgmtNwkEnhancedUpdateReq(request)) => {
+                if !request_was_broadcast {
+                    let status = request.validate().err().unwrap_or(Status::NotSupported);
+                    let response = MgmtNwkEnhancedUpdateNotify::new(
+                        status.into(),
+                        0,
+                        0,
+                        0,
+                        ByteSizedVec::new(),
+                    );
+                    self.respond_to_source(
+                        source,
+                        sequence,
+                        response,
+                        MgmtNwkEnhancedUpdateNotify::NAME,
+                    )
+                    .await;
                 }
             }
             Command::NetworkManagement(NetworkManagement::MgmtPermitJoiningReq(_)) => {
@@ -534,6 +575,8 @@ pub(super) const fn is_server_request(command: &Command) -> bool {
         ) | Command::NetworkManagement(
             NetworkManagement::MgmtPermitJoiningReq(_)
                 | NetworkManagement::MgmtNwkBeaconSurveyReq(_)
+                | NetworkManagement::MgmtNwkUpdateReq(_)
+                | NetworkManagement::MgmtNwkEnhancedUpdateReq(_)
         )
     )
 }

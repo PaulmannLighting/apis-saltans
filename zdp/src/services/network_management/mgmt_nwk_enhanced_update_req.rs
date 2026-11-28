@@ -5,11 +5,12 @@ use core::iter::once;
 use zb_core::types::{ChannelList, ConfigurationBitmask};
 
 pub use self::enhanced_update_parameters::EnhancedNwkUpdateParameters;
-use crate::ScanDuration;
+use crate::{ScanDuration, Status};
 
 mod enhanced_update_parameters;
 
 const SINGLE_SCAN_PAGE: usize = 1;
+const SINGLE_CHANNEL: u32 = 1;
 
 crate::zdp_command! {
     /// Management Network Enhanced Update Request.
@@ -23,11 +24,14 @@ crate::zdp_command! {
     }
     constructor {
         /// Creates a new `MgmtNwkEnhancedUpdateReq`.
-        #[must_use]
+        ///
+        /// # Errors
+        ///
+        /// Returns `INV_REQUESTTYPE` for an invalid channel selection.
         pub fn new(
             parameters: EnhancedNwkUpdateParameters,
             configuration_bitmask: Option<ConfigurationBitmask>,
-        ) -> Self {
+        ) -> Result<Self, Status> {
             let single_page = |channel| ChannelList::new(once(channel).collect());
             let (scan_channels, scan_duration) = match parameters {
                 EnhancedNwkUpdateParameters::Zero { channel, energy_scan } =>
@@ -48,17 +52,38 @@ crate::zdp_command! {
                     scan_channels, nwk_update_id, nwk_manager_addr,
                 } => (scan_channels, ScanDuration::AttributeChange { nwk_update_id, nwk_manager_addr }),
             };
-            Self { scan_channels, scan_duration, configuration_bitmask }
+            let request = Self { scan_channels, scan_duration, configuration_bitmask };
+            request.validate()?;
+            Ok(request)
         }
     }
     getters {
+        /// Validate the channel selection and duration of a decoded request.
+        ///
+        /// # Errors
+        ///
+        /// Returns `INV_REQUESTTYPE` for a reserved duration or invalid channel selection.
+        pub fn validate(&self) -> Result<(), Status> {
+            let pages = self.scan_channels.pages();
+            if matches!(self.scan_duration, ScanDuration::Reserved(_))
+                || (self.scan_duration.is_scan() && pages.len() != SINGLE_SCAN_PAGE)
+                || (matches!(self.scan_duration, ScanDuration::ChannelChange { .. })
+                    && pages.iter().map(|page| page.channels().bits().count_ones()).sum::<u32>()
+                        != SINGLE_CHANNEL)
+            {
+                Err(Status::InvalidRequestType)
+            } else {
+                Ok(())
+            }
+        }
+
         /// Returns the scan channels.
         #[must_use]
         pub const fn scan_channels(&self) -> &ChannelList {
             &self.scan_channels
         }
 
-        /// Returns the validated scan duration.
+        /// Returns the scan duration.
         #[must_use]
         pub const fn scan_duration(&self) -> ScanDuration {
             self.scan_duration
@@ -87,9 +112,6 @@ crate::zdp_command! {
             {
                 let scan_channels = ChannelList::from_le_stream(&mut bytes)?;
                 let scan_duration = ScanDuration::from_le_stream(&mut bytes)?;
-                if scan_duration.is_scan() && scan_channels.pages().len() > SINGLE_SCAN_PAGE {
-                    return None;
-                }
                 let suffix: Vec<_> = bytes.collect();
                 let configuration_bitmask = if crate::tlv::skip_extensions(suffix.iter().copied()).is_some() {
                     None
@@ -111,7 +133,7 @@ mod tests {
     use le_stream::{FromLeStream, ToLeStream};
 
     use super::MgmtNwkEnhancedUpdateReq;
-    use crate::{MgmtNwkUpdateReq, ScanDuration};
+    use crate::{MgmtNwkUpdateReq, ScanDuration, Status};
 
     #[test]
     fn configuration_mask_follows_the_fields_selected_by_duration() {
@@ -168,7 +190,7 @@ mod tests {
 
     #[test]
     fn reject_invalid_counts_and_missing_manager_addresses() {
-        for suffix in [&[0, 2][..], &[6, 0], &[0xff, 1], &[0xff, 1, 0]] {
+        for suffix in [&[0, 2][..], &[0xff, 1], &[0xff, 1, 0]] {
             assert!(
                 MgmtNwkUpdateReq::from_le_stream(
                     [0, 8, 0, 0].into_iter().chain(suffix.iter().copied())
@@ -182,9 +204,32 @@ mod tests {
                 .is_none()
             );
         }
-        assert!(
-            MgmtNwkEnhancedUpdateReq::from_le_stream([2, 0, 8, 0, 0, 0, 8, 0, 8, 0, 1].into_iter())
-                .is_none()
-        );
+    }
+
+    #[test]
+    fn network_updates_validate_channel_selection_and_preserve_reserved_duration() {
+        let duration = ScanDuration::ChannelChange { nwk_update_id: 9 };
+        assert!(MgmtNwkUpdateReq::new(1 << 11, duration).is_ok());
+        for channels in [0, 1, 3 << 11, (1 << 27) | (1 << 11)] {
+            assert_eq!(
+                MgmtNwkUpdateReq::new(channels, duration),
+                Err(Status::InvalidRequestType)
+            );
+        }
+
+        for wire in [
+            &[2, 0, 8, 0, 0, 0, 8, 0, 8, 0, 1][..],
+            &[2, 0, 8, 0, 0, 0, 8, 0, 8, 0xfe, 9],
+            &[1, 0, 8, 0, 0, 0x42],
+        ] {
+            let update = MgmtNwkEnhancedUpdateReq::from_le_stream(wire.iter().copied()).unwrap();
+            assert_eq!(update.validate(), Err(Status::InvalidRequestType));
+            assert_eq!(update.to_le_stream().collect::<Vec<_>>(), wire);
+        }
+
+        let wire = [0, 8, 0, 0, 0xfd];
+        let update = MgmtNwkUpdateReq::from_le_stream(wire.into_iter()).unwrap();
+        assert_eq!(update.validate(), Err(Status::InvalidRequestType));
+        assert_eq!(update.to_le_stream().collect::<Vec<_>>(), wire);
     }
 }

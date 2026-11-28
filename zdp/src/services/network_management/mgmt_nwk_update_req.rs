@@ -1,8 +1,12 @@
 use core::fmt::Formatter;
 
-pub use self::scan_duration::ScanDuration;
+pub use self::scan_duration::{ReservedScanDuration, ScanDuration};
+use crate::Status;
 
 mod scan_duration;
+
+const PAGE_ZERO_2_4_GHZ_CHANNELS: u32 = 0x07ff_f800;
+const SINGLE_CHANNEL: u32 = 1;
 
 crate::zdp_command! {
     /// Management Network Update Request
@@ -13,14 +17,43 @@ crate::zdp_command! {
         scan_channels: u32,
         scan_duration: ScanDuration,
     }
+    constructor {
+        /// Construct a network update request with valid page-zero channels.
+        ///
+        /// # Errors
+        ///
+        /// Returns `INV_REQUESTTYPE` for a reserved duration or invalid channel selection.
+        pub fn new(scan_channels: u32, scan_duration: ScanDuration) -> Result<Self, Status> {
+            let request = Self { scan_channels, scan_duration };
+            request.validate()?;
+            Ok(request)
+        }
+    }
     getters {
+        /// Validate channel selection after structural decoding.
+        ///
+        /// # Errors
+        ///
+        /// Returns `INV_REQUESTTYPE` for a reserved duration or invalid channel selection.
+        pub const fn validate(&self) -> Result<(), Status> {
+            if matches!(self.scan_duration, ScanDuration::Reserved(_))
+                || self.scan_channels & !PAGE_ZERO_2_4_GHZ_CHANNELS != 0
+                || (matches!(self.scan_duration, ScanDuration::ChannelChange { .. })
+                    && self.scan_channels.count_ones() != SINGLE_CHANNEL)
+            {
+                Err(Status::InvalidRequestType)
+            } else {
+                Ok(())
+            }
+        }
+
         /// Returns the scan channels.
         #[must_use]
         pub const fn scan_channels(&self) -> u32 {
             self.scan_channels
         }
 
-        /// Returns the validated scan duration.
+        /// Returns the scan duration.
         #[must_use]
         pub const fn scan_duration(&self) -> ScanDuration {
             self.scan_duration
@@ -45,7 +78,7 @@ crate::zdp_command! {
             {
                 let scan_channels = u32::from_le_stream(&mut bytes)?;
                 let scan_duration = ScanDuration::from_le_stream(&mut bytes)?;
-                crate::tlv::skip_extensions(bytes).map(|()| Self::new(scan_channels, scan_duration))
+                crate::tlv::skip_extensions(bytes).map(|()| Self { scan_channels, scan_duration })
             }
         }
     }

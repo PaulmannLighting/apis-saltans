@@ -151,6 +151,25 @@ fn coordinator_replies_to_unicast_beacon_survey_requests() {
     );
 }
 
+#[test]
+fn coordinator_replies_to_invalid_unicast_network_updates() {
+    for (cluster, request) in [
+        (0x0038, &[SEQUENCE, 0, 0x18, 0, 0, 0xfe, 9][..]),
+        (0x0038, &[SEQUENCE, 0, 8, 0, 0, 0x42]),
+        (0x0039, &[SEQUENCE, 1, 0, 0x18, 0, 0, 0xfe, 9]),
+        (0x0039, &[SEQUENCE, 2, 0, 8, 0, 0, 0, 8, 0, 8, 0, 1]),
+    ] {
+        assert_eq!(
+            management_request_response(cluster, request, false),
+            Some((
+                cluster | 0x8000,
+                vec![SEQUENCE, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+            )),
+        );
+        assert_eq!(management_request_response(cluster, request, true), None);
+    }
+}
+
 fn management_request_response(
     cluster: u16,
     bytes: &[u8],
