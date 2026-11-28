@@ -14,7 +14,10 @@ pub use self::security_set_configuration_req::SecuritySetConfigurationReq;
 pub use self::security_set_configuration_rsp::SecuritySetConfigurationRsp;
 pub use self::security_start_key_negotiation_req::SecurityStartKeyNegotiationReq;
 pub use self::security_start_key_negotiation_rsp::SecurityStartKeyNegotiationRsp;
-pub use self::security_start_key_update_req::SecurityStartKeyUpdateReq;
+pub use self::security_start_key_update_req::{
+    SecurityStartKeyUpdateReq, SelectedKeyNegotiationMethod, SelectedKeyNegotiationProtocol,
+    SelectedPreSharedSecret,
+};
 pub use self::security_start_key_update_rsp::SecurityStartKeyUpdateRsp;
 
 mod security_challenge_req;

@@ -31,6 +31,7 @@ pub use self::security::{
     SecurityRetrieveAuthenticationTokenReq, SecurityRetrieveAuthenticationTokenRsp,
     SecuritySetConfigurationReq, SecuritySetConfigurationRsp, SecurityStartKeyNegotiationReq,
     SecurityStartKeyNegotiationRsp, SecurityStartKeyUpdateReq, SecurityStartKeyUpdateRsp,
+    SelectedKeyNegotiationMethod, SelectedKeyNegotiationProtocol, SelectedPreSharedSecret,
 };
 
 mod bind_management;

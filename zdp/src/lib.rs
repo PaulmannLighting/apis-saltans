@@ -33,7 +33,8 @@ pub use self::services::{
     SecurityGetConfigurationReq, SecurityGetConfigurationRsp,
     SecurityRetrieveAuthenticationTokenReq, SecurityRetrieveAuthenticationTokenRsp,
     SecuritySetConfigurationReq, SecuritySetConfigurationRsp, SecurityStartKeyNegotiationReq,
-    SecurityStartKeyNegotiationRsp, SecurityStartKeyUpdateReq, SecurityStartKeyUpdateRsp, Service,
+    SecurityStartKeyNegotiationRsp, SecurityStartKeyUpdateReq, SecurityStartKeyUpdateRsp,
+    SelectedKeyNegotiationMethod, SelectedKeyNegotiationProtocol, SelectedPreSharedSecret, Service,
     SimpleDescReq, SimpleDescRsp, SystemServerDiscoveryReq, SystemServerDiscoveryRsp, UnbindReq,
     UnbindRsp,
 };
