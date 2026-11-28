@@ -98,7 +98,7 @@ where
             self.events_out,
             self.config,
             self.name_decoders,
-        )?)
+        ))
     }
 
     /// Consume the prepared inputs and start a detached coordinator.

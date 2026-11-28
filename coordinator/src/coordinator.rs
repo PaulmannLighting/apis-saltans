@@ -127,7 +127,9 @@ impl Coordinator {
         T: Send + 'static,
         K: Send + 'static,
     {
-        Self::start_managed_with_name_decoders(ncp, descriptor, hw_events, events_out, config, None)
+        Ok(Self::start_managed_with_name_decoders(
+            ncp, descriptor, hw_events, events_out, config, None,
+        ))
     }
 
     pub(crate) fn start_managed_with_name_decoders<T, K>(
@@ -137,7 +139,7 @@ impl Coordinator {
         events_out: Sender<Event>,
         config: CoordinatorConfig,
         name_decoders: Option<Box<dyn PeerNameDecoders>>,
-    ) -> Result<(Self, CoordinatorRuntime), Error>
+    ) -> (Self, CoordinatorRuntime)
     where
         T: Send + 'static,
         K: Send + 'static,
@@ -166,6 +168,6 @@ impl Coordinator {
             );
             Self { ncp, ota, zcl, zdp }
         });
-        Ok((coordinator, runtime))
+        (coordinator, runtime)
     }
 }

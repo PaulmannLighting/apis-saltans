@@ -4,8 +4,7 @@ use le_stream::{FromLeStream, ToLeStream};
 use zb_aps::{Data, Payload};
 
 pub use self::header::{Control, Direction, Header, Scope};
-pub use self::name_decoder::NameDecoder;
-pub(crate) use self::name_decoder::{MAX_NAME_CHARACTERS, NameValidation};
+pub use self::name_decoder::{MAX_NAME_CHARACTERS, NameDecoder, NameValidation};
 pub use self::parse_frame_error::ParseFrameError;
 pub use self::unsequenced::{EncodeCommandError, UnsequencedFrame, UnsequencedHeader};
 use crate::Cluster;
@@ -77,7 +76,7 @@ impl<T> Frame<T> {
 impl Frame<Cluster> {
     /// Parse a ZCL frame from a little-endian byte stream using UTF-8 for group and scene names.
     ///
-    /// Use [`Self::parse_with_encoded_names`] if the peer declares a different character set.
+    /// Use [`Self::parse_with_name_decoder`] if the peer declares a different character set.
     ///
     /// # Errors
     ///

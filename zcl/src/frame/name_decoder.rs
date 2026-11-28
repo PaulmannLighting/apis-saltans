@@ -1,6 +1,6 @@
 use core::str::from_utf8;
 
-pub(crate) const MAX_NAME_CHARACTERS: usize = 16;
+pub const MAX_NAME_CHARACTERS: usize = 16;
 
 /// Validates encoded group and scene names using the peer's declared character set.
 pub trait NameDecoder {
@@ -18,7 +18,7 @@ where
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum NameValidation<'a> {
+pub enum NameValidation<'a> {
     Utf8,
 
     Peer(&'a dyn NameDecoder),
@@ -27,7 +27,7 @@ pub(crate) enum NameValidation<'a> {
 }
 
 impl NameValidation<'_> {
-    pub(crate) fn accepts(self, octets: &[u8]) -> bool {
+    pub fn accepts(self, octets: &[u8]) -> bool {
         if octets.is_empty() {
             return true;
         }
