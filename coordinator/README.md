@@ -105,7 +105,7 @@ operations fail with `zb_hw::Error::ActorUnavailable`, active OTA updates fail w
 `OtaUpdateError::HardwareEventStreamClosed`, and the application event stream receives
 `Event::Network(Network::Error(NetworkError::HardwareEventStreamClosed))`. Because application
 events are lossy, applications should also treat operation failures as evidence that the
-coordinator must be restarted with a live hardware-event stream.
+coordinator and NCP must be restarted together. See [Restart and recovery](#restart-and-recovery).
 
 By default, the OTA server runs at most `ZIGBEE_COORDINATOR_MPSC_CHANNEL_SIZE` concurrent
 destination transfer tasks. Use `Coordinator::start_with_ota_update_task_limit(...)` to select a
@@ -1035,6 +1035,17 @@ stream closure, actor exit, and task panic. Pending operations fail on shutdown.
 owned hardware driver is not stopped. Pending async image reads are cancelled during shutdown.
 A reader implementation may own background I/O independently; for example, Tokio files use
 blocking workers internally, whose already-started operations can finish after coordinator shutdown.
+
+### Restart and recovery
+
+Restart the coordinator and NCP together. Stop the coordinator, the old driver actor, and its
+event bridge. Reset the NCP using the backend's normal restart procedure so callbacks from the
+previous session are invalidated. Resume the stored Zigbee network and start a new coordinator
+with a fresh `NcpHandle` and hardware-event stream.
+
+Coordinator-only restart on the same running NCP remains unqualified on hardware. If a pending
+APS confirmation is lost when the old event receiver closes, its counter stays reserved for the
+lifetime of that NCP handle. Enough missed confirmations can exhaust the counter pool.
 
 ## Runtime configuration
 

@@ -526,9 +526,9 @@ treat events as lossy notifications rather than durable state.
 Closure of the hardware event stream is a fatal runtime boundary. The mux sends a terminal message
 through each APS, ZCL, ZDP, and OTA inbox. APS fails pending confirmations, ZCL and ZDP fail their
 correlation registries, and OTA fails active destination transfers before the actors stop. The mux
-also emits `NetworkError::HardwareEventStreamClosed` to the application. Existing handles cannot
-restart these actors; the application must construct a new coordinator with a live hardware event
-stream.
+also emits `NetworkError::HardwareEventStreamClosed` to the application. Recovery follows the
+[coordinator and NCP restart procedure](README.md#restart-and-recovery), which starts new actors
+with a fresh NCP handle and hardware-event stream.
 
 ## Public Trait Composition
 
