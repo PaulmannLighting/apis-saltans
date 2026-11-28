@@ -272,6 +272,53 @@ fn calendar_change_thresholds_are_independent_of_calendar_values() {
     assert!(Type::from_le_stream_exact([TIME_OF_DAY, 24, 0, 0, 0].into_iter()).is_err());
 }
 
+#[test]
+fn calendar_thresholds_with_invalid_fields_cannot_be_reused_as_attributes() {
+    use crate::global::{
+        Selector, report_attributes, write_attributes, write_attributes_structured,
+    };
+
+    const CALENDAR_CASES: [(u8, [u8; 4], bool); 7] = [
+        (DATE, [0; 4], false),
+        (DATE, [123, 2, 29, 3], false),
+        (TIME_OF_DAY, [24, 0, 0, 0], false),
+        (DATE, [0xff, 2, 29, 0xff], true),
+        (DATE, [0xff; 4], true),
+        (TIME_OF_DAY, [0; 4], true),
+        (TIME_OF_DAY, [0xff; 4], true),
+    ];
+    let selector = Selector::from_le_stream(core::iter::once(0)).unwrap();
+    for (datatype, change, valid) in CALENDAR_CASES {
+        let wire = [0, REPORTED, 0x34, 0x12, datatype, 10, 0, 60, 0]
+            .into_iter()
+            .chain(change);
+        let status = Status::from_le_stream_exact(wire.clone()).unwrap();
+        let value = status
+            .reported_configuration()
+            .unwrap()
+            .reportable_change
+            .unwrap();
+        assert!(status.to_le_stream().eq(wire));
+
+        let write = write_attributes::Record::try_new(ATTRIBUTE_ID, value.clone());
+        let structured = write_attributes_structured::Record::try_new(
+            ATTRIBUTE_ID,
+            selector.clone(),
+            value.clone(),
+        );
+        let report = report_attributes::AttributeReport::try_new(ATTRIBUTE_ID, value);
+        assert_eq!(write.is_some(), valid);
+        assert_eq!(structured.is_some(), valid);
+        assert_eq!(report.is_some(), valid);
+        if let Some(record) = write {
+            assert_eq!(
+                write_attributes::Record::from_le_stream_exact(record.clone().to_le_stream()),
+                Ok(record)
+            );
+        }
+    }
+}
+
 #[cfg(feature = "serde")]
 #[test]
 fn serde_retains_the_existing_date_threshold_representation() {

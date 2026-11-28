@@ -61,6 +61,13 @@ impl TimeOfDay {
         serde::Deserialize::deserialize(deserializer).map(TimeOfDayFields::into_value)
     }
 
+    pub(in crate::types) const fn is_valid_value(self) -> bool {
+        matches!(self.hour, NON_VALUE | 0..=MAX_HOUR)
+            && matches!(self.minute, NON_VALUE | 0..=MAX_MINUTE)
+            && matches!(self.second, NON_VALUE | 0..=MAX_SECOND)
+            && matches!(self.hundredths, NON_VALUE | 0..=MAX_HUNDREDTHS)
+    }
+
     /// Get the hour of the day.
     #[must_use]
     pub const fn hour(self) -> Option<u8> {
@@ -118,13 +125,7 @@ impl TryFrom<TimeOfDayFields> for TimeOfDay {
 
     fn try_from(fields: TimeOfDayFields) -> Result<Self, Self::Error> {
         let value = fields.into_value();
-        if value.hour().is_none_or(|hour| hour <= MAX_HOUR)
-            && value.minute().is_none_or(|minute| minute <= MAX_MINUTE)
-            && value.second().is_none_or(|second| second <= MAX_SECOND)
-            && value
-                .hundredths()
-                .is_none_or(|hundredths| hundredths <= MAX_HUNDREDTHS)
-        {
+        if value.is_valid_value() {
             Ok(value)
         } else {
             Err("ZCL time of day field is out of range")

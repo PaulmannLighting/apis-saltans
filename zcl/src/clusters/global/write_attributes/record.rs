@@ -27,7 +27,7 @@ impl Record {
     /// Create a new record.
     ///
     /// # Panics
-    /// Panics if `typ` is [`Type::Unknown`]. Use [`Self::try_new`] for untrusted input.
+    /// Panics if `typ` cannot be carried as attribute data. Use [`Self::try_new`] for untrusted input.
     #[must_use]
     pub const fn new(id: u16, typ: Type) -> Self {
         Self {
@@ -36,7 +36,7 @@ impl Record {
         }
     }
 
-    /// Creates a record if the datatype can carry an attribute value.
+    /// Creates a record if `typ` is valid attribute data.
     #[must_use]
     pub fn try_new(id: u16, typ: Type) -> Option<Self> {
         Some(Self {

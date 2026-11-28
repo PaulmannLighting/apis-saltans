@@ -408,6 +408,19 @@ pub enum Type {
 }
 
 impl Type {
+    /// Returns whether this value can be carried as ZCL attribute data.
+    ///
+    /// Calendar thresholds can carry change bytes outside the range of calendar values.
+    #[must_use]
+    pub const fn is_valid_attribute_value(&self) -> bool {
+        match self {
+            Self::Unknown => false,
+            Self::Date(date) => date.validate_value().is_ok(),
+            Self::TimeOfDay(time) => time.is_valid_value(),
+            _ => true,
+        }
+    }
+
     /// Reads the threshold for a reporting record with a separate datatype field.
     ///
     /// Date and time thresholds encode a change and may contain octets outside calendar ranges.

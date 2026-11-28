@@ -24,6 +24,8 @@ pub struct ReportedConfiguration {
     /// Maximum time between reports, in seconds.
     pub maximum_reporting_interval: u16,
     /// Change threshold for analog attributes. Discrete attributes carry no threshold.
+    /// Calendar thresholds may contain bytes outside calendar ranges. Persist the enclosing
+    /// [`Status`] to retain their reporting context during Serde decoding.
     pub reportable_change: Option<Type>,
 }
 

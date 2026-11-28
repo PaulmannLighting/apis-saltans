@@ -33,7 +33,7 @@ impl Record {
     /// Create a structured write attribute record.
     ///
     /// # Panics
-    /// Panics if `data` is [`Type::Unknown`]. Use [`Self::try_new`] for untrusted input.
+    /// Panics if `data` cannot be carried as attribute data. Use [`Self::try_new`] for untrusted input.
     #[must_use]
     pub const fn new(attribute_id: u16, selector: Selector, data: Type) -> Self {
         Self {
@@ -43,7 +43,7 @@ impl Record {
         }
     }
 
-    /// Creates a structured write record if the datatype can carry an attribute value.
+    /// Creates a structured write record if `data` is valid attribute data.
     #[must_use]
     pub fn try_new(attribute_id: u16, selector: Selector, data: Type) -> Option<Self> {
         Some(Self {

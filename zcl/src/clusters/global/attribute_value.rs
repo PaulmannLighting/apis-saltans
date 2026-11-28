@@ -15,8 +15,8 @@ pub(super) struct AttributeValue(Type);
 impl AttributeValue {
     pub(super) const fn new(value: Type) -> Self {
         assert!(
-            !matches!(value, Type::Unknown),
-            "Unknown cannot be an attribute value"
+            value.is_valid_attribute_value(),
+            "invalid ZCL attribute value"
         );
         Self(value)
     }
@@ -30,10 +30,10 @@ impl TryFrom<Type> for AttributeValue {
     type Error = &'static str;
 
     fn try_from(value: Type) -> Result<Self, Self::Error> {
-        match value {
-            Type::Unknown => Err("Unknown cannot be an attribute value"),
-            _ => Ok(Self(value)),
-        }
+        value
+            .is_valid_attribute_value()
+            .then_some(Self(value))
+            .ok_or("invalid ZCL attribute value")
     }
 }
 

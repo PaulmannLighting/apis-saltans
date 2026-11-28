@@ -55,6 +55,29 @@ impl Date {
         serde::Deserialize::deserialize(deserializer).map(DateFields::into_value)
     }
 
+    pub(in crate::types) const fn validate_value(self) -> Result<(), &'static str> {
+        if !matches!(self.month, NON_VALUE | 1..=MONTHS_IN_YEAR)
+            || !matches!(self.day_of_month, NON_VALUE | 1..=MAX_DAYS_IN_MONTH)
+            || !matches!(self.day_of_week, NON_VALUE | 1..=DAYS_IN_WEEK)
+        {
+            return Err("ZCL date field is out of range");
+        }
+        if self.month != NON_VALUE && self.day_of_month != NON_VALUE {
+            // February 29 is possible when no specific year is known.
+            let year = if self.year == NON_VALUE {
+                LEAP_YEAR
+            } else {
+                YEAR_OFFSET + self.year as u16
+            };
+            if NaiveDate::from_ymd_opt(year as i32, self.month as u32, self.day_of_month as u32)
+                .is_none()
+            {
+                return Err("invalid ZCL calendar date");
+            }
+        }
+        Ok(())
+    }
+
     /// Return the year.
     #[must_use]
     pub fn year(self) -> Option<u16> {
@@ -141,24 +164,7 @@ impl TryFrom<DateFields> for Date {
 
     fn try_from(fields: DateFields) -> Result<Self, Self::Error> {
         let value = fields.into_value();
-        if !value
-            .month()
-            .is_none_or(|month| (1..=MONTHS_IN_YEAR).contains(&month))
-            || !value
-                .day_of_month()
-                .is_none_or(|day| (1..=MAX_DAYS_IN_MONTH).contains(&day))
-            || !value
-                .day_of_week()
-                .is_none_or(|day| (1..=DAYS_IN_WEEK).contains(&day))
-        {
-            return Err("ZCL date field is out of range");
-        }
-        if let (Some(month), Some(day)) = (value.month(), value.day_of_month()) {
-            // February 29 is possible when no specific year is known.
-            let year = value.year().unwrap_or(LEAP_YEAR);
-            NaiveDate::from_ymd_opt(year.into(), month.into(), day.into())
-                .ok_or("invalid ZCL calendar date")?;
-        }
+        value.validate_value()?;
         Ok(value)
     }
 }

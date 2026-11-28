@@ -24,28 +24,29 @@ impl AttributeReport {
     /// Creates an attribute report. The datatype must match the attribute definition.
     ///
     /// # Panics
-    /// Panics if the data is unknown, an array, a structure, a set, or a bag.
+    /// Panics if the data is invalid as an attribute value or its datatype cannot be reported.
     #[must_use]
     #[track_caller]
     pub const fn new(attribute_id: u16, data: Type) -> Self {
         assert!(
             Self::is_reportable(&data),
-            "unsupported datatype for an attribute report"
+            "invalid value for an attribute report"
         );
         Self { attribute_id, data }
     }
 
-    /// Creates a report if the datatype is reportable.
+    /// Creates a report if `data` is valid and its datatype is reportable.
     #[must_use]
     pub fn try_new(attribute_id: u16, data: Type) -> Option<Self> {
         Self::is_reportable(&data).then_some(Self { attribute_id, data })
     }
 
     const fn is_reportable(data: &Type) -> bool {
-        !matches!(
-            data,
-            Type::Unknown | Type::Array(_) | Type::Structure(_) | Type::Set(_) | Type::Bag(_)
-        )
+        data.is_valid_attribute_value()
+            && !matches!(
+                data,
+                Type::Array(_) | Type::Structure(_) | Type::Set(_) | Type::Bag(_)
+            )
     }
 
     /// Return the attribute ID.
@@ -89,6 +90,6 @@ impl TryFrom<ReportFields> for AttributeReport {
 
     fn try_from(fields: ReportFields) -> Result<Self, Self::Error> {
         Self::try_new(fields.attribute_id, fields.data)
-            .ok_or("unsupported datatype for an attribute report")
+            .ok_or("invalid value for an attribute report")
     }
 }
