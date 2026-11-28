@@ -2,24 +2,50 @@ use le_stream::{FromLeStream, ToLeStream};
 use zb_core::types::Type;
 
 /// Attribute report.
-#[cfg_attr(feature = "serde", expect(clippy::unsafe_derive_deserialize))]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, FromLeStream, ToLeStream)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(try_from = "ReportFields")
+)]
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, ToLeStream)]
 pub struct AttributeReport {
     attribute_id: u16,
     data: Type,
 }
 
+#[cfg(feature = "serde")]
+#[derive(serde::Deserialize)]
+struct ReportFields {
+    attribute_id: u16,
+    data: Type,
+}
+
 impl AttributeReport {
-    /// Create a new `AttributeReport`.
+    /// Creates an attribute report. The datatype must match the attribute definition.
     ///
-    /// # Safety
-    ///
-    /// The caller must ensure that the attribute and data type match.
+    /// # Panics
+    /// Panics if the data is an array, structure, set, or bag.
     #[must_use]
-    #[expect(unsafe_code)]
-    pub const unsafe fn new(attribute_id: u16, data: Type) -> Self {
+    #[track_caller]
+    pub const fn new(attribute_id: u16, data: Type) -> Self {
+        assert!(
+            Self::is_reportable(&data),
+            "composite attributes cannot be reported"
+        );
         Self { attribute_id, data }
+    }
+
+    /// Creates a report if the datatype is reportable.
+    #[must_use]
+    pub fn try_new(attribute_id: u16, data: Type) -> Option<Self> {
+        Self::is_reportable(&data).then_some(Self { attribute_id, data })
+    }
+
+    const fn is_reportable(data: &Type) -> bool {
+        !matches!(
+            data,
+            Type::Array(_) | Type::Structure(_) | Type::Set(_) | Type::Bag(_)
+        )
     }
 
     /// Return the attribute ID.
@@ -44,5 +70,25 @@ impl AttributeReport {
     #[must_use]
     pub fn into_parts(self) -> (u16, Type) {
         (self.attribute_id, self.data)
+    }
+}
+
+impl FromLeStream for AttributeReport {
+    fn from_le_stream<I>(mut bytes: I) -> Option<Self>
+    where
+        I: Iterator<Item = u8>,
+    {
+        let attribute_id = u16::from_le_stream(&mut bytes)?;
+        Self::try_new(attribute_id, Type::from_le_stream(bytes)?)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl TryFrom<ReportFields> for AttributeReport {
+    type Error = &'static str;
+
+    fn try_from(fields: ReportFields) -> Result<Self, Self::Error> {
+        Self::try_new(fields.attribute_id, fields.data)
+            .ok_or("composite attributes cannot be reported")
     }
 }

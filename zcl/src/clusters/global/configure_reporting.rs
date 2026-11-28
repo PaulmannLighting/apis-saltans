@@ -405,6 +405,34 @@ mod tests {
     }
 
     #[test]
+    fn composite_configuration_is_a_separate_unreportable_record() {
+        const ATTRIBUTE_ID: u16 = 0x1234;
+        const COMPOSITE_DATATYPES: [u8; 4] = [0x48, 0x4c, 0x50, 0x51];
+        for datatype in COMPOSITE_DATATYPES {
+            let payload = [0, 0x34, 0x12, datatype, 0, 0, 60, 0, 1, 0x35, 0x12, 1, 0];
+            let frame =
+                Frame::parse(0x0006, [0x00, 0x42, 0x06].into_iter().chain(payload)).unwrap();
+            let command = Send::try_from(frame.into_payload()).unwrap();
+            let [
+                ConfigurationRecord::Send(composite),
+                ConfigurationRecord::Receive(receive),
+            ] = command.attributes()
+            else {
+                panic!("expected separate configuration records");
+            };
+            assert_eq!(composite.attribute_id(), ATTRIBUTE_ID);
+            assert_eq!(composite.attribute_data_type(), datatype);
+            assert_eq!(receive.attribute_id(), ATTRIBUTE_ID + 1);
+            #[cfg(feature = "serde")]
+            {
+                let json = serde_json::to_string(&command).unwrap();
+                assert_eq!(serde_json::from_str::<Send>(&json).unwrap(), command);
+            }
+            assert!(command.to_le_stream().eq(payload));
+        }
+    }
+
+    #[test]
     fn mixed_reporting_records_are_framed_by_record_direction() {
         const SEND_DISCRETE: [u8; 8] = [0, 1, 0, 0x10, 2, 0, 60, 0];
         const RECEIVE: [u8; 5] = [1, 2, 0, 120, 0];

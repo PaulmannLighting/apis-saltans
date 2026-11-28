@@ -50,7 +50,7 @@ impl TryFrom<ConfigurationFields> for AttributeReportingConfiguration {
         if fields.direction != ReportingDirection::Send as u8 {
             return Err("expected Configure Reporting send direction");
         }
-        if super::super::reportable_change_width(fields.attribute_data_type)
+        if configuration_change_width(fields.attribute_data_type)
             != Some(fields.reportable_change.len())
         {
             return Err("invalid Configure Reporting reportable change");
@@ -126,7 +126,7 @@ impl AttributeReportingConfiguration {
         let attribute_data_type = u8::from_le_stream(&mut bytes)?;
         let minimum_reporting_interval = u16::from_le_stream(&mut bytes)?;
         let maximum_reporting_interval = u16::from_le_stream(&mut bytes)?;
-        let width = super::super::reportable_change_width(attribute_data_type)?;
+        let width = configuration_change_width(attribute_data_type)?;
         let reportable_change = ReportableChange::from_le_stream((&mut bytes).take(width))?;
         if reportable_change.len() != width {
             return None;
@@ -163,6 +163,12 @@ impl AttributeReportingConfiguration {
         self
     }
 
+    /// Returns the requested attribute datatype, including unreportable composite types.
+    #[must_use]
+    pub const fn attribute_data_type(&self) -> u8 {
+        self.attribute_data_type
+    }
+
     /// Returns the attribute identifier.
     #[must_use]
     pub const fn attribute_id(&self) -> u16 {
@@ -177,6 +183,15 @@ impl FromLeStream for AttributeReportingConfiguration {
     {
         (bytes.next()? == ReportingDirection::Send as u8).then_some(())?;
         Self::read_fields(bytes)
+    }
+}
+
+// Composite types carry no change field. The receiver can reject just the record
+// with UNREPORTABLE_ATTRIBUTE after checking whether the attribute is implemented.
+const fn configuration_change_width(datatype: u8) -> Option<usize> {
+    match datatype {
+        0x48 | 0x4c | 0x50 | 0x51 => Some(0),
+        _ => super::super::reportable_change_width(datatype),
     }
 }
 
