@@ -370,13 +370,20 @@ impl NcpHandle {
     #[cfg(feature = "coordinator")]
     pub async fn transmit(&self, request: DataRequest<Bytes>, counter: u8) -> Result<(), Error> {
         let (response, receiver) = channel();
-        self.send(Message::Transmit {
-            request,
-            counter,
-            scope: self.zdp_operation_scope.clone(),
-            response,
-        })
-        .await?;
+        let message = match &self.zdp_operation_scope {
+            Some(scope) => Message::TransmitZdpReply {
+                request: Box::new(request),
+                counter,
+                scope: scope.clone(),
+                response,
+            },
+            None => Message::Transmit {
+                request,
+                counter,
+                response,
+            },
+        };
+        self.send(message).await?;
         receiver.await??;
         Ok(())
     }

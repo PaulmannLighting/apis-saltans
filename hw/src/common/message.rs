@@ -154,8 +154,18 @@ pub enum Message {
         request: DataRequest<Bytes>,
         /// APS frame counter assigned by the coordinator APS actor.
         counter: u8,
-        /// Network lifetime of a reply to a delegated ZDP request.
-        scope: Option<ZdpOperationScope>,
+        /// One-shot channel used to report whether the backend accepted the request.
+        response: Sender<Result<(), Error>>,
+    },
+
+    /// Submit a reply to a delegated ZDP request on the network that received it.
+    TransmitZdpReply {
+        /// The request is boxed to keep scoped replies within the existing mailbox slot size.
+        request: Box<DataRequest<Bytes>>,
+        /// APS frame counter assigned by the coordinator APS actor.
+        counter: u8,
+        /// Network lifetime of the incoming ZDP request.
+        scope: ZdpOperationScope,
         /// One-shot channel used to report whether the backend accepted the request.
         response: Sender<Result<(), Error>>,
     },

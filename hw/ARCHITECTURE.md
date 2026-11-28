@@ -69,9 +69,10 @@ The coordinator handles collisions when it reuses a counter. Unacknowledged tran
 APS completion event.
 
 `Driver::transmit` reports whether the backend accepted the request. Eventual acknowledged completion
-remains asynchronous. For a scoped ZDP reply, the driver actor checks the network lifetime at
-admission. A revoked queued reply fails without a driver call, so APS can release its counter. If
-the driver was already called, its acceptance result still determines how APS tracks that counter.
+remains asynchronous. The scoped `TransmitZdpReply` variant boxes the request to preserve the
+mailbox slot size. The driver actor checks its network lifetime at admission. A revoked queued
+reply fails without a driver call, so APS can release its counter. If the driver was already
+called, its acceptance result still determines how APS tracks that counter.
 
 ## Other Commands
 
