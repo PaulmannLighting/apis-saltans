@@ -353,11 +353,23 @@ impl ToLeStream for ImageBlock {
 
 /// Timing information returned when an OTA server temporarily has no block data.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Clone, Copy, Debug, Eq, FromLeStream, Hash, Ord, PartialEq, PartialOrd, ToLeStream)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, ToLeStream)]
 pub struct WaitForData {
     current_time: u32,
     request_time: u32,
     minimum_block_period: u16,
+}
+
+impl FromLeStream for WaitForData {
+    fn from_le_stream<I>(mut bytes: I) -> Option<Self>
+    where
+        I: Iterator<Item = u8>,
+    {
+        let current_time = u32::from_le_stream(&mut bytes)?;
+        let request_time = u32::from_le_stream(&mut bytes)?;
+        let minimum_block_period = Option::<u16>::from_le_stream(bytes)?.unwrap_or_default();
+        Some(Self::new(current_time, request_time, minimum_block_period))
+    }
 }
 
 impl WaitForData {
@@ -574,5 +586,29 @@ mod tests {
     fn rejects_oversized_image_block() {
         let image_data = vec![0; ImageBlock::MAX_DATA_SIZE + 1].into_boxed_slice();
         assert!(ImageBlock::try_new(IMAGE, 0, image_data).is_err());
+    }
+}
+
+#[cfg(test)]
+mod wait_for_data_tests {
+    use alloc::vec::Vec;
+
+    use le_stream::{FromLeStream, ToLeStream};
+
+    use super::ImageBlockResponsePayload;
+
+    #[test]
+    fn wait_for_data_defaults_an_omitted_minimum_period_to_zero() {
+        const SHORT: [u8; 9] = [0x97, 0, 0, 0, 0, 1, 0, 0, 0];
+        let payload = ImageBlockResponsePayload::from_le_stream(SHORT.into_iter()).unwrap();
+        let ImageBlockResponsePayload::WaitForData(wait) = payload else {
+            panic!("expected wait for data");
+        };
+        assert_eq!(wait.minimum_block_period(), 0);
+        let wire = ImageBlockResponsePayload::WaitForData(wait)
+            .to_le_stream()
+            .collect::<Vec<_>>();
+        assert_eq!(wire, [0x97, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0]);
+        assert!(ImageBlockResponsePayload::from_le_stream(SHORT.into_iter().chain([0])).is_none());
     }
 }
