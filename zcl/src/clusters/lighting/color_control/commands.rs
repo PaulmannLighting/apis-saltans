@@ -64,3 +64,39 @@ zcl_command_enum! {
     MoveColorTemperature(MoveColorTemperature),
     StepColorTemperature(StepColorTemperature),
 }
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec::Vec;
+
+    use le_stream::ToLeStream;
+
+    use super::Command;
+    use crate::{Cluster, Frame};
+
+    #[test]
+    fn dispatches_and_encodes_color_control_command_ids() {
+        const CLUSTER: u16 = 0x0300;
+        const MOVE: &[u8] = &[0x01, 0x42, 0x04, 1, 2, 0, 0];
+        const STEP: &[u8] = &[0x01, 0x42, 0x05, 1, 2, 3, 0, 0];
+        const STOP: &[u8] = &[0x01, 0x42, 0x47, 0, 0];
+
+        for wire in [MOVE, STEP, STOP] {
+            let frame = Frame::parse(CLUSTER, wire.iter().copied()).unwrap();
+            let (expected, payload) = match frame.into_payload() {
+                Cluster::ColorControl(Command::MoveSaturation(command)) => {
+                    (MOVE, command.to_le_stream().collect::<Vec<_>>())
+                }
+                Cluster::ColorControl(Command::StepSaturation(command)) => {
+                    (STEP, command.to_le_stream().collect())
+                }
+                Cluster::ColorControl(Command::StopMoveStep(command)) => {
+                    (STOP, command.to_le_stream().collect())
+                }
+                _ => panic!("unexpected Color Control command"),
+            };
+            assert_eq!(wire, expected);
+            assert_eq!(payload, &wire[3..]);
+        }
+    }
+}

@@ -7,7 +7,7 @@ zcl_command! {
     /// Command to stop a move step in a lighting device.
     StopMoveStep {
         { Cluster::ColorControl } => ColorControl;
-        command_id: 47;
+        command_id: 0x47;
         direction: Direction::ClientToServer;
         derive(Copy);
         fields {

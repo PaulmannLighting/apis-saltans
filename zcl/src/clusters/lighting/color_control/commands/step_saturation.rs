@@ -12,7 +12,7 @@ zcl_command! {
     /// Command to step a light to a specific hue.
     StepSaturation {
         { Cluster::ColorControl } => ColorControl;
-        command_id: 0x04;
+        command_id: 0x05;
         direction: Direction::ClientToServer;
         fields {
             mode: u8,
