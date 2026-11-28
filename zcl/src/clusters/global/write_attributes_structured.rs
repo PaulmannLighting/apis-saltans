@@ -71,7 +71,7 @@ zcl_command! {
             where
                 I: Iterator<Item = u8>,
             {
-                Self::new(crate::storage::read_records(bytes)?)
+                Self::new(Records::from_le_stream(bytes)?)
             }
         }
     }
@@ -112,5 +112,30 @@ mod tests {
         assert!(Response::from_le_stream(core::iter::once(0).chain(FAILURE)).is_none());
         assert!(Response::from_le_stream(FAILURE.into_iter().chain([0])).is_none());
         assert!(Status::new(0x86, Some(0x1234), None).is_none());
+    }
+
+    #[test]
+    fn structured_write_response_round_trips_more_than_255_failures() {
+        const COUNT: u16 = 256;
+        const UNSUPPORTED_ATTRIBUTE: u8 = 0x86;
+        const WHOLE_ATTRIBUTE: u8 = 0;
+
+        let records = (0..COUNT).map(|id| {
+            let wire = [UNSUPPORTED_ATTRIBUTE]
+                .into_iter()
+                .chain(id.to_le_bytes())
+                .chain([WHOLE_ATTRIBUTE]);
+            Status::from_le_stream_exact(wire).unwrap()
+        });
+        let response = Response::new(records.collect()).unwrap();
+        assert_eq!(response.records().len(), usize::from(COUNT));
+        assert_eq!(
+            Response::from_le_stream_exact(response.clone().to_le_stream()),
+            Ok(response.clone())
+        );
+        assert!(
+            Response::from_le_stream_exact(response.to_le_stream().chain([UNSUPPORTED_ATTRIBUTE]))
+                .is_err()
+        );
     }
 }

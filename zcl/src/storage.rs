@@ -3,12 +3,8 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
-use le_stream::FromLeStream;
-
 #[cfg(test)]
 mod tests;
-
-const MAX_RESPONSE_RECORDS: usize = u8::MAX as usize;
 
 /// Owned sequence of command records.
 pub type Records<T> = Box<[T]>;
@@ -38,23 +34,6 @@ pub type WireBytes = Vec<u8>;
 pub struct CapacityError {
     /// The capacity of the collection that reported the error.
     pub capacity: usize,
-}
-
-/// Decode a complete unprefixed response list and reject malformed tails or excess records.
-pub(crate) fn read_records<T, I>(bytes: I) -> Option<Records<T>>
-where
-    T: FromLeStream,
-    I: Iterator<Item = u8>,
-{
-    let mut bytes = bytes.peekable();
-    let mut records = Vec::new();
-    while bytes.peek().is_some() {
-        if records.len() == MAX_RESPONSE_RECORDS {
-            return None;
-        }
-        records.push(T::from_le_stream(&mut bytes)?);
-    }
-    Some(records.into_boxed_slice())
 }
 
 pub(crate) fn own<T>(value: T) -> Owned<T> {
