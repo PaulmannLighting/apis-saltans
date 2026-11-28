@@ -3,6 +3,7 @@ use core::iter::Chain;
 use le_stream::{FromLeStream, ToLeStream};
 use zb_core::types::Type;
 
+use super::super::attribute_value::AttributeValue;
 use crate::Status;
 
 /// Read Attributes Status Record.
@@ -10,13 +11,13 @@ use crate::Status;
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct ReadAttributesStatus {
     attribute_id: u16,
-    data: Result<Type, Result<Status, u8>>,
+    data: Result<AttributeValue, Result<Status, u8>>,
 }
 
 impl ReadAttributesStatus {
     /// Returns the attribute ID.
     pub fn into_parts(self) -> (u16, Result<Type, Result<Status, u8>>) {
-        (self.attribute_id, self.data)
+        (self.attribute_id, self.data.map(Type::from))
     }
 }
 
@@ -29,7 +30,7 @@ impl FromLeStream for ReadAttributesStatus {
         let status = Status::try_from(u8::from_le_stream(&mut bytes)?);
 
         let data = if Ok(Status::Success) == status {
-            Ok(Type::from_le_stream(bytes)?)
+            Ok(AttributeValue::from_le_stream(bytes)?)
         } else {
             Err(status)
         };
@@ -46,7 +47,7 @@ impl ToLeStream for ReadAttributesStatus {
 
     fn to_le_stream(self) -> Self::Iter {
         let (status, data) = match self.data {
-            Ok(typ) => (Status::Success.into(), Some(typ)),
+            Ok(typ) => (Status::Success.into(), Some(Type::from(typ))),
             Err(error) => match error {
                 Ok(status) => (status.into(), None),
                 Err(status) => (status, None),

@@ -24,13 +24,13 @@ impl AttributeReport {
     /// Creates an attribute report. The datatype must match the attribute definition.
     ///
     /// # Panics
-    /// Panics if the data is an array, structure, set, or bag.
+    /// Panics if the data is unknown, an array, a structure, a set, or a bag.
     #[must_use]
     #[track_caller]
     pub const fn new(attribute_id: u16, data: Type) -> Self {
         assert!(
             Self::is_reportable(&data),
-            "composite attributes cannot be reported"
+            "unsupported datatype for an attribute report"
         );
         Self { attribute_id, data }
     }
@@ -44,7 +44,7 @@ impl AttributeReport {
     const fn is_reportable(data: &Type) -> bool {
         !matches!(
             data,
-            Type::Array(_) | Type::Structure(_) | Type::Set(_) | Type::Bag(_)
+            Type::Unknown | Type::Array(_) | Type::Structure(_) | Type::Set(_) | Type::Bag(_)
         )
     }
 
@@ -89,6 +89,6 @@ impl TryFrom<ReportFields> for AttributeReport {
 
     fn try_from(fields: ReportFields) -> Result<Self, Self::Error> {
         Self::try_new(fields.attribute_id, fields.data)
-            .ok_or("composite attributes cannot be reported")
+            .ok_or("unsupported datatype for an attribute report")
     }
 }

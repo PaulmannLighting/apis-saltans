@@ -4,6 +4,7 @@ use self::configure_reporting::Receive;
 use self::default_response::DefaultResponse;
 use crate::macros::zcl_command_enum;
 
+mod attribute_value;
 pub mod configure_reporting;
 pub mod default_response;
 pub mod discover_attributes;
@@ -73,7 +74,80 @@ pub(crate) const fn reportable_change_width(datatype: u8) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
+    use le_stream::FromLeStream;
+    use zb_core::types::Type;
+
     use crate::{Cluster, Frame};
+
+    #[test]
+    fn foundation_commands_reject_unknown_attribute_values() {
+        const CLUSTER: u16 = 0x0006;
+        const UNKNOWN: u8 = 0xff;
+        const NO_DATA: u8 = 0x00;
+        const COMMANDS: &[&[u8]] = &[
+            &[0x08, 0x42, 0x01, 0x34, 0x12, 0x00],
+            &[0x00, 0x42, 0x02, 0x34, 0x12],
+            &[0x00, 0x42, 0x03, 0x34, 0x12],
+            &[0x00, 0x42, 0x05, 0x34, 0x12],
+            &[0x08, 0x42, 0x0a, 0x34, 0x12],
+            &[0x00, 0x42, 0x0f, 0x34, 0x12, 0x00],
+        ];
+        for prefix in COMMANDS {
+            assert!(Frame::parse(CLUSTER, prefix.iter().copied().chain([UNKNOWN])).is_err());
+            assert!(Frame::parse(CLUSTER, prefix.iter().copied().chain([NO_DATA])).is_ok());
+        }
+        assert_eq!(
+            Type::from_le_stream([UNKNOWN].into_iter()),
+            Some(Type::Unknown)
+        );
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn serde_attribute_values_keep_the_existing_shape_and_reject_unknown() {
+        use super::read_attributes::ReadAttributesStatus;
+        use super::report_attributes::AttributeReport;
+        use super::{Selector, write_attributes, write_attributes_structured};
+
+        const ID: u16 = 0x1234;
+        let selector = Selector::from_le_stream([0].into_iter()).unwrap();
+        let selector_json = serde_json::to_value(&selector).unwrap();
+        let read = serde_json::json!({"attribute_id": ID, "data": {"Ok": "NoData"}});
+        let status = serde_json::from_value::<ReadAttributesStatus>(read.clone()).unwrap();
+        assert_eq!(serde_json::to_value(status).unwrap(), read);
+        let write = write_attributes::Record::new(ID, Type::NoData);
+        assert_eq!(
+            serde_json::to_value(write).unwrap(),
+            serde_json::json!({"id": ID, "typ": "NoData"})
+        );
+
+        assert!(
+            serde_json::from_value::<ReadAttributesStatus>(
+                serde_json::json!({"attribute_id": ID, "data": {"Ok": "Unknown"}}),
+            )
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<write_attributes::Record>(
+                serde_json::json!({"id": ID, "typ": "Unknown"}),
+            )
+            .is_err()
+        );
+        assert!(serde_json::from_value::<write_attributes_structured::Record>(
+            serde_json::json!({"attribute_id": ID, "selector": selector_json, "data": "Unknown"}),
+        ).is_err());
+        assert!(
+            serde_json::from_value::<AttributeReport>(
+                serde_json::json!({"attribute_id": ID, "data": "Unknown"}),
+            )
+            .is_err()
+        );
+        assert!(write_attributes::Record::try_new(ID, Type::Unknown).is_none());
+        assert!(
+            write_attributes_structured::Record::try_new(ID, selector, Type::Unknown).is_none()
+        );
+        assert!(AttributeReport::try_new(ID, Type::Unknown).is_none());
+    }
 
     #[test]
     fn foundation_attribute_commands_accept_either_frame_direction() {
