@@ -415,10 +415,11 @@ fn server_request_response(
             Descriptor::default(),
             inbox.downgrade(),
         );
+        let scope = ZdpOperationScope::default();
         actor.handle_message_received(
             received_request(frame, broadcast),
             response_required,
-            Some(ZdpOperationScope::default()),
+            Some(scope.clone()),
         );
         if !response_required {
             assert!(actor.server_operations.is_empty());
@@ -445,9 +446,16 @@ fn server_request_response(
         .await
         .expect("management server operation completes");
         message.map(|message| {
-            let ApsMessage::Transmit { request, response } = message else {
+            let ApsMessage::Transmit {
+                request,
+                scope: reply_scope,
+                response,
+            } = message
+            else {
                 panic!("expected APS transmit");
             };
+            scope.revoke();
+            assert!(reply_scope.unwrap().is_revoked());
             response.send(Err(Error::SendError)).unwrap();
             (request.cluster_id(), request.asdu().to_vec())
         })
@@ -1259,7 +1267,9 @@ fn network_down_quarantines_a_submission_that_completed_outside_the_actor() {
             let (response, result) = oneshot::channel();
 
             transceiver.communicate(device, request, response);
-            let ApsMessage::Transmit { request, response } = aps_messages
+            let ApsMessage::Transmit {
+                request, response, ..
+            } = aps_messages
                 .recv()
                 .await
                 .expect("submission reaches the APS actor")

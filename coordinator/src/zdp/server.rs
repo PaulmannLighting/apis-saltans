@@ -562,7 +562,10 @@ impl Server {
             Metadata::new(Profile::Network, T::ID),
             Frame::new(seq, payload).to_le_stream().collect(),
         );
-        let transmission = self.aps.transmit(request).await?;
+        let transmission = self
+            .aps
+            .transmit_with_scope(request, self.ncp.zdp_operation_scope().cloned())
+            .await?;
         track_reply_completion(transmission, self.inbox.clone());
         Ok(())
     }
@@ -769,6 +772,9 @@ pub(super) fn track_reply_completion(
         let Err(error) = transmission.await else {
             return;
         };
+        if matches!(error, zb_hw::Error::ZdpOperationCancelled) {
+            return;
+        }
         let Some(inbox) = inbox.upgrade() else {
             error!("ZDP server response transmission failed after actor shutdown: {error}");
             return;

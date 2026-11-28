@@ -278,6 +278,12 @@ impl NcpHandle {
             .is_some_and(ZdpOperationScope::is_revoked)
     }
 
+    /// Return the network lifetime for ZDP operations submitted through this handle.
+    #[must_use]
+    pub const fn zdp_operation_scope(&self) -> Option<&ZdpOperationScope> {
+        self.zdp_operation_scope.as_ref()
+    }
+
     /// Hand a delegated ZDO address request back to the firmware.
     ///
     /// # Errors
@@ -360,13 +366,14 @@ impl NcpHandle {
     /// # Errors
     ///
     /// Returns an error if the command cannot be handed to the driver actor or the backend rejects
-    /// the request.
+    /// the request. A scoped reply also fails if its network was revoked before driver admission.
     #[cfg(feature = "coordinator")]
     pub async fn transmit(&self, request: DataRequest<Bytes>, counter: u8) -> Result<(), Error> {
         let (response, receiver) = channel();
         self.send(Message::Transmit {
             request,
             counter,
+            scope: self.zdp_operation_scope.clone(),
             response,
         })
         .await?;

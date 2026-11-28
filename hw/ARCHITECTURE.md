@@ -40,6 +40,7 @@ The transmit message carries:
 
 - an APS `DataRequest<bytes::Bytes>`
 - the wrapping `u8` APS counter assigned by the coordinator APS actor
+- an optional network lifetime for a reply to a delegated ZDP request
 - a one-shot backend-acceptance response
 
 ```mermaid
@@ -68,7 +69,9 @@ The coordinator handles collisions when it reuses a counter. Unacknowledged tran
 APS completion event.
 
 `Driver::transmit` reports whether the backend accepted the request. Eventual acknowledged completion
-remains asynchronous.
+remains asynchronous. For a scoped ZDP reply, the driver actor checks the network lifetime at
+admission. A revoked queued reply fails without a driver call, so APS can release its counter. If
+the driver was already called, its acceptance result still determines how APS tracks that counter.
 
 ## Other Commands
 

@@ -1,6 +1,7 @@
 use bytes::Bytes;
 use tokio::sync::oneshot::Sender;
 use zb_aps::apsde::{ConfirmStatus, DataRequest};
+use zb_hw::ZdpOperationScope;
 
 use super::{TransmissionResponse, TransmissionToken};
 use crate::Error;
@@ -12,6 +13,8 @@ pub enum Message {
     Transmit {
         /// APS data-service request to submit.
         request: DataRequest<Bytes>,
+        /// Network lifetime of a reply to a delegated ZDP request.
+        scope: Option<ZdpOperationScope>,
         /// Channel used to return the deferred APS completion.
         response: Sender<Result<TransmissionResponse, Error>>,
     },

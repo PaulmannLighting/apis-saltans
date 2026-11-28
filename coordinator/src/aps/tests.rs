@@ -1,4 +1,6 @@
+use std::future::poll_fn;
 use std::num::NonZeroUsize;
+use std::task::Poll;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -15,7 +17,7 @@ use zb_core::short_id::{Broadcast, Device as ShortDevice};
 use zb_core::{Endpoint, GroupId, IeeeAddress, Profile};
 use zb_hw::{
     ChannelMask, Driver, Error, Error as HardwareError, FoundNetwork, Operation, ScanDuration,
-    ScannedChannel, TransmissionError,
+    ScannedChannel, TransmissionError, ZdpOperationScope,
 };
 use zb_zdp::SimpleDescriptor;
 
@@ -175,11 +177,15 @@ fn waits_for_backend_acceptance_for_unacknowledged_transmission() {
                 )
                 .await
             });
-            let Message::Transmit { request, response } =
-                receiver.recv().await.expect("message must be available")
+            let Message::Transmit {
+                request,
+                response,
+                scope,
+            } = receiver.recv().await.expect("message must be available")
             else {
                 panic!("expected APS transmit message");
             };
+            assert!(scope.is_none());
             assert_eq!(request.profile_id(), metadata.profile().as_u16());
             assert_eq!(request.cluster_id(), metadata.cluster_id());
             assert_eq!(request.asdu(), PAYLOAD);
@@ -561,6 +567,123 @@ fn network_down_while_submitting_quarantines_after_acceptance() {
                 Some(&token.generation)
             );
         });
+}
+
+#[test]
+fn revoked_aps_reply_skips_driver_and_releases_counter() {
+    Runtime::new().unwrap().block_on(async {
+        let (acceptance, accepted) = tokio::sync::oneshot::channel();
+        let (ncp, driver) = DelayedDriver {
+            acceptance: Some(accepted),
+        }
+        .into_actor(NCP_CHANNEL_SIZE);
+        let (inbox, mut messages) = channel(CHANNEL_SIZE);
+        let mut actor = Transceiver::new(ncp, inbox.downgrade());
+        let scope = ZdpOperationScope::default();
+        let acknowledged_reply = || {
+            request(
+                unicast_destination(),
+                TxOptions::ACKNOWLEDGED_TRANSMISSION,
+                Bytes::new(),
+            )
+        };
+
+        let (response, result) = tokio::sync::oneshot::channel();
+        assert!(actor.handle_actor_message(Message::Transmit {
+            request: acknowledged_reply(),
+            scope: Some(scope.clone()),
+            response,
+        }));
+        let stale_reply = result.await.unwrap().unwrap();
+        scope.revoke();
+        assert!(actor.handle_actor_message(Message::NetworkDown));
+        assert!(matches!(
+            stale_reply.await,
+            Err(Error::Transmission(TransmissionError::Network(
+                zb_hw::NetworkError::NetworkDown
+            )))
+        ));
+
+        let driver = tokio::spawn(driver);
+        let finished = tokio::time::timeout(TEST_TIMEOUT, messages.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let Message::SubmissionFinished {
+            token,
+            result: Err(Error::ZdpOperationCancelled),
+        } = &finished
+        else {
+            panic!("the revoked reply should have been rejected before driver admission");
+        };
+        let counter = token.counter;
+        assert!(actor.handle_actor_message(finished));
+        assert!(!actor.state.responses.contains_key(&counter));
+        assert!(!actor.state.quarantined.contains_key(&counter));
+
+        // The new network can use the same counter after the skipped submission.
+        actor.state.next_counter = counter;
+        let (response, result) = tokio::sync::oneshot::channel();
+        assert!(actor.handle_actor_message(Message::Transmit {
+            request: acknowledged_reply(),
+            scope: Some(ZdpOperationScope::default()),
+            response,
+        }));
+        let fresh_reply = result.await.unwrap().unwrap();
+        acceptance.send(()).unwrap();
+        assert!(actor.handle_actor_message(messages.recv().await.unwrap()));
+        assert!(actor.handle_actor_message(Message::Confirm {
+            counter,
+            status: ConfirmStatus::success(),
+        }));
+        assert!(fresh_reply.await.is_ok());
+        drop(actor);
+        tokio::time::timeout(TEST_TIMEOUT, driver)
+            .await
+            .unwrap()
+            .unwrap();
+    });
+}
+
+#[test]
+fn an_admitted_scoped_reply_reports_driver_acceptance_after_revocation() {
+    Runtime::new().unwrap().block_on(async {
+        let (acceptance, accepted) = tokio::sync::oneshot::channel();
+        let (ncp, driver) = DelayedDriver {
+            acceptance: Some(accepted),
+        }
+        .into_actor(NCP_CHANNEL_SIZE);
+        let scope = ZdpOperationScope::default();
+        let ncp = ncp.with_zdp_operation_scope(scope.clone());
+        let mut driver = std::pin::pin!(driver);
+        let mut submitted = std::pin::pin!(ncp.transmit(
+            request(
+                unicast_destination(),
+                TxOptions::ACKNOWLEDGED_TRANSMISSION,
+                Bytes::new()
+            ),
+            FIRST_COUNTER,
+        ));
+        assert!(
+            poll_fn(|context| Poll::Ready(submitted.as_mut().poll(context)))
+                .await
+                .is_pending()
+        );
+        assert!(
+            poll_fn(|context| Poll::Ready(driver.as_mut().poll(context)))
+                .await
+                .is_pending()
+        );
+
+        scope.revoke();
+        acceptance.send(()).unwrap();
+        assert!(
+            poll_fn(|context| Poll::Ready(driver.as_mut().poll(context)))
+                .await
+                .is_pending()
+        );
+        assert!(submitted.await.is_ok());
+    });
 }
 
 #[test]

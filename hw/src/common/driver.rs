@@ -319,11 +319,17 @@ where
             Message::Transmit {
                 request,
                 counter,
+                scope,
                 response,
             } => {
-                response
-                    .send(driver.transmit(request, counter).await)
-                    .unwrap_or_else(drop);
+                // Report actual acceptance after admission. APS may need to quarantine the
+                // counter until an accepted transmission's confirmation arrives.
+                let result = if scope.as_ref().is_some_and(ZdpOperationScope::is_revoked) {
+                    Err(Error::ZdpOperationCancelled)
+                } else {
+                    driver.transmit(request, counter).await
+                };
+                response.send(result).unwrap_or_else(drop);
             }
         }
     }

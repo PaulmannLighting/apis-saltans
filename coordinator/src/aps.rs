@@ -12,7 +12,7 @@ use zb_aps::TxOptions;
 use zb_aps::apsde::{
     ConfirmStatus, DataRequest, IndividualEndpoint, RequestDestination, RequestParameters,
 };
-use zb_hw::{NcpHandle, TransmissionError};
+use zb_hw::{NcpHandle, TransmissionError, ZdpOperationScope};
 
 pub use self::message::Message;
 pub use self::metadata::Metadata;
@@ -86,10 +86,23 @@ impl Aps {
         &self,
         request: DataRequest<Bytes>,
     ) -> Result<TransmissionResponse, crate::Error> {
+        self.transmit_with_scope(request, None).await
+    }
+
+    /// Queue a reply whose driver admission is bound to the incoming ZDP request's network.
+    pub(crate) async fn transmit_with_scope(
+        &self,
+        request: DataRequest<Bytes>,
+        scope: Option<ZdpOperationScope>,
+    ) -> Result<TransmissionResponse, crate::Error> {
         let (response, result) = channel();
 
         self.0
-            .send(Message::Transmit { request, response })
+            .send(Message::Transmit {
+                request,
+                scope,
+                response,
+            })
             .await
             .map_err(|_| crate::Error::from(zb_hw::Error::ActorUnavailable))?;
 
@@ -455,8 +468,12 @@ impl Transceiver {
 
     fn handle_actor_message(&mut self, message: Message) -> bool {
         match message {
-            Message::Transmit { request, response } => {
-                self.transmit(request, response);
+            Message::Transmit {
+                request,
+                scope,
+                response,
+            } => {
+                self.transmit(request, scope, response);
             }
             Message::SubmissionFinished { token, result } => {
                 if self.state.finish_submission(token, result) {
@@ -495,6 +512,7 @@ impl Transceiver {
     fn transmit(
         &mut self,
         request: DataRequest<Bytes>,
+        scope: Option<ZdpOperationScope>,
         response: OneshotSender<Result<TransmissionResponse, crate::Error>>,
     ) {
         let acknowledged = acknowledged(&request);
@@ -512,11 +530,19 @@ impl Transceiver {
         }
 
         self.state.store_submission(token, acknowledged, completion);
-        self.spawn_transmission(request, token);
+        self.spawn_transmission(request, token, scope);
     }
 
-    fn spawn_transmission(&self, request: DataRequest<Bytes>, token: TransmissionToken) {
-        let ncp = self.ncp.clone();
+    fn spawn_transmission(
+        &self,
+        request: DataRequest<Bytes>,
+        token: TransmissionToken,
+        scope: Option<ZdpOperationScope>,
+    ) {
+        let mut ncp = self.ncp.clone();
+        if let Some(scope) = scope {
+            ncp = ncp.with_zdp_operation_scope(scope);
+        }
         let inbox = self.inbox.clone();
         spawn(async move {
             let result = ncp.transmit(request, token.counter).await;
