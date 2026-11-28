@@ -1,6 +1,6 @@
 //! Cluster groups.
 
-use zb_core::ClusterSpecific;
+use zb_core::{ClusterSpecific, Direction};
 
 use self::general::{alarms, basic, groups, identify, level, on_off, ota_upgrade, scenes};
 use self::lighting::color_control;
@@ -76,7 +76,14 @@ impl Cluster {
                     basic::Command::parse_zcl_frame(header, bytes, names).map(Self::Basic)
                 }
                 <groups::Command as ClusterSpecific>::ID => {
-                    groups::Command::parse_zcl_frame(header, bytes, names).map(Self::Groups)
+                    let mut bytes = bytes;
+                    let command = groups::Command::parse_zcl_frame(header, &mut bytes, names)?;
+                    if header.control().direction() == Direction::ClientToServer
+                        && bytes.next().is_some()
+                    {
+                        return Err(ParseFrameError::InsufficientPayload);
+                    }
+                    Ok(Self::Groups(command))
                 }
                 <identify::Command as ClusterSpecific>::ID => {
                     identify::Command::parse_zcl_frame(header, bytes, names).map(Self::Identify)

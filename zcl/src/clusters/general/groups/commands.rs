@@ -130,6 +130,42 @@ mod tests {
     }
 
     #[test]
+    fn groups_request_frames_reject_bytes_after_the_payload() {
+        use crate::Frame;
+
+        const GROUPS: u16 = 0x0004;
+        const REQUESTS: &[(u8, &[u8])] = &[
+            (0x00, &[0x34, 0x12, 1, b'A']),
+            (0x01, &[0x34, 0x12]),
+            (0x02, &[1, 0x34, 0x12]),
+            (0x03, &[0x34, 0x12]),
+            (0x04, &[]),
+            (0x05, &[0x34, 0x12, 1, b'A']),
+        ];
+        const TRAILING: u8 = 0xaa;
+        const PEER_ADD_GROUP: [u8; 7] = [0x01, 0x42, 0, 0x34, 0x12, 1, 0xe9];
+        for &(command_id, payload) in REQUESTS {
+            let wire = [0x01, 0x42, command_id]
+                .into_iter()
+                .chain(payload.iter().copied());
+            assert!(Frame::parse(GROUPS, wire.clone()).is_ok());
+            assert!(Frame::parse(GROUPS, wire.chain([TRAILING])).is_err());
+        }
+
+        let latin1 = |octets: &[u8]| Some(octets.len());
+        assert!(
+            Frame::parse_with_name_decoder(GROUPS, PEER_ADD_GROUP.into_iter(), &latin1).is_ok()
+        );
+        let trailing = PEER_ADD_GROUP.into_iter().chain([TRAILING]);
+        assert!(Frame::parse_with_name_decoder(GROUPS, trailing.clone(), &latin1).is_err());
+        assert!(Frame::parse_with_encoded_names(GROUPS, trailing).is_err());
+
+        let mut stream = REQUESTS[0].1.iter().copied().chain([TRAILING]);
+        assert!(AddGroup::from_le_stream(&mut stream).is_some());
+        assert_eq!(stream.next(), Some(TRAILING));
+    }
+
+    #[test]
     fn default_group_parser_and_checked_constructor_reject_oversized_utf8_names() {
         use zb_core::GroupId;
         use zb_core::types::String;
