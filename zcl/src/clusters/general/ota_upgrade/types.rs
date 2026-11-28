@@ -395,7 +395,7 @@ impl WaitForData {
         self.request_time
     }
 
-    /// Return the new minimum delay between block requests in seconds.
+    /// Return the new minimum delay between block requests in milliseconds.
     #[must_use]
     pub const fn minimum_block_period(self) -> u16 {
         self.minimum_block_period

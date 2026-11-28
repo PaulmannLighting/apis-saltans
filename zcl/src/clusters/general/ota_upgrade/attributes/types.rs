@@ -30,9 +30,34 @@ zcl_attribute_newtype! {
 
         /// The client is waiting for another required image.
         WaitForMore = 0x05,
+
+        /// The image is waiting for an external activation event.
+        WaitingForExternalEvent = 0x06,
     }
 }
 
 impl ReportingType for UpgradeServerId {
     type Configuration = Discrete<Self>;
+}
+
+zcl_attribute_newtype! {
+    /// Selects how a downloaded image may be activated.
+    pub enum UpgradeActivationPolicy: Enum8 {
+        /// The OTA server can authorize activation.
+        OtaServerAllowed = 0x00,
+
+        /// Activation requires an out-of-band mechanism.
+        OutOfBandOnly = 0x01,
+    }
+}
+
+zcl_attribute_newtype! {
+    /// Selects what happens if activation cannot be obtained from the server.
+    pub enum UpgradeTimeoutPolicy: Enum8 {
+        /// Apply the downloaded image after the timeout.
+        ApplyAfterTimeout = 0x00,
+
+        /// Wait for explicit activation even after the timeout.
+        WaitForActivation = 0x01,
+    }
 }

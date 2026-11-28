@@ -4,7 +4,8 @@
 //! clients and servers.
 
 pub use self::attributes::{
-    Id, ImageUpgradeStatus, Readable, Reportable, SendReport, UpgradeServerId, Writable,
+    Id, ImageUpgradeStatus, Readable, Reportable, SendReport, UpgradeActivationPolicy,
+    UpgradeServerId, UpgradeTimeoutPolicy, Writable,
 };
 pub use self::commands::{
     Command, ImageBlockRequest, ImageBlockResponse, ImageNotify, ImagePageRequest,

@@ -49,7 +49,7 @@ zcl_command! {
                 self.request_node_address
             }
 
-            /// Return the client's current minimum block period in seconds when present.
+            /// Return the client's current minimum block period in milliseconds when present.
             #[must_use]
             pub const fn minimum_block_period(&self) -> Option<u16> {
                 self.minimum_block_period
