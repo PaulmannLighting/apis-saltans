@@ -120,7 +120,7 @@ pub(super) fn read_configuration_records<I>(bytes: I) -> Option<ConfigurationRec
 where
     I: Iterator<Item = u8>,
 {
-    ConfigurationRecords::try_new(crate::storage::read_records(bytes)?).ok()
+    ConfigurationRecords::try_new(Records::from_le_stream(bytes)?).ok()
 }
 
 #[cfg(feature = "serde")]

@@ -93,7 +93,7 @@ zcl_command! {
             where
                 I: Iterator<Item = u8>,
             {
-                Self::try_new(crate::storage::read_records(bytes)?)
+                Self::try_new(Records::from_le_stream(bytes)?)
             }
         }
     }
@@ -261,6 +261,74 @@ mod tests {
             Receive::deserialize_compatible(&mut serde_json::Deserializer::from_str(EMPTY))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn configuration_lists_round_trip_at_and_above_255_records() {
+        use core::fmt::Debug;
+
+        use super::ReportingDirection;
+        use crate::ReportingConfiguration;
+
+        fn check_wire<T>(value: &T)
+        where
+            T: Clone + Debug + Eq + FromLeStream + ToLeStream,
+        {
+            let bytes: Vec<_> = value.clone().to_le_stream().collect();
+            let decoded = T::from_le_stream_exact(bytes.iter().copied()).unwrap();
+            assert_eq!(&decoded, value);
+            assert!(T::from_le_stream_exact(bytes[..bytes.len() - 1].iter().copied()).is_err());
+        }
+
+        for count in [255_u16, 256] {
+            let send = Send::try_new(
+                (0..count)
+                    .map(|id| {
+                        Discrete::<Bool>::new(0, 60)
+                            .try_into_configuration(id)
+                            .unwrap()
+                    })
+                    .collect(),
+            )
+            .unwrap();
+            let receive = Receive::try_new(
+                (0..count)
+                    .map(|id| AttributeReportingConfiguration::new(id, TIMEOUT_PERIOD))
+                    .collect(),
+            )
+            .unwrap();
+            let response = Response::new(
+                (0..count)
+                    .map(|id| {
+                        AttributeStatus::failure(
+                            Status::UnsupportedAttribute,
+                            ReportingDirection::Send,
+                            id,
+                        )
+                        .unwrap()
+                    })
+                    .collect(),
+            )
+            .unwrap();
+
+            check_wire(&send);
+            check_wire(&receive);
+            check_wire(&response);
+
+            #[cfg(feature = "serde")]
+            {
+                fn check_serde<T>(value: &T)
+                where
+                    T: Debug + Eq + serde::Serialize + serde::de::DeserializeOwned,
+                {
+                    let json = serde_json::to_vec(value).unwrap();
+                    assert_eq!(&serde_json::from_slice::<T>(&json).unwrap(), value);
+                }
+                check_serde(&send);
+                check_serde(&receive);
+                check_serde(&response);
+            }
+        }
     }
 
     #[test]
