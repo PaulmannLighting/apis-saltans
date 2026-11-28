@@ -217,7 +217,7 @@ where
         #[cfg(not(feature = "alloc"))]
         let elements_start = self.position;
         #[cfg(feature = "alloc")]
-        let mut seen = BTreeSet::new();
+        let mut seen = BTreeSet::<&[u8]>::new();
         for _ in 0..count {
             let start = self.position;
             self.value(datatype, depth + 1)?;
@@ -225,7 +225,12 @@ where
                 let value = encoded.get(start..self.position)?;
                 #[cfg(feature = "alloc")]
                 {
-                    if !seen.insert(value) {
+                    if (is_collection(datatype)
+                        && seen
+                            .iter()
+                            .any(|previous| equivalent(datatype, previous, value)))
+                        || !seen.insert(value)
+                    {
                         return None;
                     }
                 }
@@ -248,11 +253,100 @@ fn contains(previous: &[u8], value: &[u8], datatype: u8, depth: u8) -> Option<bo
     while reader.position < previous.len() {
         let start = reader.position;
         reader.value(datatype, depth)?;
-        if previous.get(start..reader.position)? == value {
+        if equivalent(datatype, previous.get(start..reader.position)?, value) {
             return Some(true);
         }
     }
     Some(false)
+}
+
+const fn is_collection(datatype: u8) -> bool {
+    matches!(datatype, ARRAY | STRUCTURE | SET | BAG)
+}
+
+#[derive(Clone)]
+struct Elements<'a> {
+    datatype: Option<u8>,
+    count: u16,
+    payload: &'a [u8],
+}
+
+impl<'a> Elements<'a> {
+    fn new(kind: u8, payload: &'a [u8]) -> Option<Self> {
+        let (datatype, payload) = if kind == STRUCTURE {
+            (None, payload)
+        } else {
+            let (&datatype, payload) = payload.split_first()?;
+            (Some(datatype), payload)
+        };
+        let (count, payload) = payload.split_first_chunk()?;
+        Some(Self {
+            datatype,
+            count: u16::from_le_bytes(*count),
+            payload,
+        })
+    }
+}
+
+impl<'a> Iterator for Elements<'a> {
+    type Item = (u8, &'a [u8]);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if matches!(self.count, 0 | NON_VALUE) {
+            return None;
+        }
+        let (datatype, payload) = match self.datatype {
+            Some(datatype) => (datatype, self.payload),
+            None => {
+                let (&datatype, payload) = self.payload.split_first()?;
+                (datatype, payload)
+            }
+        };
+        // Both values were already walked by the validator before comparison.
+        let mut reader = ValueReader::new(payload.iter().copied(), None);
+        reader.value(datatype, 0)?;
+        let (value, remaining) = payload.split_at_checked(reader.position)?;
+        self.payload = remaining;
+        self.count -= 1;
+        Some((datatype, value))
+    }
+}
+
+fn equivalent(datatype: u8, left: &[u8], right: &[u8]) -> bool {
+    if left == right {
+        return true;
+    }
+    if !is_collection(datatype) {
+        return false;
+    }
+    let (Some(left), Some(mut right)) = (
+        Elements::new(datatype, left),
+        Elements::new(datatype, right),
+    ) else {
+        return false;
+    };
+    if left.datatype != right.datatype || left.count != right.count {
+        return false;
+    }
+    match datatype {
+        SET => left
+            .into_iter()
+            .all(|element| right.clone().any(|other| equal_elements(element, other))),
+        BAG => left.clone().all(|element| {
+            let matches = |other| equal_elements(element, other);
+            left.clone().filter(|&other| matches(other)).count()
+                == right.clone().filter(|&other| matches(other)).count()
+        }),
+        _ => left.into_iter().all(|element| {
+            right
+                .next()
+                .is_some_and(|other| equal_elements(element, other))
+        }),
+    }
+}
+
+fn equal_elements(left: (u8, &[u8]), right: (u8, &[u8])) -> bool {
+    left.0 == right.0 && equivalent(left.0, left.1, right.1)
 }
 
 fn validate(datatype: u8, payload: &[u8]) -> Option<()> {
@@ -315,6 +409,36 @@ mod tests {
                 .element_count(),
             None
         );
+    }
+
+    #[test]
+    fn nested_set_uniqueness_uses_value_equality() {
+        const DUPLICATES: &[&[u8]] = &[
+            &[0x50, 2, 0, 0x20, 2, 0, 1, 2, 0x20, 2, 0, 2, 1],
+            &[0x51, 2, 0, 0x20, 3, 0, 1, 1, 2, 0x20, 3, 0, 2, 1, 1],
+            &[
+                0x48, 2, 0, 0x50, 1, 0, 0x20, 2, 0, 1, 2, 0x50, 1, 0, 0x20, 2, 0, 2, 1,
+            ],
+            &[
+                0x4c, 2, 0, 1, 0, 0x50, 0x20, 2, 0, 1, 2, 1, 0, 0x50, 0x20, 2, 0, 2, 1,
+            ],
+        ];
+        for payload in DUPLICATES {
+            let mut stream = payload.iter().copied().chain([0xaa]);
+            assert!(Set::from_le_stream(&mut stream).is_none());
+            assert_eq!(stream.next(), Some(0xaa));
+            assert!(Set::try_from(*payload).is_err());
+        }
+
+        const DISTINCT: &[&[u8]] = &[
+            &[0x48, 2, 0, 0x20, 2, 0, 1, 2, 0x20, 2, 0, 2, 1],
+            &[0x51, 2, 0, 0x20, 3, 0, 1, 1, 2, 0x20, 3, 0, 1, 2, 2],
+            &[0x4c, 2, 0, 2, 0, 0x20, 1, 0x10, 1, 2, 0, 0x10, 1, 0x20, 1],
+        ];
+        for payload in DISTINCT {
+            let set = Set::try_from(*payload).unwrap();
+            assert!(set.to_le_stream().eq(payload.iter().copied()));
+        }
     }
 
     #[test]
