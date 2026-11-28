@@ -79,7 +79,7 @@ crate::zdp_command! {
         /// Return the group or extended binding destination.
         #[must_use]
         #[expect(clippy::missing_panics_doc, reason = "extended destinations always store an endpoint")]
-        pub fn destination(&self) -> Destination {
+        pub const fn destination(&self) -> Destination {
             match &self.dst_address {
                 Address::Group(addr) => Destination::Group(*addr),
                 Address::Extended(addr) => Destination::Extended {
