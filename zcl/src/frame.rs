@@ -4,11 +4,14 @@ use le_stream::{FromLeStream, ToLeStream};
 use zb_aps::{Data, Payload};
 
 pub use self::header::{Control, Direction, Header, Scope};
+pub use self::name_decoder::NameDecoder;
+pub(crate) use self::name_decoder::{MAX_NAME_CHARACTERS, NameValidation};
 pub use self::parse_frame_error::ParseFrameError;
 pub use self::unsequenced::{EncodeCommandError, UnsequencedFrame, UnsequencedHeader};
 use crate::Cluster;
 
 mod header;
+mod name_decoder;
 mod parse_frame_error;
 mod unsequenced;
 
@@ -83,16 +86,24 @@ impl Frame<Cluster> {
     where
         T: Iterator<Item = u8>,
     {
-        let frame = Self::parse_with_encoded_names(cluster_id, bytes)?;
-        let valid_names = match frame.payload() {
-            Cluster::Groups(command) => command.valid_utf8_names(),
-            Cluster::Scenes(command) => command.valid_utf8_names(),
-            _ => true,
-        };
-        if !valid_names {
-            return Err(ParseFrameError::InsufficientPayload);
-        }
-        Ok(frame)
+        Self::parse_names(cluster_id, bytes, NameValidation::Utf8)
+    }
+
+    /// Parses a frame using the peer's declared character set for group and scene names.
+    ///
+    /// Names retain their original octets after validation.
+    ///
+    /// # Errors
+    /// Returns an error for an invalid frame or a name outside the 16-character limit.
+    pub fn parse_with_name_decoder<T>(
+        cluster_id: u16,
+        bytes: T,
+        decoder: &dyn NameDecoder,
+    ) -> Result<Self, ParseFrameError>
+    where
+        T: Iterator<Item = u8>,
+    {
+        Self::parse_names(cluster_id, bytes, NameValidation::Peer(decoder))
     }
 
     /// Parse a ZCL frame preserving names in the peer's declared character set.
@@ -101,15 +112,35 @@ impl Frame<Cluster> {
     ///
     /// # Errors
     /// Returns [`ParseFrameError`] if the frame cannot be parsed.
-    pub fn parse_with_encoded_names<T>(
+    pub fn parse_with_encoded_names<T>(cluster_id: u16, bytes: T) -> Result<Self, ParseFrameError>
+    where
+        T: Iterator<Item = u8>,
+    {
+        Self::parse_names(cluster_id, bytes, NameValidation::Encoded)
+    }
+
+    /// Converts an APS frame using the peer's declared name encoding.
+    ///
+    /// # Errors
+    /// Returns an error for an invalid frame or a name outside the 16-character limit.
+    pub fn try_from_aps_with_name_decoder(
+        frame: Data<Payload>,
+        decoder: &dyn NameDecoder,
+    ) -> Result<Self, ParseFrameError> {
+        let (header, payload) = frame.into_parts();
+        Self::parse_with_name_decoder(header.cluster_id(), payload.into_iter(), decoder)
+    }
+
+    fn parse_names<T>(
         cluster_id: u16,
         mut bytes: T,
+        names: NameValidation<'_>,
     ) -> Result<Self, ParseFrameError>
     where
         T: Iterator<Item = u8>,
     {
         let header = Header::from_le_stream(&mut bytes).ok_or(ParseFrameError::MissingHeader)?;
-        let payload = Cluster::parse_zcl_cluster(cluster_id, header, bytes)?;
+        let payload = Cluster::parse_zcl_cluster(cluster_id, header, bytes, names)?;
         Ok(Self { header, payload })
     }
 }

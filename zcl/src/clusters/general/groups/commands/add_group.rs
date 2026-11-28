@@ -1,9 +1,11 @@
 use core::str::Utf8Error;
 
+use le_stream::FromLeStream;
 use zb_core::types::Uint16;
 use zb_core::{Cluster, Direction, GroupId};
 
 use super::AddGroupResponse;
+use crate::frame::NameValidation;
 use crate::groups::GroupName;
 use crate::macros::zcl_command;
 
@@ -64,5 +66,28 @@ zcl_command! {
                 self.group_name.as_bytes()
             }
         }
+
+        from_le_stream {
+            fn from_le_stream<I>(bytes: I) -> Option<Self>
+            where
+                I: Iterator<Item = u8>,
+            {
+                Self::read_with_names(bytes, NameValidation::Utf8)
+            }
+        }
+    }
+}
+
+impl AddGroup {
+    pub(crate) fn read_with_names<I>(mut bytes: I, names: NameValidation<'_>) -> Option<Self>
+    where
+        I: Iterator<Item = u8>,
+    {
+        let group_id = Uint16::from_le_stream(&mut bytes)?;
+        let group_name = GroupName::read_with_names(bytes, names)?;
+        Some(Self {
+            group_id,
+            group_name,
+        })
     }
 }

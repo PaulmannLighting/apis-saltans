@@ -4,6 +4,7 @@ use zb_core::ClusterSpecific;
 
 use self::general::{alarms, basic, groups, identify, level, on_off, ota_upgrade, scenes};
 use self::lighting::color_control;
+use crate::frame::NameValidation;
 use crate::{Header, ParseFrameError, Scope};
 
 pub mod general;
@@ -56,6 +57,7 @@ impl Cluster {
         cluster_id: u16,
         header: Header,
         bytes: T,
+        names: NameValidation<'_>,
     ) -> Result<Self, ParseFrameError>
     where
         T: Iterator<Item = u8>,
@@ -66,37 +68,41 @@ impl Cluster {
         };
 
         match typ {
-            Scope::Global => global::Command::parse_zcl_frame(header, bytes).map(Self::Global),
+            Scope::Global => {
+                global::Command::parse_zcl_frame(header, bytes, names).map(Self::Global)
+            }
             Scope::ClusterSpecific => match cluster_id {
                 <basic::Command as ClusterSpecific>::ID => {
-                    basic::Command::parse_zcl_frame(header, bytes).map(Self::Basic)
+                    basic::Command::parse_zcl_frame(header, bytes, names).map(Self::Basic)
                 }
                 <groups::Command as ClusterSpecific>::ID => {
-                    groups::Command::parse_zcl_frame(header, bytes).map(Self::Groups)
+                    groups::Command::parse_zcl_frame(header, bytes, names).map(Self::Groups)
                 }
                 <identify::Command as ClusterSpecific>::ID => {
-                    identify::Command::parse_zcl_frame(header, bytes).map(Self::Identify)
+                    identify::Command::parse_zcl_frame(header, bytes, names).map(Self::Identify)
                 }
                 <on_off::Command as ClusterSpecific>::ID => {
-                    on_off::Command::parse_zcl_frame(header, bytes).map(Self::OnOff)
+                    on_off::Command::parse_zcl_frame(header, bytes, names).map(Self::OnOff)
                 }
                 <level::Command as ClusterSpecific>::ID => {
-                    level::Command::parse_zcl_frame(header, bytes).map(Self::Level)
+                    level::Command::parse_zcl_frame(header, bytes, names).map(Self::Level)
                 }
                 <alarms::Command as ClusterSpecific>::ID => {
-                    alarms::Command::parse_zcl_frame(header, bytes).map(Self::Alarms)
+                    alarms::Command::parse_zcl_frame(header, bytes, names).map(Self::Alarms)
                 }
                 <scenes::Command as ClusterSpecific>::ID => {
-                    scenes::Command::parse_zcl_frame(header, bytes).map(Self::Scenes)
+                    scenes::Command::parse_zcl_frame(header, bytes, names).map(Self::Scenes)
                 }
                 <ota_upgrade::Command as ClusterSpecific>::ID => {
-                    ota_upgrade::Command::parse_zcl_frame(header, bytes).map(Self::OtaUpgrade)
+                    ota_upgrade::Command::parse_zcl_frame(header, bytes, names)
+                        .map(Self::OtaUpgrade)
                 }
                 <color_control::Command as ClusterSpecific>::ID => {
-                    color_control::Command::parse_zcl_frame(header, bytes).map(Self::ColorControl)
+                    color_control::Command::parse_zcl_frame(header, bytes, names)
+                        .map(Self::ColorControl)
                 }
                 <ias::zone::Command as ClusterSpecific>::ID => {
-                    ias::zone::Command::parse_zcl_frame(header, bytes).map(Self::IasZone)
+                    ias::zone::Command::parse_zcl_frame(header, bytes, names).map(Self::IasZone)
                 }
                 invalid_cluster_id => Err(ParseFrameError::InvalidClusterId(invalid_cluster_id)),
             },

@@ -1,10 +1,11 @@
 use core::iter::{Chain, Once, once};
 
-use le_stream::ToLeStream;
+use le_stream::{FromLeStream, ToLeStream};
 use zb_core::types::Uint16;
 use zb_core::{Cluster, Direction};
 
 use crate::Status;
+use crate::frame::NameValidation;
 use crate::groups::GroupName;
 use crate::macros::zcl_command;
 
@@ -70,17 +71,11 @@ zcl_command! {
             }
         }
         from_le_stream {
-            fn from_le_stream<I>(mut bytes: I) -> Option<Self>
+            fn from_le_stream<I>(bytes: I) -> Option<Self>
             where
                 I: Iterator<Item = u8>,
             {
-                let status = u8::from_le_stream(&mut bytes)?;
-                let group_id = Uint16::from_le_stream(&mut bytes)?;
-                let group_name = GroupName::from_le_stream(bytes)?;
-                if status != Status::Success as u8 && !group_name.as_bytes().is_empty() {
-                    return None;
-                }
-                Some(Self { status, group_id, group_name })
+                Self::read_with_names(bytes, NameValidation::Utf8)
             }
         }
 
@@ -96,5 +91,24 @@ zcl_command! {
                 once(self.status).chain(self.group_id.to_le_stream()).chain(name.to_le_stream())
             }
         }
+    }
+}
+
+impl ViewGroupResponse {
+    pub(crate) fn read_with_names<I>(mut bytes: I, names: NameValidation<'_>) -> Option<Self>
+    where
+        I: Iterator<Item = u8>,
+    {
+        let status = u8::from_le_stream(&mut bytes)?;
+        let group_id = Uint16::from_le_stream(&mut bytes)?;
+        let group_name = GroupName::read_with_names(bytes, names)?;
+        if status != Status::Success as u8 && !group_name.as_bytes().is_empty() {
+            return None;
+        }
+        Some(Self {
+            status,
+            group_id,
+            group_name,
+        })
     }
 }

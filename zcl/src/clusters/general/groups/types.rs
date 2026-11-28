@@ -3,9 +3,10 @@ use core::str::Utf8Error;
 use le_stream::{FromLeStream, ToLeStream};
 use zb_core::types::{String, Uint8, Uint16};
 
+use crate::frame::{MAX_NAME_CHARACTERS, NameValidation};
+
 const AT_LEAST_ONE_CAPACITY: u8 = Uint8::MAX.into_inner();
 
-const MAX_NAME_CHARACTERS: usize = 16;
 const MAX_UTF8_NAME_OCTETS: usize = MAX_NAME_CHARACTERS * char::MAX_LEN_UTF8;
 
 /// Remaining capacity of a device's group table.
@@ -43,24 +44,10 @@ pub type GroupList = heapless::Vec<Uint16, { Uint8::MAX.into_inner() as usize },
 #[cfg_attr(
     feature = "serde",
     derive(serde::Serialize, serde::Deserialize),
-    serde(try_from = "EncodedName", into = "String")
+    serde(try_from = "String", into = "String")
 )]
 #[derive(Clone, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd, ToLeStream)]
 pub struct GroupName(String);
-
-#[cfg(feature = "serde")]
-#[derive(serde::Deserialize)]
-#[serde(transparent)]
-struct EncodedName(String);
-
-#[cfg(feature = "serde")]
-impl TryFrom<EncodedName> for GroupName {
-    type Error = InvalidGroupName;
-
-    fn try_from(value: EncodedName) -> Result<Self, Self::Error> {
-        Self::from_encoded(value.0)
-    }
-}
 
 /// A group name is not valid UTF-8 or exceeds the ZCL name limit.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
@@ -108,11 +95,34 @@ impl GroupName {
         Self::checked_utf8(self.try_as_str()?)
     }
 
-    pub(super) fn checked_utf8(value: &str) -> Result<&str, InvalidGroupName> {
+    fn checked_utf8(value: &str) -> Result<&str, InvalidGroupName> {
         if value.chars().take(MAX_NAME_CHARACTERS + 1).count() > MAX_NAME_CHARACTERS {
             return Err(InvalidGroupName::TooLong);
         }
         Ok(value)
+    }
+
+    /// Reads stored name octets in a peer-declared encoding.
+    ///
+    /// The caller checks the decoded character count.
+    ///
+    /// # Errors
+    /// Returns an error for an invalid ZCL string, including the non-value.
+    #[cfg(feature = "serde")]
+    pub fn deserialize_encoded<'de, D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let encoded = serde::Deserialize::deserialize(deserializer)?;
+        Self::from_encoded(encoded).map_err(serde::de::Error::custom)
+    }
+
+    pub(super) fn read_with_names<I>(bytes: I, names: NameValidation<'_>) -> Option<Self>
+    where
+        I: Iterator<Item = u8>,
+    {
+        let name = Self::from_encoded(String::from_le_stream(bytes)?).ok()?;
+        names.accepts(name.as_bytes()).then_some(name)
     }
 
     /// Returns the encoded characters.
@@ -162,7 +172,6 @@ impl FromLeStream for GroupName {
     where
         I: Iterator<Item = u8>,
     {
-        let value: String = String::from_le_stream(bytes)?;
-        Self::from_encoded(value).ok()
+        Self::read_with_names(bytes, NameValidation::Utf8)
     }
 }

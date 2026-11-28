@@ -37,7 +37,7 @@ pub use self::clusters::measurement_and_sensing::{
 pub use self::clusters::{Cluster, global, ias};
 pub use self::command::{Command, Directed, ParseDirection, Scoped};
 pub use self::frame::{
-    Control, Direction, EncodeCommandError, Frame, Header, ParseFrameError, Scope,
+    Control, Direction, EncodeCommandError, Frame, Header, NameDecoder, ParseFrameError, Scope,
     UnsequencedFrame, UnsequencedHeader,
 };
 pub use self::options::Options;

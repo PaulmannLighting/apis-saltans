@@ -155,10 +155,31 @@ fn default_scene_parser_rejects_oversized_utf8_names() {
     let wire = [0x01, 0x42, 0x00, 0x34, 0x12, 7, 2, 0, 17]
         .into_iter()
         .chain(NAME.iter().copied());
+    assert!(AddScene::from_le_stream(wire.clone().skip(3)).is_none());
+    assert!(EnhancedAddScene::from_le_stream(wire.clone().skip(3)).is_none());
     assert!(Frame::parse(0x0005, wire.clone()).is_err());
     let frame = Frame::parse_with_encoded_names(0x0005, wire).unwrap();
     let scene = AddScene::try_from(frame.into_payload()).unwrap();
     assert_eq!(scene.scene().scene_name().as_bytes(), Some(NAME));
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn scene_command_serde_rejects_overlong_utf8_names() {
+    let json = serde_json::json!({
+        "group_id": 4660,
+        "scene_id": 7,
+        "scene": {
+            "transition_time": 0,
+            "scene_name": b"abcdefghijklmnopq",
+            "extension_field_sets": []
+        }
+    });
+    assert!(serde_json::from_value::<AddScene>(json.clone()).is_err());
+    assert!(serde_json::from_value::<EnhancedAddScene>(json).is_err());
+    let name = SceneName::try_from("é".repeat(16).as_str()).unwrap();
+    let json = serde_json::to_string(&name).unwrap();
+    assert_eq!(serde_json::from_str::<SceneName>(&json).unwrap(), name);
 }
 
 #[test]

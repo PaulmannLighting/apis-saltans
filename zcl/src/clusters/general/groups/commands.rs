@@ -26,29 +26,16 @@ mod view_group_response;
 // Available Groups cluster commands.
 zcl_command_enum! {
     { Cluster::Groups } => Groups;
-    AddGroup(AddGroup),
+    AddGroup(AddGroup, read_with_names),
     ViewGroup(ViewGroup),
     GetGroupMembership(GetGroupMembership),
     RemoveGroup(RemoveGroup),
     RemoveAllGroups(RemoveAllGroups),
-    AddGroupIfIdentifying(AddGroupIfIdentifying),
+    AddGroupIfIdentifying(AddGroupIfIdentifying, read_with_names),
     AddGroupResponse(AddGroupResponse),
-    ViewGroupResponse(ViewGroupResponse),
+    ViewGroupResponse(ViewGroupResponse, read_with_names),
     GetGroupMembershipResponse(GetGroupMembershipResponse),
     RemoveGroupResponse(RemoveGroupResponse),
-}
-
-impl Command {
-    pub(crate) fn valid_utf8_names(&self) -> bool {
-        match self {
-            Self::AddGroup(command) => command
-                .group_name()
-                .is_ok_and(|name| super::GroupName::checked_utf8(name).is_ok()),
-            Self::AddGroupIfIdentifying(command) => command.group_name().validate_utf8().is_ok(),
-            Self::ViewGroupResponse(command) => command.group_name().validate_utf8().is_ok(),
-            _ => true,
-        }
-    }
 }
 
 #[cfg(test)]
@@ -102,7 +89,13 @@ mod tests {
 
         const WIRE: [u8; 7] = [0x01, 0x42, 0x00, 0x34, 0x12, 1, 0xe9];
         assert!(Frame::<Cluster>::parse(0x0004, WIRE.into_iter()).is_err());
-        let frame = Frame::<Cluster>::parse_with_encoded_names(0x0004, WIRE.into_iter()).unwrap();
+        let latin1 = |bytes: &[u8]| Some(bytes.len());
+        let frame =
+            Frame::<Cluster>::parse_with_name_decoder(0x0004, WIRE.into_iter(), &latin1).unwrap();
+        assert_eq!(
+            Frame::parse_with_encoded_names(0x0004, WIRE.into_iter()).unwrap(),
+            frame
+        );
         let command = AddGroup::try_from(frame.into_payload()).unwrap();
         assert_eq!(command.group_name_raw(), [0xe9]);
         assert!(command.group_name().is_err());
@@ -125,8 +118,36 @@ mod tests {
         let wire = [0x01, 0x42, 0x00, 0x34, 0x12, 17]
             .into_iter()
             .chain(NAME.iter().copied());
+        assert!(AddGroup::from_le_stream(wire.clone().skip(3)).is_none());
         assert!(Frame::parse(0x0004, wire.clone()).is_err());
+        assert!(
+            Frame::parse_with_name_decoder(0x0004, wire.clone(), &|bytes: &[u8]| Some(bytes.len()))
+                .is_err()
+        );
         assert!(Frame::parse_with_encoded_names(0x0004, wire).is_ok());
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn group_serde_validates_default_names_and_can_import_encoded_octets() {
+        #[derive(serde::Deserialize)]
+        struct Stored {
+            #[serde(deserialize_with = "GroupName::deserialize_encoded")]
+            name: GroupName,
+        }
+
+        let valid = GroupName::try_from("é".repeat(16).as_str()).unwrap();
+        let json = serde_json::to_value(&valid).unwrap();
+        assert_eq!(serde_json::from_value::<GroupName>(json).unwrap(), valid);
+        for invalid in [
+            serde_json::json!({"group_id": 4660, "group_name": [233]}),
+            serde_json::json!({"group_id": 4660, "group_name": b"abcdefghijklmnopq"}),
+        ] {
+            assert!(serde_json::from_value::<AddGroup>(invalid).is_err());
+        }
+
+        let stored = serde_json::from_str::<Stored>(r#"{"name":[233]}"#).unwrap();
+        assert_eq!(stored.name.as_bytes(), [233]);
     }
 
     #[test]
@@ -144,11 +165,7 @@ mod tests {
             Err(InvalidGroupName::TooLong)
         );
         let oversized = [0x34, 0x12, 17].into_iter().chain(*b"abcdefghijklmnopq");
-        let oversized = AddGroupIfIdentifying::from_le_stream(oversized).unwrap();
-        assert_eq!(
-            oversized.group_name().validate_utf8(),
-            Err(InvalidGroupName::TooLong)
-        );
+        assert!(AddGroupIfIdentifying::from_le_stream(oversized).is_none());
 
         let failure = ViewGroupResponse::new(
             Status::NotFound,

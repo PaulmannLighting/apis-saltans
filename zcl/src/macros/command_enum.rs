@@ -30,27 +30,27 @@ macro_rules! zcl_command_enum {
         $(#[$attr:meta])*
         { $cluster_id:expr } => $cluster_name:ident;
         $(profile: $profile:expr;)?
-        $($variant:ident($command:ty)),+ $(,)?
+        $($variant:ident($command:ty $(, $decode:ident)?)),+ $(,)?
     ) => {
         $crate::macros::zcl_command_enum! {
             @define
             [$(#[$attr])*]
             [$cluster_name]
             [cluster $cluster_id; $($profile)?]
-            [$($variant($command)),+]
+            [$($variant($command $(, $decode)?)),+]
         }
     };
     (
         $(#[$attr:meta])*
         $cluster_name:ident;
-        $($variant:ident($command:ty)),+ $(,)?
+        $($variant:ident($command:ty $(, $decode:ident)?)),+ $(,)?
     ) => {
         $crate::macros::zcl_command_enum! {
             @define
             [$(#[$attr])*]
             [$cluster_name]
             [global]
-            [$($variant($command)),+]
+            [$($variant($command $(, $decode)?)),+]
         }
     };
     (
@@ -58,7 +58,7 @@ macro_rules! zcl_command_enum {
         [$(#[$attr:meta])*]
         [$cluster_name:ident]
         $scope:tt
-        [$($variant:ident($command:ty)),+]
+        [$($variant:ident($command:ty $(, $decode:ident)?)),+]
     ) => {
         $(#[$attr])*
         /// Available ZCL commands.
@@ -85,10 +85,12 @@ macro_rules! zcl_command_enum {
             pub(crate) fn parse_zcl_frame<T>(
                 header: $crate::Header,
                 bytes: T,
+                names: $crate::frame::NameValidation<'_>,
             ) -> ::core::result::Result<Self, $crate::ParseFrameError>
             where
                 T: ::core::iter::Iterator<Item = u8>,
             {
+                let _ = names;
                 match (header.command_id(), header.control().direction()) {
                     $(
                         (command_id, direction)
@@ -99,7 +101,9 @@ macro_rules! zcl_command_enum {
                                     || header.manufacturer_code()
                                         == <$command as $crate::Command>::MANUFACTURER_CODE) =>
                         {
-                            Self::decode_payload(bytes, Self::$variant)
+                            $crate::macros::zcl_command_enum! {
+                                @decode [$( $decode )?] $command, $variant, bytes, names
+                            }
                         }
                     )+
                     (command_id, _) => Err($crate::ParseFrameError::InvalidCommandId(command_id)),
@@ -125,6 +129,14 @@ macro_rules! zcl_command_enum {
                 }
             }
         )+
+    };
+    (@decode [] $command:ty, $variant:ident, $bytes:ident, $names:ident) => {
+        Self::decode_payload($bytes, Self::$variant)
+    };
+    (@decode [$decode:ident] $command:ty, $variant:ident, $bytes:ident, $names:ident) => {
+        <$command>::$decode($bytes, $names)
+            .map(Self::from)
+            .ok_or($crate::ParseFrameError::InsufficientPayload)
     };
     (@cluster_impl [global]) => {};
     (@cluster_impl [cluster $cluster_id:expr; $($profile:expr)?]) => {

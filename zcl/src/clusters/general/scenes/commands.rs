@@ -42,36 +42,23 @@ mod view_scene_response;
 // Available Scenes cluster commands.
 zcl_command_enum! {
     { Cluster::Scenes } => Scenes;
-    AddScene(AddScene),
+    AddScene(AddScene, read_with_names),
     ViewScene(ViewScene),
     RemoveScene(RemoveScene),
     RemoveAllScenes(RemoveAllScenes),
     StoreScene(StoreScene),
     RecallScene(RecallScene),
     GetSceneMembership(GetSceneMembership),
-    EnhancedAddScene(EnhancedAddScene),
+    EnhancedAddScene(EnhancedAddScene, read_with_names),
     EnhancedViewScene(EnhancedViewScene),
     CopyScene(CopyScene),
     AddSceneResponse(AddSceneResponse),
-    ViewSceneResponse(ViewSceneResponse),
+    ViewSceneResponse(ViewSceneResponse, read_with_names),
     RemoveSceneResponse(RemoveSceneResponse),
     RemoveAllScenesResponse(RemoveAllScenesResponse),
     StoreSceneResponse(StoreSceneResponse),
     GetSceneMembershipResponse(GetSceneMembershipResponse),
     EnhancedAddSceneResponse(EnhancedAddSceneResponse),
-    EnhancedViewSceneResponse(EnhancedViewSceneResponse),
+    EnhancedViewSceneResponse(EnhancedViewSceneResponse, read_with_names),
     CopySceneResponse(CopySceneResponse),
-}
-
-impl Command {
-    pub(crate) fn valid_utf8_names(&self) -> bool {
-        let scene = match self {
-            Self::AddScene(command) => Some(command.scene()),
-            Self::EnhancedAddScene(command) => Some(command.scene()),
-            Self::ViewSceneResponse(command) => command.scene(),
-            Self::EnhancedViewSceneResponse(command) => command.scene(),
-            _ => None,
-        };
-        scene.is_none_or(|scene| scene.scene_name().valid_utf8_name())
-    }
 }

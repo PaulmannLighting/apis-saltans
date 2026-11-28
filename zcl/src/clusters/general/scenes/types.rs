@@ -7,8 +7,8 @@ use le_stream::{FromLeStream, ToLeStream};
 use zb_core::types::{String, Uint8, Uint16};
 
 use super::{ExtensionFieldSets, SceneTableExtension};
+use crate::frame::{MAX_NAME_CHARACTERS, NameValidation};
 
-const MAX_NAME_CHARACTERS: usize = 16;
 pub(super) const LEGACY_NAME_OCTETS: usize = 16;
 
 /// A list of scene IDs.
@@ -76,8 +76,32 @@ impl SceneName {
         }
     }
 
-    pub(super) fn valid_utf8_name(&self) -> bool {
-        self.try_as_str().is_ok_and(Self::fits_utf8)
+    fn validated(value: String, names: NameValidation<'_>) -> Option<Self> {
+        value
+            .as_bytes()
+            .is_none_or(|bytes| names.accepts(bytes))
+            .then_some(Self::from_encoded(value))
+    }
+
+    pub(super) fn read_with_names<I>(bytes: I, names: NameValidation<'_>) -> Option<Self>
+    where
+        I: Iterator<Item = u8>,
+    {
+        Self::validated(String::from_le_stream(bytes)?, names)
+    }
+
+    /// Reads stored name octets in a peer-declared encoding.
+    ///
+    /// The caller checks the decoded character count.
+    ///
+    /// # Errors
+    /// Returns an error if the ZCL string representation is invalid.
+    #[cfg(feature = "serde")]
+    pub fn deserialize_encoded<'de, D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        serde::Deserialize::deserialize(deserializer).map(Self::from_encoded)
     }
 
     fn fits_utf8(text: &str) -> bool {
@@ -158,7 +182,7 @@ impl FromLeStream for SceneName {
     where
         I: Iterator<Item = u8>,
     {
-        String::from_le_stream(bytes).map(Self::from_encoded)
+        Self::read_with_names(bytes, NameValidation::Utf8)
     }
 }
 
@@ -193,13 +217,15 @@ impl<'de> serde::Deserialize<'de> for SceneName {
     where
         D: serde::Deserializer<'de>,
     {
-        String::deserialize(deserializer).map(Self::from_encoded)
+        let value = String::deserialize(deserializer)?;
+        Self::validated(value, NameValidation::Utf8)
+            .ok_or_else(|| serde::de::Error::custom("invalid UTF-8 ZCL scene name"))
     }
 }
 
 /// The transition, name, and cluster attributes of a scene.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, FromLeStream, ToLeStream)]
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, ToLeStream)]
 pub struct SceneData {
     transition_time: Uint16,
     scene_name: SceneName,
@@ -252,5 +278,30 @@ impl SceneData {
     #[must_use]
     pub fn extension_field_sets(&self) -> &[SceneTableExtension] {
         self.extension_field_sets.as_slice()
+    }
+}
+
+impl SceneData {
+    pub(super) fn read_with_names<I>(mut bytes: I, names: NameValidation<'_>) -> Option<Self>
+    where
+        I: Iterator<Item = u8>,
+    {
+        let transition_time = Uint16::from_le_stream(&mut bytes)?;
+        let scene_name = SceneName::read_with_names(&mut bytes, names)?;
+        let extension_field_sets = ExtensionFieldSets::from_le_stream(bytes)?;
+        Some(Self::new_with_name(
+            transition_time,
+            scene_name,
+            extension_field_sets,
+        ))
+    }
+}
+
+impl FromLeStream for SceneData {
+    fn from_le_stream<I>(bytes: I) -> Option<Self>
+    where
+        I: Iterator<Item = u8>,
+    {
+        Self::read_with_names(bytes, NameValidation::Utf8)
     }
 }
