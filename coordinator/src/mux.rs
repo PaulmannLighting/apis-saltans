@@ -13,11 +13,10 @@ use zb_zcl::{Cluster, Frame as ZclFrame};
 
 use self::aps_payload::ApsPayload;
 use crate::aps::Aps;
+use crate::config::PeerFramePolicies;
 use crate::event::{EventSink, KeepAlive};
 use crate::runtime::spawn;
-use crate::{
-    Device, Event, Network, NetworkError, PeerNameDecoders, ReceivedIndication, ota, zcl, zdp,
-};
+use crate::{Device, Event, Network, NetworkError, ReceivedIndication, ota, zcl, zdp};
 
 mod aps_payload;
 
@@ -29,7 +28,7 @@ pub struct Mux {
     ota: Sender<ota::Message>,
     zcl: Sender<zcl::Message>,
     zdp: Sender<zdp::Message>,
-    name_decoders: Option<Box<dyn PeerNameDecoders>>,
+    peer_policies: PeerFramePolicies,
     zdp_scope: Option<ZdpOperationScope>,
 }
 
@@ -48,7 +47,7 @@ impl Mux {
             ota,
             zcl,
             zdp,
-            name_decoders: None,
+            peer_policies: PeerFramePolicies::default(),
             zdp_scope: Some(ZdpOperationScope::default()),
         }
     }
@@ -61,13 +60,13 @@ impl Mux {
         ota_tx: Sender<ota::Message>,
         zcl_tx: Sender<zcl::Message>,
         zdp_tx: Sender<zdp::Message>,
-        name_decoders: Option<Box<dyn PeerNameDecoders>>,
+        peer_policies: PeerFramePolicies,
     ) where
         T: Send + 'static,
         K: Send + 'static,
     {
         let mut mux = Self::new(events, aps, ota_tx, zcl_tx, zdp_tx);
-        mux.name_decoders = name_decoders;
+        mux.peer_policies = peer_policies;
         crate::runtime::spawn_actor("multiplexer", mux.run(hw_events));
     }
 
@@ -253,7 +252,7 @@ impl Mux {
         }
 
         let (metadata, asdu) = indication.into_parts();
-        match ApsPayload::parse(&metadata, asdu, self.name_decoders.as_deref()) {
+        match ApsPayload::parse(&metadata, asdu, &self.peer_policies) {
             Ok(payload) => {
                 self.forward_received_message(
                     DataIndication::new(metadata, payload),

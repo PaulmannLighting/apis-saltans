@@ -10,7 +10,7 @@ pub use self::mgmt_nwk_beacon_survey_req::MgmtNwkBeaconSurveyReq;
 pub use self::mgmt_nwk_beacon_survey_rsp::{BeaconSurveyResponder, MgmtNwkBeaconSurveyRsp};
 pub use self::mgmt_nwk_enhanced_update_notify::MgmtNwkEnhancedUpdateNotify;
 pub use self::mgmt_nwk_enhanced_update_req::{
-    EnhancedNwkUpdateParameters, MgmtNwkEnhancedUpdateReq,
+    EnhancedNwkUpdateParameters, EnhancedUpdateMaskPolicy, MgmtNwkEnhancedUpdateReq,
 };
 pub use self::mgmt_nwk_ieee_joining_list_req::MgmtNwkIeeeJoiningListReq;
 pub use self::mgmt_nwk_ieee_joining_list_rsp::{

@@ -4,10 +4,11 @@ use tokio::sync::mpsc::{Receiver, Sender};
 use zb_core::node::Descriptor;
 use zb_hw::NcpHandle;
 
+use crate::config::PeerFramePolicies;
 use crate::{
     Backup, BackupCapabilities, Coordinator, CoordinatorConfig, CoordinatorRuntime, Error, Event,
-    HardwareError, HardwareOperation, NetworkBackup, PeerNameDecoders, Restore, RestoreOptions,
-    RestoreReport,
+    HardwareError, HardwareOperation, NetworkBackup, PeerEnhancedUpdateMaskPolicies,
+    PeerNameDecoders, Restore, RestoreOptions, RestoreReport,
 };
 
 /// Owns coordinator startup inputs before protocol actors are created.
@@ -42,7 +43,7 @@ pub struct CoordinatorStartup<T = (), K = ()> {
     hw_events: Receiver<zb_hw::Event<T, K>>,
     events_out: Sender<Event>,
     config: CoordinatorConfig,
-    name_decoders: Option<Box<dyn PeerNameDecoders>>,
+    peer_policies: PeerFramePolicies,
     restore_incomplete: bool,
 }
 
@@ -66,7 +67,7 @@ where
             hw_events,
             events_out,
             config,
-            name_decoders: None,
+            peer_policies: PeerFramePolicies::new(),
             restore_incomplete: false,
         }
     }
@@ -75,7 +76,16 @@ where
     ///
     /// Peers without a configured decoder use UTF-8.
     pub fn with_peer_name_decoders(mut self, decoders: Box<dyn PeerNameDecoders>) -> Self {
-        self.name_decoders = Some(decoders);
+        self.peer_policies.names = Some(decoders);
+        self
+    }
+
+    /// Configure how ambiguous Enhanced Network Updates are decoded for specific peers.
+    pub fn with_peer_enhanced_update_mask_policies(
+        mut self,
+        policies: Box<dyn PeerEnhancedUpdateMaskPolicies>,
+    ) -> Self {
+        self.peer_policies.enhanced_updates = Some(policies);
         self
     }
 
@@ -91,13 +101,13 @@ where
         if self.restore_incomplete {
             return Err(Error::RestoreIncomplete);
         }
-        Coordinator::start_managed_with_name_decoders(
+        Coordinator::start_managed_with_peer_policies(
             self.ncp,
             self.descriptor,
             self.hw_events,
             self.events_out,
             self.config,
-            self.name_decoders,
+            self.peer_policies,
         )
         .map_err(Error::from)
     }

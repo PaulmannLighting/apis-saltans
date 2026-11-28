@@ -284,9 +284,9 @@ against the cluster layout, while global TLVs use the shared core codec. The
 decoder rejects truncated TLV envelopes and duplicate non-repeatable tags.
 
 Enhanced Network Update requests validate the suffix twice when its first byte can be a mask.
-This distinguishes an optional configuration byte from the first TLV tag when only one layout
-contains a recognized Global TLV. An overlap without distinguishing TLVs uses explicit-mask
-precedence, since the wire format has no separate mask-presence indicator.
+When only one layout is valid, it determines the configuration. When both layouts imply different
+scan settings, `decode_with_mask_policy` reports the ambiguity and applies the configured
+precedence. A TLV value can contain bytes that form another valid TLV under the other layout.
 
 Binding, LQI, and routing responses share a table codec. It validates each entry
 against the command's record layout and checks the number of complete entries

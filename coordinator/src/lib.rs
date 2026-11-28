@@ -32,6 +32,7 @@
 //! failures through the coordinator's [`Error`] type.
 
 use const_env::env_item;
+pub use zb_zdp::EnhancedUpdateMaskPolicy;
 
 pub use self::api::{
     AddressTranslation, Attributes, Backup, BackupCapabilities, BackupCoverage, BackupError,
@@ -44,7 +45,7 @@ pub use self::api::{
     Scanning, Scenes, SimpleDescriptor, WriteAttributeResult, Zcl, ZclRequest, ZclResponse,
     ZclResponseType, Zdp, ZdpResponse,
 };
-pub use self::config::{CoordinatorConfig, PeerNameDecoders};
+pub use self::config::{CoordinatorConfig, PeerEnhancedUpdateMaskPolicies, PeerNameDecoders};
 pub use self::coordinator::Coordinator;
 pub use self::error::{Error, Optional, StatusExt};
 pub use self::event::{

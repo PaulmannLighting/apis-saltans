@@ -18,12 +18,18 @@ use zb_core::{Cluster, ClusterSpecific, Direction, Endpoint, Profile};
 use zb_hw::{ApsdeEvent, NetworkEvent};
 use zb_zcl::on_off::{Command as OnOffCommand, On};
 use zb_zcl::{Command, Frame as ZclFrame, Header as ZclHeader, Scope};
-use zb_zdp::{ActiveEpReq, Command as ZdpCommand, DeviceAndServiceDiscovery, Frame as ZdpFrame};
+use zb_zdp::{
+    ActiveEpReq, Command as ZdpCommand, DeviceAndServiceDiscovery, Frame as ZdpFrame,
+    MgmtNwkEnhancedUpdateReq,
+};
 
 use super::Mux;
 use crate::aps::{Aps, Message as ApsMessage};
 use crate::event::EventSink;
-use crate::{Device, Event, MPSC_CHANNEL_SIZE, Network, NetworkError, ota, zcl, zdp};
+use crate::{
+    Device, EnhancedUpdateMaskPolicy, Event, MPSC_CHANNEL_SIZE, Network, NetworkError,
+    PeerEnhancedUpdateMaskPolicies, ota, zcl, zdp,
+};
 
 const TEST_TIMEOUT: Duration = Duration::from_millis(100);
 const APPLICATION_EVENT_CHANNEL_SIZE: usize = 1;
@@ -136,7 +142,7 @@ fn group_replies_use_the_decoder_for_their_aps_source() {
             .await;
         assert!(received.try_recv().is_err());
 
-        mux.name_decoders = Some(Box::new(Latin1));
+        mux.peer_policies.names = Some(Box::new(Latin1));
         mux.handle_data_indication(indication(LOCAL_ADDRESS), false)
             .await;
         assert!(received.try_recv().is_err());
@@ -149,6 +155,75 @@ fn group_replies_use_the_decoder_for_their_aps_source() {
         let (_, frame) = indication.into_parts();
         let response = ViewGroupResponse::try_from(frame.into_payload()).unwrap();
         assert_eq!(response.group_name().as_bytes(), [0xe9]);
+    });
+}
+
+#[test]
+fn enhanced_network_update_uses_the_mask_policy_for_its_aps_source() {
+    #[derive(Debug)]
+    struct OmittedMaskPeer;
+
+    impl PeerEnhancedUpdateMaskPolicies for OmittedMaskPeer {
+        fn for_source(&self, source: ApsdeSource) -> Option<EnhancedUpdateMaskPolicy> {
+            (source.network_address() == Some(network_address(REMOTE_ADDRESS)))
+                .then_some(EnhancedUpdateMaskPolicy::PreferOmitted)
+        }
+    }
+
+    const AMBIGUOUS: &[u8] = &[
+        ZDP_SEQUENCE,
+        1,
+        0,
+        8,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        3,
+        0x40,
+        1,
+        0x34,
+        0x12,
+    ];
+    Runtime::new().unwrap().block_on(async {
+        let (mut mux, _aps, _zcl, mut zdp) = test_mux();
+        mux.peer_policies.enhanced_updates = Some(Box::new(OmittedMaskPeer));
+        let endpoint = IndividualEndpoint::new(Endpoint::Data).unwrap();
+        for (address, expected_mask) in [(REMOTE_ADDRESS, None), (LOCAL_ADDRESS, Some(0))] {
+            let metadata = IndicationMetadata {
+                destination: ReceivedDestination::Network {
+                    address: network_address(LOCAL_ADDRESS),
+                    endpoint,
+                },
+                source: ApsdeSource::Network {
+                    address: network_address(address),
+                    endpoint,
+                },
+                profile_id: Profile::Network.as_u16(),
+                cluster_id: MgmtNwkEnhancedUpdateReq::ID,
+                status: IndicationStatus::success(),
+                security: Security::<()>::Unsecured,
+                link_quality: LINK_QUALITY,
+                rx_time: RX_TIME,
+            };
+            mux.handle_data_indication(
+                DataIndication::new(metadata, Bytes::from_static(AMBIGUOUS)),
+                true,
+            )
+            .await;
+            let zdp::Message::Received { indication, .. } = zdp.try_recv().unwrap() else {
+                panic!("expected a ZDP indication");
+            };
+            let (sequence, command) = indication.into_parts().1.into_parts();
+            let request = MgmtNwkEnhancedUpdateReq::try_from(command).unwrap();
+            assert_eq!(sequence, ZDP_SEQUENCE);
+            assert_eq!(
+                request.configuration_bitmask().map(|mask| mask.bits()),
+                expected_mask
+            );
+        }
     });
 }
 

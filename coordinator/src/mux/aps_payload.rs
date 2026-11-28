@@ -1,10 +1,10 @@
 use bytes::Bytes;
 use zb_aps::apsde::{IndicationMetadata, ReceivedDestination};
 use zb_core::{Cluster, Endpoint, Profile};
-use zb_zdp::{Command, IeeeAddrRsp, NwkAddrRsp};
+use zb_zdp::{Command, IeeeAddrRsp, MgmtNwkEnhancedUpdateReq, NwkAddrRsp};
 
 pub use self::error::ParseApsPayloadError;
-use crate::PeerNameDecoders;
+use crate::config::PeerFramePolicies;
 
 mod error;
 
@@ -37,7 +37,7 @@ impl ApsPayload {
     pub fn parse<T, K>(
         metadata: &IndicationMetadata<T, K>,
         asdu: Bytes,
-        name_decoders: Option<&dyn PeerNameDecoders>,
+        peer_policies: &PeerFramePolicies,
     ) -> Result<Self, ParseApsPayloadError> {
         let profile = match metadata.profile() {
             Ok(profile) => profile,
@@ -45,7 +45,7 @@ impl ApsPayload {
         };
 
         match profile {
-            Profile::Network => Self::parse_zdp(metadata, asdu),
+            Profile::Network => Self::parse_zdp(metadata, asdu, peer_policies),
             Profile::ZigbeeHomeAutomation
             | Profile::SmartEnergy
             | Profile::TouchLink
@@ -55,7 +55,10 @@ impl ApsPayload {
                 Ok(Cluster::KeepAlive) => Ok(Self::KeepAlive),
                 cluster => {
                     let decoder = if matches!(cluster, Ok(Cluster::Groups | Cluster::Scenes)) {
-                        name_decoders.and_then(|decoders| decoders.for_source(metadata.source()))
+                        peer_policies
+                            .names
+                            .as_ref()
+                            .and_then(|decoders| decoders.for_source(metadata.source()))
                     } else {
                         None
                     };
@@ -77,6 +80,7 @@ impl ApsPayload {
     fn parse_zdp<T, K>(
         metadata: &IndicationMetadata<T, K>,
         asdu: Bytes,
+        peer_policies: &PeerFramePolicies,
     ) -> Result<Self, ParseApsPayloadError> {
         let source_endpoint = metadata
             .source()
@@ -107,6 +111,27 @@ impl ApsPayload {
                 return Err(ParseApsPayloadError::BroadcastZdpAddressReply);
             }
             return Ok(Self::ZdpAddressReply(asdu));
+        }
+
+        if metadata.cluster_id() == MgmtNwkEnhancedUpdateReq::ID {
+            let (&sequence, body) = asdu
+                .split_first()
+                .ok_or(ParseApsPayloadError::InvalidZdpFrame)?;
+            let source = metadata.source();
+            let policy = peer_policies
+                .enhanced_updates
+                .as_ref()
+                .and_then(|policies| policies.for_source(source))
+                .unwrap_or_default();
+            let (request, ambiguous) =
+                MgmtNwkEnhancedUpdateReq::decode_with_mask_policy(body.iter().copied(), policy)
+                    .ok_or(ParseApsPayloadError::InvalidZdpFrame)?;
+            if ambiguous {
+                log::trace!(
+                    "Resolving ambiguous Enhanced Network Update mask from {source:?} with {policy:?}"
+                );
+            }
+            return Ok(Self::Zdp(ZdpFrame::new(sequence, request.into())));
         }
 
         ZdpFrame::parse_with_cluster_id(metadata.cluster_id(), asdu.into_iter())

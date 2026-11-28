@@ -193,15 +193,7 @@ pub(crate) fn skip_extensions<I>(bytes: I) -> Option<()>
 where
     I: Iterator<Item = u8>,
 {
-    extensions_have_known_global(bytes).map(|_| ())
-}
-
-/// Validate trailing TLVs and report whether any recognized Global TLV decoded successfully.
-pub(crate) fn extensions_have_known_global<I>(bytes: I) -> Option<bool>
-where
-    I: Iterator<Item = u8>,
-{
-    read_tlvs::<Local, _, _>(bytes, |_| false).map(|tlvs| !tlvs.is_empty())
+    read_tlvs::<Local, _, _>(bytes, |_| false).map(drop)
 }
 
 /// Check the tag rules for a list using the shared binding local TLV type.

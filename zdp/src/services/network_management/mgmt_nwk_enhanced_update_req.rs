@@ -2,16 +2,28 @@ use alloc::vec::Vec;
 use core::fmt::Formatter;
 use core::iter::once;
 
+use le_stream::FromLeStream;
 use zb_core::types::{ChannelList, ConfigurationBitmask};
 
 pub use self::enhanced_update_parameters::EnhancedNwkUpdateParameters;
-use crate::tlv::extensions_have_known_global;
+use crate::tlv::skip_extensions;
 use crate::{ScanDuration, Status};
 
 mod enhanced_update_parameters;
 
 const SINGLE_SCAN_PAGE: usize = 1;
 const SINGLE_CHANNEL: u32 = 1;
+
+/// Resolve a suffix that can mean either active scanning or the enhanced-active default.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum EnhancedUpdateMaskPolicy {
+    /// Interpret the leading zero as an explicit mask.
+    #[default]
+    PreferExplicit,
+
+    /// Interpret the entire suffix as extension TLVs and use the omitted-mask default.
+    PreferOmitted,
+}
 
 crate::zdp_command! {
     /// Management Network Enhanced Update Request.
@@ -93,11 +105,36 @@ crate::zdp_command! {
         }
 
         /// Returns the decoded configuration bitmask, if present.
-        /// An omitted mask implies enhanced active scanning. When both wire layouts are valid,
-        /// prefer the one with a recognized Global TLV, then the explicit mask if still tied.
+        /// An omitted mask implies enhanced active scanning.
         #[must_use]
         pub const fn configuration_bitmask(&self) -> Option<&ConfigurationBitmask> {
             self.configuration_bitmask.as_ref()
+        }
+
+        /// Decode a request using a policy for an ambiguous configuration suffix.
+        ///
+        /// The returned flag is true when both layouts are valid and imply different scan modes.
+        /// A policy only affects these conflicting interpretations.
+        pub fn decode_with_mask_policy<I>(mut bytes: I, policy: EnhancedUpdateMaskPolicy) -> Option<(Self, bool)>
+        where
+            I: Iterator<Item = u8>,
+        {
+            let scan_channels = ChannelList::from_le_stream(&mut bytes)?;
+            let scan_duration = ScanDuration::from_le_stream(&mut bytes)?;
+            let suffix: Vec<_> = bytes.collect();
+            let explicit = suffix.split_first().and_then(|(&mask, extensions)| {
+                let mask = ConfigurationBitmask::from_bits(mask)?;
+                skip_extensions(extensions.iter().copied())?;
+                Some(mask)
+            });
+            let omitted = skip_extensions(suffix.iter().copied()).is_some();
+            let conflict = omitted && explicit.is_some_and(|mask| mask.is_empty());
+            let configuration_bitmask = match (explicit, omitted) {
+                (None, false) => return None,
+                _ if conflict && policy == EnhancedUpdateMaskPolicy::PreferOmitted => None,
+                _ => explicit,
+            };
+            Some((Self { scan_channels, scan_duration, configuration_bitmask }, conflict))
         }
     }
     display {
@@ -111,25 +148,12 @@ crate::zdp_command! {
     }
     le_stream {
         from {
-            fn from_le_stream<I>(mut bytes: I) -> Option<Self>
+            fn from_le_stream<I>(bytes: I) -> Option<Self>
             where
                 I: Iterator<Item = u8>,
             {
-                let scan_channels = ChannelList::from_le_stream(&mut bytes)?;
-                let scan_duration = ScanDuration::from_le_stream(&mut bytes)?;
-                let suffix: Vec<_> = bytes.collect();
-                let explicit = suffix.split_first().and_then(|(&mask, extensions)| {
-                    let mask = ConfigurationBitmask::from_bits(mask)?;
-                    let known_global = extensions_have_known_global(extensions.iter().copied())?;
-                    Some((mask, known_global))
-                });
-                let omitted = extensions_have_known_global(suffix.iter().copied());
-                let configuration_bitmask = match (explicit, omitted) {
-                    (Some((_, false)), Some(true)) | (None, Some(_)) => None,
-                    (Some((mask, _)), _) => Some(mask),
-                    (None, None) => return None,
-                };
-                Some(Self { scan_channels, scan_duration, configuration_bitmask })
+                Self::decode_with_mask_policy(bytes, EnhancedUpdateMaskPolicy::default())
+                    .map(|(request, _)| request)
             }
         }
     }
@@ -141,7 +165,7 @@ mod tests {
 
     use le_stream::{FromLeStream, ToLeStream};
 
-    use super::MgmtNwkEnhancedUpdateReq;
+    use super::{EnhancedUpdateMaskPolicy, MgmtNwkEnhancedUpdateReq};
     use crate::{MgmtNwkUpdateReq, ScanDuration, Status};
 
     #[test]
@@ -240,15 +264,48 @@ mod tests {
     }
 
     #[test]
-    fn an_omitted_configuration_exposes_a_manufacturer_tlv() {
+    fn manufacturer_tlv_overlaps_are_resolved_by_the_configured_policy() {
         const REQUEST: [u8; 7] = [1, 0, 8, 0, 0, 0, 1];
-        const EXTENSIONS: [u8; 7] = [0, 0, 3, 0x40, 1, 0x34, 0x12];
+        const OMITTED: &[u8] = &[0, 0, 3, 0x40, 1, 0x34, 0x12];
+        const EXPLICIT: &[u8] = &[0, 2, 5, 0xaa, 0xbb, 0x40, 1, 0x34, 0x12];
 
-        let decoded =
-            MgmtNwkEnhancedUpdateReq::from_le_stream(REQUEST.into_iter().chain(EXTENSIONS))
-                .unwrap();
-        assert!(decoded.configuration_bitmask().is_none());
-        assert!(decoded.to_le_stream().eq(REQUEST));
+        for suffix in [OMITTED, EXPLICIT] {
+            let wire = REQUEST.into_iter().chain(suffix.iter().copied());
+            let (explicit, conflicting) = MgmtNwkEnhancedUpdateReq::decode_with_mask_policy(
+                wire.clone(),
+                EnhancedUpdateMaskPolicy::PreferExplicit,
+            )
+            .unwrap();
+            assert!(conflicting);
+            assert_eq!(explicit.configuration_bitmask().unwrap().bits(), 0);
+            assert_eq!(
+                MgmtNwkEnhancedUpdateReq::from_le_stream(wire.clone()),
+                Some(explicit)
+            );
+
+            let (omitted, conflicting) = MgmtNwkEnhancedUpdateReq::decode_with_mask_policy(
+                wire,
+                EnhancedUpdateMaskPolicy::PreferOmitted,
+            )
+            .unwrap();
+            assert!(conflicting);
+            assert!(omitted.configuration_bitmask().is_none());
+            assert!(omitted.to_le_stream().eq(REQUEST));
+        }
+    }
+
+    #[test]
+    fn omission_policy_does_not_change_unambiguous_masks() {
+        const REQUEST: [u8; 7] = [1, 0, 8, 0, 0, 0, 1];
+        for mask in [0, 1] {
+            let (request, conflicting) = MgmtNwkEnhancedUpdateReq::decode_with_mask_policy(
+                REQUEST.into_iter().chain([mask]),
+                EnhancedUpdateMaskPolicy::PreferOmitted,
+            )
+            .unwrap();
+            assert!(!conflicting);
+            assert_eq!(request.configuration_bitmask().unwrap().bits(), mask);
+        }
     }
 
     #[test]

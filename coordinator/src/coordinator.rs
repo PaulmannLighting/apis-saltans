@@ -7,12 +7,12 @@ use zb_hw::{
     NetworkUpdateBands, NetworkUpdateCapabilities, Operation,
 };
 
+use crate::config::PeerFramePolicies;
 use crate::event::EventSink;
 use crate::mux::Mux;
 use crate::ota::Server;
 use crate::{
-    CoordinatorConfig, CoordinatorRuntime, DEFAULT_OTA_UPDATE_TASK_LIMIT, Event, PeerNameDecoders,
-    aps, ota, zcl, zdp,
+    CoordinatorConfig, CoordinatorRuntime, DEFAULT_OTA_UPDATE_TASK_LIMIT, Event, aps, ota, zcl, zdp,
 };
 
 #[cfg(test)]
@@ -130,16 +130,23 @@ impl Coordinator {
         T: Send + 'static,
         K: Send + 'static,
     {
-        Self::start_managed_with_name_decoders(ncp, descriptor, hw_events, events_out, config, None)
+        Self::start_managed_with_peer_policies(
+            ncp,
+            descriptor,
+            hw_events,
+            events_out,
+            config,
+            PeerFramePolicies::default(),
+        )
     }
 
-    pub(crate) fn start_managed_with_name_decoders<T, K>(
+    pub(crate) fn start_managed_with_peer_policies<T, K>(
         ncp: NcpHandle,
         descriptor: Descriptor,
         hw_events: Receiver<zb_hw::Event<T, K>>,
         events_out: Sender<Event>,
         config: CoordinatorConfig,
-        name_decoders: Option<Box<dyn PeerNameDecoders>>,
+        peer_policies: PeerFramePolicies,
     ) -> Result<(Self, CoordinatorRuntime), Error>
     where
         T: Send + 'static,
@@ -171,7 +178,7 @@ impl Coordinator {
                 ota.clone(),
                 zcl.clone(),
                 zdp.clone(),
-                name_decoders,
+                peer_policies,
             );
             Self { ncp, ota, zcl, zdp }
         });

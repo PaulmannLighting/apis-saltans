@@ -7,6 +7,7 @@ use std::time::Duration;
 use const_env::env_lit;
 use zb_aps::apsde::Source;
 use zb_zcl::NameDecoder;
+use zb_zdp::EnhancedUpdateMaskPolicy;
 
 use crate::correlation::PROTOCOL_RESPONSE_TIMEOUT;
 use crate::{DEFAULT_OTA_UPDATE_TASK_LIMIT, MPSC_CHANNEL_SIZE};
@@ -31,6 +32,30 @@ where
 {
     /// Returns the decoder for this APS source, or `None` to use UTF-8.
     fn for_source(&self, source: Source) -> Option<&dyn NameDecoder>;
+}
+
+/// Selects how to interpret an ambiguous Enhanced Network Update suffix from a peer.
+pub trait PeerEnhancedUpdateMaskPolicies
+where
+    Self: Debug + Send + Sync,
+{
+    /// Return the policy for frames from this APS source, or `None` for explicit-mask precedence.
+    fn for_source(&self, source: Source) -> Option<EnhancedUpdateMaskPolicy>;
+}
+
+#[derive(Debug, Default)]
+pub struct PeerFramePolicies {
+    pub(super) names: Option<Box<dyn PeerNameDecoders>>,
+    pub(super) enhanced_updates: Option<Box<dyn PeerEnhancedUpdateMaskPolicies>>,
+}
+
+impl PeerFramePolicies {
+    pub(crate) const fn new() -> Self {
+        Self {
+            names: None,
+            enhanced_updates: None,
+        }
+    }
 }
 
 /// Settings fixed for the lifetime of one coordinator runtime.
