@@ -139,7 +139,7 @@ macro_rules! zcl_attributes {
                 /// The revision of the cluster specification that the cluster instance supports.
                 ClusterRevision(zb_core::types::Uint16) = 0xfffd,
                 /// The reporting status of the cluster instance.
-                AttributeReportingStatus(zb_core::types::Uint8) = 0xfffe,
+                AttributeReportingStatus($crate::AttributeReportingStatus) = 0xfffe,
             ]
             [
                 Id::ClusterRevision => 0xfffd,
@@ -151,7 +151,7 @@ macro_rules! zcl_attributes {
             ]
             [
                 (Id::ClusterRevision, typ) => <zb_core::types::Uint16 as TryFrom<zb_core::types::Type>>::try_from(typ).map(Readable::ClusterRevision).map_err(Into::into),
-                (Id::AttributeReportingStatus, typ) => <zb_core::types::Uint8 as TryFrom<zb_core::types::Type>>::try_from(typ).map(Readable::AttributeReportingStatus).map_err(Into::into),
+                (Id::AttributeReportingStatus, typ) => <$crate::AttributeReportingStatus as TryFrom<zb_core::types::Type>>::try_from(typ).map(Readable::AttributeReportingStatus).map_err(Into::into),
             ]
             [
                 Readable::ClusterRevision(value) => value.into(),
@@ -177,7 +177,7 @@ macro_rules! zcl_attributes {
                 [/// The revision of the cluster specification that the cluster instance supports.
                 ] [ClusterRevision] [0xfffd] [zb_core::types::Uint16] [R];
                 [/// The reporting status of the cluster instance.
-                ] [AttributeReportingStatus] [0xfffe] [zb_core::types::Uint8] [R];
+                ] [AttributeReportingStatus] [0xfffe] [$crate::AttributeReportingStatus] [R];
                 $([$(#[$variant_attr])*] [$variant] [$id] [$ty] [$($access)*];)*
             ]
         }

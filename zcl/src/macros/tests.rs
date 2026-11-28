@@ -76,7 +76,7 @@ fn generates_access_specific_enums() {
     let _ = Readable::ReadOnly(Uint8::new(1));
     let _ = Readable::Writable(Uint8::new(2));
     let _ = Readable::ClusterRevision(Uint16::new(1));
-    let _ = Readable::AttributeReportingStatus(Uint8::new(0));
+    let _ = Readable::AttributeReportingStatus(crate::AttributeReportingStatus::Pending);
     let _ = Writable::Writable(Uint8::new(3));
     let _ = Writable::WriteOnly(Custom(Uint8::new(4)));
     let _ = Reportable::Writable(Uint8::new(5));
@@ -179,7 +179,7 @@ mod required_cluster {
         let _ = Id::AttributeReportingStatus;
         let _ = Readable::ReadOnly(Uint8::new(1));
         let _ = Readable::ClusterRevision(Uint16::new(1));
-        let _ = Readable::AttributeReportingStatus(Uint8::new(0));
+        let _ = Readable::AttributeReportingStatus(crate::AttributeReportingStatus::Pending);
         let _ = Writable::Writable(Uint8::new(2));
         let _ = Reportable::Writable(Uint8::new(3));
         assert_eq!(
@@ -294,4 +294,37 @@ fn reporting_classification_is_independent_of_type_spelling() {
             [0, id, 0, 0x21, 10, 0, 60, 0, 2, 0]
         );
     }
+}
+
+#[test]
+fn global_reporting_status_is_an_enumeration_in_reads_and_configuration() {
+    use le_stream::{FromLeStream, ToLeStream};
+
+    use crate::{AttributeReportingStatus, basic};
+
+    let data = Type::from_le_stream([0x30, 0x01].into_iter()).unwrap();
+    assert_eq!(
+        basic::Readable::try_from((basic::Id::AttributeReportingStatus, data)),
+        Ok(basic::Readable::AttributeReportingStatus(
+            AttributeReportingStatus::Complete
+        )),
+    );
+    let configuration = basic::SendReport::AttributeReportingStatus(Discrete::<
+        AttributeReportingStatus,
+    >::new(2, 60));
+    #[cfg(feature = "alloc")]
+    let record =
+        Into::<crate::global::configure_reporting::send::AttributeReportingConfiguration>::into(
+            configuration,
+        );
+    #[cfg(not(feature = "alloc"))]
+    let record =
+        crate::global::configure_reporting::send::AttributeReportingConfiguration::try_from(
+            configuration,
+        )
+        .unwrap();
+    assert_eq!(
+        record.to_le_stream().collect::<Vec<_>>(),
+        [0, 0xfe, 0xff, 0x30, 2, 0, 60, 0]
+    );
 }

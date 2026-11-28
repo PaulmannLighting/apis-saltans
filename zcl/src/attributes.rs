@@ -30,6 +30,20 @@ mod discrete;
 mod errors;
 mod reporting;
 
+crate::macros::zcl_attribute_newtype! {
+    /// Indicates whether an attribute reporting sequence is complete.
+    pub enum AttributeReportingStatus: Enum8 {
+        /// Additional attribute reports may follow.
+        Pending = 0x00,
+
+        /// The reporting sequence is complete.
+        Complete = 0x01,
+
+        /// The reporting status is unavailable.
+        NonValue = 0xff,
+    }
+}
+
 /// A trait to allow the reading of attributes by their respective IDs in a type-safe manner.
 pub trait Readable: ClusterSpecific + Profiled + TryFrom<u16, Error = u16> + Into<u16> {
     /// The manufacturer code, if any.
