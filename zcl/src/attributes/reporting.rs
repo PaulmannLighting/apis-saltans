@@ -16,7 +16,7 @@ use super::{Analog, Discrete};
 use crate::global::configure_reporting::send::AttributeReportingConfiguration;
 use crate::storage::CapacityError;
 
-/// An encoded attribute reporting configuration.
+/// Legacy alias for an encoded record.
 pub type ConfigurationResult = AttributeReportingConfiguration;
 
 /// Result of validating and constructing a reporting record.
@@ -41,14 +41,6 @@ pub enum ConfigurationError {
     Capacity(#[from] CapacityError),
 }
 
-#[track_caller]
-fn into_configuration(result: CheckedConfigurationResult) -> ConfigurationResult {
-    match result {
-        Ok(record) => record,
-        Err(error) => panic!("invalid typed reporting configuration: {error}"),
-    }
-}
-
 /// Reporting parameters associated with an attribute value type.
 ///
 /// Aliases inherit their underlying type's reporting behavior. New attribute types must
@@ -60,13 +52,11 @@ pub trait ReportingType: TypeId {
 
 /// Convert typed reporting parameters into a wire configuration record.
 pub trait ReportingConfiguration {
-    /// Builds a record from parameters known to match the ZCL datatype.
+    /// Validates and builds a reporting record.
     ///
-    /// # Panics
-    /// Panics when generic analog or discrete parameters disagree with their datatype
-    /// or the encoded threshold has the wrong width. Use `try_into_configuration` for
-    /// parameters whose validity is unknown.
-    fn into_configuration(self, attribute_id: u16) -> ConfigurationResult;
+    /// # Errors
+    /// Returns an error for an incompatible datatype or threshold width.
+    fn into_configuration(self, attribute_id: u16) -> CheckedConfigurationResult;
 
     /// Validates and builds a reporting record.
     ///
@@ -76,7 +66,7 @@ pub trait ReportingConfiguration {
     where
         Self: Sized,
     {
-        Ok(self.into_configuration(attribute_id))
+        self.into_configuration(attribute_id)
     }
 }
 
@@ -84,12 +74,7 @@ impl<T> ReportingConfiguration for Analog<T>
 where
     T: TypeId + ToLeStream,
 {
-    #[track_caller]
-    fn into_configuration(self, attribute_id: u16) -> ConfigurationResult {
-        into_configuration(self.try_into_configuration(attribute_id))
-    }
-
-    fn try_into_configuration(self, attribute_id: u16) -> CheckedConfigurationResult {
+    fn into_configuration(self, attribute_id: u16) -> CheckedConfigurationResult {
         AttributeReportingConfiguration::analog(attribute_id, self)
     }
 }
@@ -98,12 +83,7 @@ impl<T> ReportingConfiguration for Discrete<T>
 where
     T: TypeId,
 {
-    #[track_caller]
-    fn into_configuration(self, attribute_id: u16) -> ConfigurationResult {
-        into_configuration(self.try_into_configuration(attribute_id))
-    }
-
-    fn try_into_configuration(self, attribute_id: u16) -> CheckedConfigurationResult {
+    fn into_configuration(self, attribute_id: u16) -> CheckedConfigurationResult {
         AttributeReportingConfiguration::discrete(attribute_id, &self)
     }
 }

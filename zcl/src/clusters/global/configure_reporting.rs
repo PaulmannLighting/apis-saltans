@@ -352,13 +352,13 @@ mod tests {
     }
 
     #[test]
-    fn known_reporting_types_keep_the_original_conversion_signature() {
-        use super::send::AttributeReportingConfiguration;
+    fn both_reporting_conversion_methods_check_the_datatype() {
         use crate::ReportingConfiguration;
 
-        let record = Analog::new(0, 60, Uint16::new(42)).into_configuration(SEND_ATTRIBUTE_ID);
-        let record: AttributeReportingConfiguration = record;
-        assert_eq!(record.attribute_data_type(), Uint16::ID);
+        let change = Analog::new(0, 60, Uint16::new(42));
+        let result = change.into_configuration(SEND_ATTRIBUTE_ID);
+        assert_eq!(change.try_into_configuration(SEND_ATTRIBUTE_ID), result);
+        assert_eq!(result.unwrap().attribute_data_type(), Uint16::ID);
     }
 
     #[test]
@@ -366,7 +366,7 @@ mod tests {
         use crate::{ConfigurationError, ReportingConfiguration};
 
         assert_eq!(
-            Analog::new(0, 60, Bool::TRUE).try_into_configuration(SEND_ATTRIBUTE_ID),
+            Analog::new(0, 60, Bool::TRUE).into_configuration(SEND_ATTRIBUTE_ID),
             Err(ConfigurationError::InvalidDatatype(Bool::ID))
         );
         assert_eq!(
@@ -400,7 +400,7 @@ mod tests {
                 MAXIMUM_REPORTING_INTERVAL,
                 CustomThreshold(width),
             )
-            .try_into_configuration(SEND_ATTRIBUTE_ID)
+            .into_configuration(SEND_ATTRIBUTE_ID)
         };
         let invalid_width = Err(ConfigurationError::InvalidChangeWidth {
             expected: EXPECTED_WIDTH,

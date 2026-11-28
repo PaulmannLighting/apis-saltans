@@ -328,8 +328,9 @@ Scene constructors accept the legacy short string in const contexts. Use
   `UnsequencedFrame::try_from_command_in_direction` to select a direction for a
   bidirectional command.
 - Convert a generated `SendReport` into an attribute reporting record with
-  `From`. Use `ReportingConfiguration::try_into_configuration` to validate
-  the datatype and encoded threshold width of generic parameters.
+  `From`. Generic `ReportingConfiguration::into_configuration` now returns
+  a `Result` with datatype and encoded threshold-width errors.
+  `try_into_configuration` provides the same checked conversion.
 - Use `configure_reporting::Response::from_statuses` to retain failures or
   produce a single success.
 - Configure Reporting requests require at least one attribute. Use `try_new`

@@ -1184,7 +1184,10 @@ macro_rules! zcl_attributes {
             ]
             [
                 $($conversion_arms)*
-                SendReport::$variant(value) => $crate::ReportingConfiguration::into_configuration(value, $id),
+                SendReport::$variant(value) => {
+                    $crate::ReportingConfiguration::try_into_configuration(value, $id)
+                        .expect("the generated reporting parameters match their datatype")
+                },
             ]
             [$($rest)*]
         }
