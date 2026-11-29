@@ -98,8 +98,7 @@ impl<const CAPACITY: usize> AsMut<[u8]> for OctStr<CAPACITY> {
     fn as_mut(&mut self) -> &mut [u8] {
         self.0
             .as_mut()
-            .map(heapless::vec::VecInner::as_mut_slice)
-            .unwrap_or_default()
+            .map_or(&mut [], heapless::vec::VecInner::as_mut_slice)
     }
 }
 

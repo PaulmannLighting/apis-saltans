@@ -1195,6 +1195,7 @@ macro_rules! zcl_attributes {
     (@emit_value_enum [$enum:ident] [$doc:literal] []) => {
         #[doc = $doc]
         #[allow(dead_code)]
+        #[allow(clippy::empty_enums, reason = "the cluster has no attributes for this access mode")]
         #[derive(Clone, Debug, Eq, Hash, PartialEq)]
         pub enum $enum {}
     };
