@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.21.0
+
+### Added
+
+- Enable the default-off `relaxed-view-scene` feature to decode successful standard View Scene
+  replies whose final Color Control field set declares 13 bytes and supplies exactly 9. The decoder
+  preserves the supplied attributes and fills the missing Color Loop Time and Color Temperature
+  with explicit unknown values.
+
+### Fixed
+
+- Keep intentionally empty attribute enums compatible with Rust 1.100 Clippy.
+
 ## 0.20.0
 
 ### Breaking changes

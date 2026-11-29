@@ -133,6 +133,12 @@ criteria = "safe-to-deploy"
 delta = "0.26.0 -> 0.27.0"
 notes = "AI-assisted delta audit against the checksum-verified 0.26.0 archive. Reviewed startup capability checks, APS session ownership and confirmation generations, network-scoped ZDP dispatch, address-page budgets and firmware handoff, and typed Network Update outcomes. Reviewed per-peer decoding, request-aware address replies and ZCL request/reply matching. Scoped operations use the existing NCP actor and transport. No new unsafe code or ambient capabilities were introduced."
 
+[[audits.apis-saltans-coordinator]]
+who = "Codex AI"
+criteria = "safe-to-deploy"
+delta = "0.27.0 -> 0.28.0"
+notes = "AI-assisted delta audit against the checksum-verified 0.27.0 archive. The manifest requires ZCL 0.21.0 and forwards its opt-in relaxed View Scene feature. Coordinator runtime source is identical. Reviewed the regression test that sends a raw APS indication with the actual request sequence and verifies successful completion through the existing actors. The changes add no unsafe code or ambient capabilities."
+
 [[audits.apis-saltans-core]]
 who = "Codex AI"
 criteria = "safe-to-deploy"
@@ -294,6 +300,12 @@ who = "Codex AI"
 criteria = "safe-to-deploy"
 delta = "0.19.0 -> 0.20.0"
 notes = "AI-assisted delta audit against the checksum-verified 0.19.0 archive. Reviewed allocator-backed frame storage and dispatch, direction and manufacturer checks, complete record decoding, reporting datatype widths and Serde validation, group and scene name checks, and transmit-only attribute writes. Reviewed cluster wire corrections and the reduced build script, which only tracks an existing environment setting. No new unsafe code or ambient capabilities were introduced."
+
+[[audits.apis-saltans-zcl]]
+who = "Codex AI"
+criteria = "safe-to-deploy"
+delta = "0.20.0 -> 0.21.0"
+notes = "AI-assisted delta audit against the checksum-verified 0.20.0 archive. Reviewed the bounded field-set read, fused end-of-input handling, and recovery limited to successful standard View Scene replies with a terminal Color Control length of 13 and exactly 9 supplied bytes. The decoder preserves the validated prefix, rejects duplicate field sets, and fills only the two absent values with unknown sentinels. Reviewed strict-path tests, consistent re-encoding, and the lint allowance for intentionally empty attribute enums. Dependency requirements are unchanged. No new unsafe code or ambient capabilities were introduced."
 
 [[audits.apis-saltans-zdp]]
 who = "Codex AI"

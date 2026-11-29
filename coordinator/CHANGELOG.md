@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.28.0
+
+### Added
+
+- Forward the default-off `relaxed-view-scene` feature to ZCL 0.21. With the feature enabled,
+  a standard View Scene reply with the known Color Control length mismatch can complete a
+  pending `Scenes::view_scene` request. Treat the filled Color Loop Time and Color Temperature
+  as unknown during readback verification.
+
 ## 0.27.0
 
 ### Migration
