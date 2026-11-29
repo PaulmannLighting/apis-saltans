@@ -950,6 +950,12 @@ the device's remaining capacity and scene IDs for the selected group. Recall suc
 transmission completion. Group recall disables ZCL Default Responses and completes when the
 backend accepts the transmission.
 
+Enable the default-off `relaxed-view-scene` Cargo feature for lamps whose standard View Scene
+replies declare a 13-byte final Color Control field set and send only its first 9 bytes. The
+coordinator delivers the repaired reply through the usual `Scenes::view_scene` API. Treat the
+filled Color Loop Time (`0xffff`) and Color Temperature (`0x0000`) as unknown during readback
+verification.
+
 ## Error Model
 
 Most APIs return `apis_saltans_coordinator::Error`:

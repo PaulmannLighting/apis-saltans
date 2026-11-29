@@ -164,6 +164,12 @@ assert_eq!(request.image(), image);
 
 ## Serialization and Parsing
 
+The default-off `relaxed-view-scene` Cargo feature accepts successful standard View Scene replies
+with a final Color Control field set that declares 13 data bytes and supplies exactly 9. The
+decoder fills the omitted Color Loop Time with `Uint16::NONE` (`0xffff`) and Color Temperature
+with the ZCL undefined value (`0x0000`). Re-encoding writes a complete 13-byte field set with those
+placeholders. Other scene commands and correctly sized field sets use their ordinary decoding.
+
 - Encode any typed frame/command with `ToLeStream`
 - Parse bytes with `Frame::parse(cluster_id, bytes)` into `Frame<Cluster>`
 - Construct outgoing frames without a transaction sequence using `UnsequencedHeader` and

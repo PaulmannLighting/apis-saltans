@@ -286,13 +286,24 @@ impl SceneData {
 }
 
 impl SceneData {
-    pub(super) fn read_with_names<I>(mut bytes: I, names: NameValidation<'_>) -> Option<Self>
+    pub(super) fn read_with_names<I>(bytes: I, names: NameValidation<'_>) -> Option<Self>
+    where
+        I: Iterator<Item = u8>,
+    {
+        Self::read_with_extension_policy(bytes, names, false)
+    }
+
+    pub(super) fn read_with_extension_policy<I>(
+        mut bytes: I,
+        names: NameValidation<'_>,
+        allow_truncated_color: bool,
+    ) -> Option<Self>
     where
         I: Iterator<Item = u8>,
     {
         let transition_time = Uint16::from_le_stream(&mut bytes)?;
         let scene_name = SceneName::read_with_names(&mut bytes, names)?;
-        let extension_field_sets = ExtensionFieldSets::from_le_stream(bytes)?;
+        let extension_field_sets = ExtensionFieldSets::read(bytes, allow_truncated_color)?;
         Some(Self::new_with_name(
             transition_time,
             scene_name,

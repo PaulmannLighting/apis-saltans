@@ -431,6 +431,11 @@ to form a prefix of each cluster's ZCL field order. Wire decoding validates
 each declared length, preserves each complete known attribute value, and skips
 unknown clusters and future trailing attributes.
 
+The `relaxed-view-scene` feature opts the standard View Scene Response decoder into a recovery
+path for a terminal Color Control field set that declares 13 bytes and supplies 9. The codec
+decodes the supplied prefix and appends the two unknown values before constructing the scene
+data returned through frame dispatch.
+
 Isolated CI checks cover wire formats, malformed input, maximum OTA blocks,
 APS conversions, and the public owned types. The bare-metal dependency feature
 check verifies that the isolated build uses no `std` features.

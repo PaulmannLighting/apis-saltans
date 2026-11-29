@@ -4,12 +4,17 @@ use heapless::Vec;
 use le_stream::{FromLeStream, ToLeStream};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Deserializer, Serialize};
+use zb_core::Cluster;
+use zb_core::types::Uint16;
 
 use super::SceneTableExtension;
 use super::scene_table_extension::SCENE_FIELD_SETS;
 use crate::storage::{CapacityError, Extensions};
 
-const MAX_FIELD_SET_LENGTH: usize = 13;
+const COLOR_CONTROL_PREFIX_LENGTH: usize = 9;
+const COLOR_CONTROL_FIELD_SET_LENGTH: usize = 13;
+const COLOR_TEMPERATURE_UNDEFINED: Uint16 = Uint16::new(0x0000);
+const MAX_FIELD_SET_LENGTH: usize = COLOR_CONTROL_FIELD_SET_LENGTH;
 const MAX_ENCODED_LENGTH: usize =
     3 * SCENE_FIELD_SETS.len() + 1 + 1 + 1 + 2 + 1 + 5 + MAX_FIELD_SET_LENGTH;
 
@@ -96,11 +101,16 @@ impl<'de> Deserialize<'de> for ExtensionFieldSets {
     }
 }
 
-impl FromLeStream for ExtensionFieldSets {
-    fn from_le_stream<I>(mut bytes: I) -> Option<Self>
+impl ExtensionFieldSets {
+    /// Reads the field sets, optionally recovering a known terminal Color Control truncation.
+    pub(in crate::clusters::general::scenes) fn read<I>(
+        bytes: I,
+        allow_truncated_color: bool,
+    ) -> Option<Self>
     where
         I: Iterator<Item = u8>,
     {
+        let mut bytes = bytes.fuse();
         let mut fields = Extensions::default();
         let mut seen = [false; SCENE_FIELD_SETS.len()];
         while let Some(cluster_low) = bytes.next() {
@@ -108,8 +118,20 @@ impl FromLeStream for ExtensionFieldSets {
             let length = usize::from(bytes.next()?);
             let mut data = [0; u8::MAX as usize];
             let data = data.get_mut(..length)?;
-            for byte in data.iter_mut() {
-                *byte = bytes.next()?;
+            let mut received = 0;
+            for (slot, byte) in data.iter_mut().zip(&mut bytes) {
+                *slot = byte;
+                received += 1;
+            }
+            let truncated = received < length;
+            if truncated
+                && !(cfg!(feature = "relaxed-view-scene")
+                    && allow_truncated_color
+                    && cluster == Cluster::ColorControl.as_u16()
+                    && length == COLOR_CONTROL_FIELD_SET_LENGTH
+                    && received == COLOR_CONTROL_PREFIX_LENGTH)
+            {
+                return None;
             }
 
             let Some(index) = SCENE_FIELD_SETS.iter().position(|(id, _)| *id == cluster) else {
@@ -119,7 +141,7 @@ impl FromLeStream for ExtensionFieldSets {
                 return None;
             }
             seen[index] = true;
-            let mut data = data.iter().copied().peekable();
+            let mut data = data[..received].iter().copied().peekable();
             for &slot in SCENE_FIELD_SETS[index].1 {
                 if data.peek().is_none() {
                     break;
@@ -127,8 +149,23 @@ impl FromLeStream for ExtensionFieldSets {
                 let field = slot.read_value(&mut data)?;
                 fields.push(field);
             }
+            if truncated {
+                fields.extend([
+                    SceneTableExtension::ColorLoopTime(Uint16::NONE),
+                    SceneTableExtension::ColorTemperatureMireds(COLOR_TEMPERATURE_UNDEFINED),
+                ]);
+            }
         }
         Some(Self(fields))
+    }
+}
+
+impl FromLeStream for ExtensionFieldSets {
+    fn from_le_stream<I>(bytes: I) -> Option<Self>
+    where
+        I: Iterator<Item = u8>,
+    {
+        Self::read(bytes, false)
     }
 }
 

@@ -35,6 +35,8 @@ struct TestDriver {
     recovery: backup::RecoveryState,
     suppress_next_confirmation: bool,
     deferred_confirmations: Option<Sender<HardwareEvent>>,
+    #[cfg(feature = "relaxed-view-scene")]
+    transmitted: Option<Sender<DataRequest<Bytes>>>,
 }
 
 impl TestDriver {
@@ -44,6 +46,8 @@ impl TestDriver {
             recovery: backup::RecoveryState::default(),
             suppress_next_confirmation: false,
             deferred_confirmations: None,
+            #[cfg(feature = "relaxed-view-scene")]
+            transmitted: None,
         }
     }
 }
@@ -124,6 +128,13 @@ impl Driver for TestDriver {
             }))
             .await
             .expect("coordinator receives confirmations");
+        #[cfg(feature = "relaxed-view-scene")]
+        if let Some(transmitted) = &self.transmitted {
+            transmitted
+                .send(request)
+                .await
+                .expect("test receives requests");
+        }
         Ok(())
     }
 }
@@ -138,6 +149,108 @@ fn destination() -> NetworkDestination {
 
 fn source_endpoint() -> IndividualEndpoint {
     IndividualEndpoint::new(Endpoint::Application(Application::MIN)).unwrap()
+}
+
+#[cfg(feature = "relaxed-view-scene")]
+#[test]
+fn relaxed_view_scene_reply_completes_the_pending_coordinator_request() {
+    use le_stream::FromLeStream;
+    use zb_aps::apsde::{
+        DataIndication, IndicationMetadata, IndicationStatus, ReceivedDestination, Security, Source,
+    };
+    use zb_core::types::Uint16;
+    use zb_core::{Cluster, GroupId};
+    use zb_zcl::Command;
+    use zb_zcl::scenes::{SceneTableExtension, ViewScene, ViewSceneResponse};
+
+    use crate::Scenes;
+
+    const GROUP_ID: u16 = 0x0001;
+    const SCENE_ID: u8 = 0xfe;
+    const LINK_QUALITY: u8 = 0xff;
+    const REPLY_PAYLOAD: [u8; 27] = [
+        0x00, 0x01, 0x00, SCENE_ID, 0x02, 0x00, 0x00, // Success, IDs, transition, empty name.
+        0x06, 0x00, 0x01, 0x01, 0x08, 0x00, 0x01, 0xb4, // On/Off and Level.
+        0x00, 0x03, 0x0d, 0x6b, 0x61, 0x7d, 0x60, 0xff, 0xff, 0x40, 0x00,
+        0x01, // Color Control.
+    ];
+    const REPLY_CONTROL: u8 = 0x19;
+
+    Runtime::new().unwrap().block_on(async {
+        let (hardware, incoming) = channel(CAPACITY);
+        let (events, _received) = channel(CAPACITY);
+        let (transmitted, mut requests) = channel(CAPACITY);
+        let mut test_driver = TestDriver::new(hardware.clone());
+        test_driver.transmitted = Some(transmitted);
+        let (ncp, driver) = test_driver.into_actor(NonZeroUsize::MIN);
+        let driver = tokio::spawn(driver);
+        let (coordinator, runtime) = Coordinator::start_managed(
+            ncp,
+            Descriptor::default(),
+            incoming,
+            events,
+            CoordinatorConfig::default(),
+        )
+        .unwrap();
+
+        let request = coordinator.view_scene(
+            destination(),
+            source_endpoint(),
+            GroupId::new(GROUP_ID),
+            SCENE_ID,
+        );
+        let inject_reply = tokio::spawn(async move {
+            let request = requests.recv().await.unwrap();
+            assert_eq!(request.cluster_id(), Cluster::Scenes.as_u16());
+            let header = zb_zcl::Header::from_le_stream(request.asdu().iter().copied()).unwrap();
+            assert_eq!(header.command_id(), ViewScene::ID);
+            let reply = [REPLY_CONTROL, header.seq(), ViewSceneResponse::ID]
+                .into_iter()
+                .chain(REPLY_PAYLOAD)
+                .collect::<Bytes>();
+            let metadata = IndicationMetadata {
+                destination: ReceivedDestination::Network {
+                    address: NetworkAddress::new(0).unwrap(),
+                    endpoint: source_endpoint(),
+                },
+                source: Source::Network {
+                    address: NetworkAddress::new(ADDRESS).unwrap(),
+                    endpoint: source_endpoint(),
+                },
+                profile_id: request.profile_id(),
+                cluster_id: request.cluster_id(),
+                status: IndicationStatus::success(),
+                security: Security::Unsecured,
+                link_quality: LINK_QUALITY,
+                rx_time: (),
+            };
+            hardware
+                .send(HardwareEvent::Apsde(ApsdeEvent::DataIndication {
+                    indication: DataIndication::new(metadata, reply),
+                    zdo_response_required: false,
+                }))
+                .await
+                .unwrap();
+        });
+        let response = timeout(DEADLINE, request)
+            .await
+            .expect("the repaired reply completes View Scene")
+            .expect("successful View Scene response");
+        inject_reply.await.unwrap();
+        assert_eq!(response.group_id(), Uint16::new(GROUP_ID));
+        assert_eq!(response.scene_id().into_inner(), SCENE_ID);
+        let fields = response.scene().unwrap().extension_field_sets();
+        assert!(fields.contains(&SceneTableExtension::CurrentX(Uint16::new(0x616b))));
+        assert!(fields.contains(&SceneTableExtension::CurrentY(Uint16::new(0x607d))));
+        assert!(fields.contains(&SceneTableExtension::ColorLoopTime(Uint16::NONE)));
+        assert!(fields.contains(&SceneTableExtension::ColorTemperatureMireds(Uint16::MIN)));
+        assert_eq!(
+            timeout(DEADLINE, runtime.shutdown()).await.unwrap(),
+            RuntimeExit::Shutdown
+        );
+        drop(coordinator);
+        timeout(DEADLINE, driver).await.unwrap().unwrap();
+    });
 }
 
 #[test]

@@ -31,5 +31,8 @@ zb-zdp = { workspace = true, features = ["serde"] }
 [dev-dependencies]
 zb-hw = { workspace = true, features = ["driver"] }
 
+[features]
+relaxed-view-scene = ["zb-zcl/relaxed-view-scene"]
+
 [lints]
 workspace = true

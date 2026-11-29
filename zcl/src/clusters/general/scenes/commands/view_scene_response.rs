@@ -8,7 +8,8 @@ use crate::macros::zcl_command;
 use crate::scenes::SceneData;
 
 macro_rules! view_scene_response {
-    ($(#[$doc:meta])* $name:ident, $command_id:literal, $serde_module:ident, $serde_type:literal) => {
+    ($(#[$doc:meta])* $name:ident, $command_id:literal, $serde_module:ident,
+        $serde_type:literal, $allow_truncated_color:literal) => {
         zcl_command! {
             $(#[$doc])*
             #[cfg_attr(feature = "serde", serde(try_from = $serde_type))]
@@ -86,7 +87,9 @@ macro_rules! view_scene_response {
                 let group_id = Uint16::from_le_stream(&mut bytes)?;
                 let scene_id = Uint8::from_le_stream(&mut bytes)?;
                 if status == u8::from(Status::Success) {
-                    Some(Self::new(group_id, scene_id, SceneData::read_with_names(bytes, names)?))
+                    let scene =
+                        SceneData::read_with_extension_policy(bytes, names, $allow_truncated_color)?;
+                    Some(Self::new(group_id, scene_id, scene))
                 } else if bytes.next().is_none() {
                     Self::failure(status, group_id, scene_id)
                 } else {
@@ -128,11 +131,14 @@ macro_rules! view_scene_response {
 
 view_scene_response! {
     /// A View Scene reply. A successful reply reports transition time in seconds.
-    ViewSceneResponse, 0x01, view_scene_fields, "view_scene_fields::ViewSceneResponse"
+    ///
+    /// The `relaxed-view-scene` feature repairs a terminal Color Control field set that
+    /// declares 13 bytes but supplies the first 9. The two missing values are unknown.
+    ViewSceneResponse, 0x01, view_scene_fields, "view_scene_fields::ViewSceneResponse", true
 }
 
 view_scene_response! {
     /// An Enhanced View Scene reply. A successful reply reports transition time in deciseconds.
     EnhancedViewSceneResponse, 0x41, enhanced_view_scene_fields,
-    "enhanced_view_scene_fields::EnhancedViewSceneResponse"
+    "enhanced_view_scene_fields::EnhancedViewSceneResponse", false
 }

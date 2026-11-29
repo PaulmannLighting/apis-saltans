@@ -33,6 +33,7 @@ serde_json = { version = "1", default-features = false, features = ["alloc"] }
 
 [features]
 default = []
+relaxed-view-scene = []
 serde = ["dep:serde", "bytes/serde", "chrono/serde", "heapless/serde", "zb-core/serde"]
 
 [lints]
