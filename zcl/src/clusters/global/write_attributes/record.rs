@@ -29,7 +29,7 @@ impl Record {
     /// # Panics
     /// Panics if `typ` cannot be carried as attribute data. Use [`Self::try_new`] for untrusted input.
     #[must_use]
-    pub const fn new(id: u16, typ: Type) -> Self {
+    pub fn new(id: u16, typ: Type) -> Self {
         Self {
             id,
             typ: AttributeValue::new(typ),

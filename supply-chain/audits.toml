@@ -661,6 +661,24 @@ criteria = "safe-to-run"
 delta = "1.0.15 -> 1.0.19"
 notes = "AI-assisted delta audit. Inspected manifests, sealed integer formatting implementations, buffer casts and initialized suffix conversion, signed minimum handling via unsigned_abs, decimal-pair table accesses, and u128 division/multiplication helpers. Four-digit chunks keep table indices below 200 and offsets within maximum decimal string buffers; u128 writes two bounded 16-digit chunks before its leading digits. Changes are in-memory numeric formatting, compiler/MSRV metadata, benchmarks and tests. No build script or external I/O introduced. Scope: safe-to-run for JSON backup serialization tests."
 
+[[audits.jiff]]
+who = "Codex AI"
+criteria = "safe-to-deploy"
+version = "1.0.3"
+notes = "AI-assisted audit of the checksum-verified crate. Reviewed default-off feature wiring and the civil date, civil time, weekday, timestamp, and signed-duration paths against the prior release. Conversions use checked jiff-core bounds. Formatting tracks initialized UTF-8 bytes within capacity. System timezone discovery, OS FFI, and file-backed timezone data are feature-gated. No build script. The workspace selects no Jiff dependency features."
+
+[[audits.jiff-core]]
+who = "Codex AI"
+criteria = "safe-to-deploy"
+version = "1.0.2"
+notes = "AI-assisted audit of the checksum-verified crate and delta from 0.1.8. Reviewed integer and calendar bounds, fractional timestamps at both limits, POSIX and TZif range checks, and array-backed strings. String mutation copies only complete valid UTF-8 into a checked initialized range. The delta adjusts timestamp bounds and moves error implementations to core without introducing ambient I/O or a build script."
+
+[[audits.jiff-static]]
+who = "Codex AI"
+criteria = "safe-to-deploy"
+version = "1.0.3"
+notes = "AI-assisted audit of the checksum-verified proc macro and delta from 0.2.46. Macro input parses string literals. File reads are confined to the TZif path supplied by the caller, and the optional get macro reads bundled timezone data. Parsed records are quoted into static data with a static lifetime. No build script or network or process invocation. Included by Cargo metadata through the version-sync entry with cfg(any()). The workspace leaves both macro features disabled."
+
 [[audits.js-sys]]
 who = "Codex AI"
 criteria = "safe-to-deploy"
@@ -780,6 +798,18 @@ who = "Codex AI"
 criteria = "safe-to-deploy"
 delta = "0.2.17 -> 0.2.18"
 notes = "AI-assisted delta audit of checksum-verified registry archives. Reviewed the generated Drop-coherence guard for unsized types. The marker-trait bound removes an implicit Sized restriction, extending the existing check against a conflicting destructor to unsized projections. The dependency manifest changes concern package metadata and a lint."
+
+[[audits.portable-atomic]]
+who = "Codex AI"
+criteria = "safe-to-deploy"
+version = "1.15.0"
+notes = "AI-assisted review of the checksum-verified crate, target gates, compiler probe, and changes since 1.14.0. The build script probes Cargo's configured compiler and emits target/compiler cfgs. Reviewed the ARM kernel helper gate and acquire/release barriers, s390x register pairs and compare-and-swap retry, and CPU feature and pointer plumbing changes. Jiff selects this fallback only for targets without pointer atomics, with defaults disabled."
+
+[[audits.portable-atomic-util]]
+who = "Codex AI"
+criteria = "safe-to-deploy"
+version = "0.2.8"
+notes = "AI-assisted review of the checksum-verified crate and delta from 0.2.7. Arc::map requires equal layout and a unique owner to reuse storage. Moving the old value out and tracking the allocation as MaybeUninit preserves separate cleanup on panic. The build script probes the configured Rust compiler and emits cfgs. Jiff selects this fallback only on targets without pointer atomics and leaves its allocation feature disabled."
 
 [[audits.proc-macro2]]
 who = "Codex AI"

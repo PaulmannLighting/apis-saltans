@@ -1,15 +1,11 @@
-use core::ops::Add;
-
-use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, TimeZone, Utc};
+use jiff::{SignedDuration, Timestamp};
 use le_stream::{FromLeStream, ToLeStream};
 
-const BASE_DATE: NaiveDate = NaiveDate::from_ymd_opt(2000, 1, 1).expect("Default date is valid.");
-const BASE_TIME: NaiveTime = NaiveTime::from_hms_opt(0, 0, 0).expect("Default time is valid.");
-const BASE_NAIVE_DATETIME: NaiveDateTime = NaiveDateTime::new(BASE_DATE, BASE_TIME);
-const BASE_DATETIME: DateTime<Utc> = DateTime::from_naive_utc_and_offset(BASE_NAIVE_DATETIME, Utc);
-const NON_VALUE: u32 = 0xffff_ffff;
+const ZIGBEE_EPOCH_UNIX_SECONDS: i64 = 946_684_800;
+const ZIGBEE_EPOCH: Timestamp = Timestamp::constant(ZIGBEE_EPOCH_UNIX_SECONDS, 0);
+const NON_VALUE: u32 = u32::MAX;
 
-/// UTC time data type.
+/// Whole seconds since 2000-01-01 00:00:00 UTC, or the Zigbee non-value.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, FromLeStream, ToLeStream)]
 pub struct UtcTime(u32);
@@ -24,62 +20,53 @@ impl From<UtcTime> for Option<u32> {
     }
 }
 
-impl TryFrom<TimeDelta> for UtcTime {
+impl TryFrom<SignedDuration> for UtcTime {
     type Error = i64;
 
-    /// Converts a [`TimeDelta`] to a `UtcTime`.
-    ///
-    /// This will discard any sub-second information.
+    /// Converts the elapsed duration from the Zigbee epoch, truncating toward zero.
     ///
     /// # Errors
     ///
-    /// This will return an error if the number of seconds is out of range for a `u32`.
-    fn try_from(value: TimeDelta) -> Result<Self, Self::Error> {
-        let Ok(seconds) = u32::try_from(value.num_seconds()) else {
-            return Err(value.num_seconds());
-        };
-
+    /// Returns the whole seconds if they are negative, reserved, or out of range.
+    fn try_from(value: SignedDuration) -> Result<Self, Self::Error> {
+        let whole_seconds = value.as_secs();
+        let seconds = u32::try_from(whole_seconds).map_err(|_| whole_seconds)?;
         if seconds == NON_VALUE {
-            return Err(seconds.into());
+            return Err(whole_seconds);
         }
-
         Ok(Self(seconds))
     }
 }
 
-impl<T> TryFrom<DateTime<T>> for UtcTime
-where
-    T: TimeZone,
-{
+impl TryFrom<Timestamp> for UtcTime {
     type Error = i64;
 
-    /// Converts a [`DateTime`] to a `UtcTime`.
-    ///
-    /// This will discard any sub-second information.
+    /// Converts a timestamp to whole seconds since the Zigbee epoch, truncating toward zero.
     ///
     /// # Errors
     ///
-    /// This will return an error if the number of seconds is out of range for a `u32`.
-    fn try_from(value: DateTime<T>) -> Result<Self, Self::Error> {
-        Self::try_from(value.signed_duration_since(BASE_DATETIME))
+    /// Returns the whole seconds since the epoch if they are negative, reserved, or out of range.
+    fn try_from(value: Timestamp) -> Result<Self, Self::Error> {
+        Self::try_from(value.duration_since(ZIGBEE_EPOCH))
     }
 }
 
-impl TryFrom<UtcTime> for TimeDelta {
+impl TryFrom<UtcTime> for SignedDuration {
     type Error = ();
 
     fn try_from(value: UtcTime) -> Result<Self, Self::Error> {
         Option::<u32>::from(value)
+            .map(|seconds| Self::from_secs(i64::from(seconds)))
             .ok_or(())
-            .map(|seconds| Self::seconds(seconds.into()))
     }
 }
 
-impl TryFrom<UtcTime> for DateTime<Utc> {
+impl TryFrom<UtcTime> for Timestamp {
     type Error = ();
 
     fn try_from(value: UtcTime) -> Result<Self, Self::Error> {
-        TimeDelta::try_from(value).map(|time_delta| BASE_DATETIME.add(time_delta))
+        let seconds = Option::<u32>::from(value).ok_or(())?;
+        Self::from_second(ZIGBEE_EPOCH_UNIX_SECONDS + i64::from(seconds)).map_err(|_| ())
     }
 }
 
@@ -88,35 +75,51 @@ mod tests {
     use super::*;
 
     #[test]
-    fn datetime_from_utc_no_offset() {
-        let utc_time = UtcTime(0);
-        let datetime: DateTime<Utc> = utc_time.try_into().unwrap();
-        assert_eq!(datetime, BASE_DATETIME);
+    fn wire_utc_time_round_trips_seconds_and_non_value() {
+        for (wire, expected) in [
+            ([0x78, 0x56, 0x34, 0x12], Some(0x1234_5678)),
+            ([0xff; 4], None),
+        ] {
+            let time = UtcTime::from_le_stream_exact(wire.into_iter()).unwrap();
+            assert_eq!(Option::<u32>::from(time), expected);
+            assert!(time.to_le_stream().eq(wire));
+        }
     }
 
     #[test]
-    fn datetime_from_utc_with_offset() {
-        let utc_time = UtcTime(1000);
-        let datetime: DateTime<Utc> = utc_time.try_into().unwrap();
-        assert_eq!(datetime, BASE_DATETIME.add(TimeDelta::seconds(1000)));
+    fn timestamps_round_trip_the_zigbee_range() {
+        let epoch: Timestamp = "2000-01-01T00:00:00Z".parse().unwrap();
+        assert_eq!(Timestamp::try_from(UtcTime(0)), Ok(epoch));
+        for seconds in [0, 1000, NON_VALUE - 1] {
+            let duration = SignedDuration::from_secs(i64::from(seconds));
+            let timestamp = epoch.checked_add(duration).unwrap();
+            assert_eq!(Timestamp::try_from(UtcTime(seconds)), Ok(timestamp));
+            assert_eq!(UtcTime::try_from(timestamp), Ok(UtcTime(seconds)));
+            assert_eq!(SignedDuration::try_from(UtcTime(seconds)), Ok(duration));
+        }
+        assert_eq!(Timestamp::try_from(UtcTime(NON_VALUE)), Err(()));
+        assert_eq!(SignedDuration::try_from(UtcTime(NON_VALUE)), Err(()));
     }
 
     #[test]
-    fn datetime_from_utc_with_non_value() {
-        let utc_time = UtcTime(NON_VALUE);
-        let result = DateTime::<Utc>::try_from(utc_time);
-        assert_eq!(result, Err(()));
-    }
-
-    #[test]
-    fn try_from_utc_time() {
-        let utc_time: UtcTime = BASE_DATETIME.try_into().unwrap();
-        assert_eq!(utc_time, UtcTime(0));
-    }
-
-    #[test]
-    fn try_from_utc_time_non_value() {
-        let result = UtcTime::try_from(BASE_DATETIME.add(TimeDelta::seconds(NON_VALUE.into())));
-        assert_eq!(result, Err(NON_VALUE.into()));
+    fn utc_time_checks_its_range_after_truncating_toward_zero() {
+        const HALF_SECOND: i32 = 500_000_000;
+        for (duration, expected) in [
+            (SignedDuration::new(1, HALF_SECOND), Ok(UtcTime(1))),
+            (SignedDuration::new(0, -HALF_SECOND), Ok(UtcTime(0))),
+            (SignedDuration::new(-1, -HALF_SECOND), Err(-1)),
+            (
+                SignedDuration::from_secs(i64::from(NON_VALUE)),
+                Err(i64::from(NON_VALUE)),
+            ),
+            (
+                SignedDuration::from_secs(i64::from(NON_VALUE) + 1),
+                Err(i64::from(NON_VALUE) + 1),
+            ),
+        ] {
+            let timestamp = ZIGBEE_EPOCH.checked_add(duration).unwrap();
+            assert_eq!(UtcTime::try_from(duration), expected);
+            assert_eq!(UtcTime::try_from(timestamp), expected);
+        }
     }
 }

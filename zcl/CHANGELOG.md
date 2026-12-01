@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Breaking changes
+
+- `DateCode::new` and `DateCode::date` use Jiff civil dates. Use `DateCode::from_ymd` and
+  `DateCode::date_components` to work with Gregorian calendar fields.
+  `ParseError::InvalidDate` now carries `InvalidCalendarDate` as its source.
+- Construct attribute reports and Write Attributes records at runtime. Their constructors
+  validate calendar attributes through Jiff.
+- Scene table transition getters return `Option<core::time::Duration>`.
+
 ## 0.21.0
 
 ### Added

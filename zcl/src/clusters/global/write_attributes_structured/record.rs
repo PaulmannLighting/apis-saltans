@@ -35,7 +35,7 @@ impl Record {
     /// # Panics
     /// Panics if `data` cannot be carried as attribute data. Use [`Self::try_new`] for untrusted input.
     #[must_use]
-    pub const fn new(attribute_id: u16, selector: Selector, data: Type) -> Self {
+    pub fn new(attribute_id: u16, selector: Selector, data: Type) -> Self {
         Self {
             attribute_id,
             selector,

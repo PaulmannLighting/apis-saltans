@@ -27,7 +27,7 @@ impl AttributeReport {
     /// Panics if the data is invalid as an attribute value or its datatype cannot be reported.
     #[must_use]
     #[track_caller]
-    pub const fn new(attribute_id: u16, data: Type) -> Self {
+    pub fn new(attribute_id: u16, data: Type) -> Self {
         assert!(
             Self::is_reportable(&data),
             "invalid value for an attribute report"
@@ -41,7 +41,7 @@ impl AttributeReport {
         Self::is_reportable(&data).then_some(Self { attribute_id, data })
     }
 
-    const fn is_reportable(data: &Type) -> bool {
+    fn is_reportable(data: &Type) -> bool {
         data.is_valid_attribute_value()
             && !matches!(
                 data,

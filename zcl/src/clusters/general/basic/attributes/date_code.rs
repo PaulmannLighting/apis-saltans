@@ -1,8 +1,8 @@
 use core::fmt::{Display, Formatter, Write};
 use core::str::{FromStr, Utf8Error};
 
-use chrono::{Datelike, NaiveDate};
 use either::{Either, Left, Right};
+use jiff::civil;
 #[cfg(feature = "serde")]
 use serde::de::{self, MapAccess, Visitor};
 #[cfg(feature = "serde")]
@@ -10,15 +10,15 @@ use serde::{Deserialize, Deserializer};
 use zb_core::TypeId;
 use zb_core::types::{String, Type};
 
-pub use self::parse_error::ParseError;
+use self::manufacture_date::ManufactureDate;
+pub use self::parse_error::{InvalidCalendarDate, ParseError};
 use crate::{Discrete, ReportingType};
 
+mod manufacture_date;
 mod parse_error;
 
-const DATE_FORMAT: &str = "%Y%m%d";
 const DATE_LENGTH: usize = 8;
 const MAX_CUSTOM_SIZE: usize = 8;
-const MAX_YEAR: i32 = 9999;
 
 /// Manufacturer-defined suffix containing up to eight bytes.
 pub type CustomString = heapless::String<MAX_CUSTOM_SIZE>;
@@ -42,44 +42,18 @@ pub enum DateCode {
 #[cfg_attr(
     feature = "serde",
     derive(serde::Serialize, serde::Deserialize),
-    serde(try_from = "DateCodeFields")
+    serde(rename(deserialize = "DateCodeFields"))
 )]
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct ManufactureDateCode {
-    date: NaiveDate,
+    date: ManufactureDate,
     custom: CustomString,
-}
-
-#[cfg(feature = "serde")]
-#[derive(serde::Deserialize)]
-struct DateCodeFields {
-    date: NaiveDate,
-    custom: CustomString,
-}
-
-impl ManufactureDateCode {
-    fn new(date: NaiveDate, custom: CustomString) -> Result<Self, ParseError> {
-        if (0..=MAX_YEAR).contains(&date.year()) {
-            Ok(Self { date, custom })
-        } else {
-            Err(ParseError::InvalidFormat)
-        }
-    }
-}
-
-#[cfg(feature = "serde")]
-impl TryFrom<DateCodeFields> for ManufactureDateCode {
-    type Error = ParseError;
-
-    fn try_from(fields: DateCodeFields) -> Result<Self, Self::Error> {
-        Self::new(fields.date, fields.custom)
-    }
 }
 
 #[cfg(feature = "serde")]
 #[derive(Deserialize)]
 struct ReadableDateCode {
-    date: Option<NaiveDate>,
+    date: Option<ManufactureDate>,
     custom: Option<CustomString>,
     #[serde(rename = "Dated")]
     dated: Option<ManufactureDateCode>,
@@ -114,7 +88,7 @@ impl<'de> Visitor<'de> for DateCodeVisitor {
         let fields = ReadableDateCode::deserialize(de::value::MapAccessDeserializer::new(map))?;
         match (fields.date, fields.custom, fields.dated) {
             (Some(date), Some(custom), None) => {
-                DateCode::new(date, custom).map_err(de::Error::custom)
+                Ok(DateCode::Dated(ManufactureDateCode { date, custom }))
             }
             (None, None, Some(dated)) => Ok(DateCode::Dated(dated)),
             _ => Err(de::Error::custom("invalid manufacture date code")),
@@ -139,18 +113,46 @@ impl DateCode {
         deserializer.deserialize_any(DateCodeVisitor)
     }
 
-    /// Create a `DateCode` for a calendar date with a four-digit year.
+    /// Creates a manufacture date code from Gregorian calendar fields and a suffix.
+    ///
     /// # Errors
-    /// Returns an error when the year cannot be represented as four digits.
-    pub fn new(date: NaiveDate, custom: CustomString) -> Result<Self, ParseError> {
-        ManufactureDateCode::new(date, custom).map(Self::Dated)
+    /// Returns an error if the year exceeds 9999 or the calendar date is invalid.
+    pub fn from_ymd(
+        year: u16,
+        month: u8,
+        day: u8,
+        custom: CustomString,
+    ) -> Result<Self, ParseError> {
+        let date = ManufactureDate::new(year, month, day)?;
+        Ok(Self::Dated(ManufactureDateCode { date, custom }))
     }
 
-    /// Returns the manufacture date if present.
+    /// Returns the manufacture date as `(year, month, day)` if present.
     #[must_use]
-    pub const fn date(&self) -> Option<NaiveDate> {
+    pub fn date_components(&self) -> Option<(u16, u8, u8)> {
+        self.date().map(|date| {
+            (
+                date.year().cast_unsigned(),
+                date.month().cast_unsigned(),
+                date.day().cast_unsigned(),
+            )
+        })
+    }
+
+    /// Creates a manufacture date code from a Jiff civil date and a suffix.
+    ///
+    /// # Errors
+    /// Returns an error for a negative year.
+    pub fn new(date: civil::Date, custom: CustomString) -> Result<Self, ParseError> {
+        let date = ManufactureDate::try_from(date)?;
+        Ok(Self::Dated(ManufactureDateCode { date, custom }))
+    }
+
+    /// Returns the manufacture date as a Jiff civil date if present.
+    #[must_use]
+    pub const fn date(&self) -> Option<civil::Date> {
         match self {
-            Self::Dated(value) => Some(value.date),
+            Self::Dated(value) => Some(value.date.civil()),
             Self::Empty | Self::NonValue => None,
         }
     }
@@ -168,7 +170,7 @@ impl DateCode {
 impl Display for DateCode {
     fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
         if let Self::Dated(value) = self {
-            let date = value.date;
+            let date = value.date.civil();
             write!(
                 f,
                 "{:04}{:02}{:02}{}",
@@ -215,13 +217,10 @@ impl FromStr for DateCode {
         let (prefix, suffix) = text
             .split_at_checked(DATE_LENGTH)
             .ok_or(ParseError::InvalidFormat)?;
-        if !prefix.bytes().all(|byte| byte.is_ascii_digit()) {
-            return Err(ParseError::InvalidFormat);
-        }
-        let date = NaiveDate::parse_from_str(prefix, DATE_FORMAT)?;
+        let date = ManufactureDate::from_compact(prefix)?;
         let mut custom = CustomString::new();
         custom.push_str(suffix)?;
-        Self::new(date, custom)
+        Ok(Self::Dated(ManufactureDateCode { date, custom }))
     }
 }
 
@@ -274,6 +273,7 @@ mod tests {
             let value = Type::from_le_stream(wire.into_iter()).unwrap();
             let date = DateCode::try_from(value).unwrap();
             assert_eq!(date, expected);
+            assert_eq!(date.date_components(), None);
             assert_eq!(date.date(), None);
             assert!(Type::from(date).to_le_stream().eq(wire));
         }
@@ -286,7 +286,7 @@ mod tests {
         const TAGGED: &str = r#"{"Dated":{"date":"2006-08-14","custom":"Custom"}}"#;
         let date = DateCode::deserialize_compatible(&mut serde_json::Deserializer::from_str(DATED))
             .unwrap();
-        assert_eq!(date.date(), NaiveDate::from_ymd_opt(2006, 8, 14));
+        assert_eq!(date.date_components(), Some((2006, 8, 14)));
         assert_eq!(serde_json::from_str::<DateCode>(TAGGED).unwrap(), date);
         assert_eq!(serde_json::to_string(&date).unwrap(), TAGGED);
         assert_eq!(
@@ -301,30 +301,73 @@ mod tests {
             assert_eq!(serde_json::from_str::<DateCode>(json).unwrap(), value);
             assert_eq!(serde_json::to_string(&value).unwrap(), json);
         }
-        let invalid = DATED.replace("2006", "+10000");
-        assert!(
-            DateCode::deserialize_compatible(&mut serde_json::Deserializer::from_str(&invalid))
-                .is_err()
-        );
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn date_code_json_preserves_accepted_legacy_date_strings() {
+        const LEGACY: &str = r#"{"date":" +02000 - 2 - 9 ","custom":""}"#;
+        const PADDED: &str = r#"{"Dated":{"date":"2000 -02 -09","custom":""}}"#;
+        const TAGGED: &str = r#"{"Dated":{"date":"2000-02-09","custom":""}}"#;
+        let expected = serde_json::from_str::<DateCode>(TAGGED).unwrap();
+        let date =
+            DateCode::deserialize_compatible(&mut serde_json::Deserializer::from_str(LEGACY))
+                .unwrap();
+        assert_eq!(date, expected);
+        assert_eq!(serde_json::to_string(&date).unwrap(), TAGGED);
+        assert_eq!(serde_json::from_str::<DateCode>(PADDED).unwrap(), expected);
+        for invalid in ["+10000-02-09", "1900-02-29", "2000-02-09T00:00:00"] {
+            let legacy = LEGACY.replace(" +02000 - 2 - 9 ", invalid);
+            let tagged = TAGGED.replace("2000-02-09", invalid);
+            assert!(
+                DateCode::deserialize_compatible(&mut serde_json::Deserializer::from_str(&legacy))
+                    .is_err()
+            );
+            assert!(serde_json::from_str::<DateCode>(&tagged).is_err());
+        }
     }
 
     #[test]
     fn date_code_requires_eight_date_digits_and_retains_the_suffix() {
         let code: DateCode = "20060814Custom".parse().unwrap();
-        assert_eq!(code.date(), NaiveDate::from_ymd_opt(2006, 8, 14));
+        assert_eq!(code.date_components(), Some((2006, 8, 14)));
         assert_eq!(code.custom(), "Custom");
+        let wire = b"\x42\x0e20060814Custom";
+        assert!(
+            Type::from(code.clone())
+                .to_le_stream()
+                .eq(wire.iter().copied())
+        );
+        let raw = Type::from_le_stream_exact(wire.iter().copied()).unwrap();
+        assert_eq!(DateCode::try_from(raw).unwrap(), code);
         assert_eq!(
             String::<16>::from(code).try_as_str().unwrap(),
             "20060814Custom"
         );
         assert!("-00010102".parse::<DateCode>().is_err());
         assert!("20060230".parse::<DateCode>().is_err());
-        assert!(
-            DateCode::new(
-                NaiveDate::from_ymd_opt(10_000, 1, 2).unwrap(),
-                CustomString::new()
-            )
-            .is_err()
+        assert!(DateCode::from_ymd(10_000, 1, 2, CustomString::new()).is_err());
+        assert_eq!(
+            "20000229123456789".parse::<DateCode>(),
+            Err(ParseError::CustomPartTooLong)
         );
+        let leap_day: DateCode = "00000229".parse().unwrap();
+        assert_eq!(leap_day.date_components(), Some((0, 2, 29)));
+        assert_eq!(
+            String::<16>::from(leap_day).try_as_str().unwrap(),
+            "00000229"
+        );
+    }
+
+    #[test]
+    fn jiff_date_code_conversions_use_the_same_calendar_fields() {
+        let date = civil::date(2000, 2, 29);
+        let actual = DateCode::new(date, CustomString::new()).unwrap();
+        assert_eq!(actual.date(), Some(date));
+        assert_eq!(
+            actual,
+            DateCode::from_ymd(2000, 2, 29, CustomString::new()).unwrap()
+        );
+        assert!(DateCode::new(civil::date(-1, 2, 28), CustomString::new()).is_err());
     }
 }

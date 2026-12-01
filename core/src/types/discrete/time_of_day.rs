@@ -1,15 +1,12 @@
-use chrono::{NaiveTime, Timelike};
+use jiff::civil::Time;
 use le_stream::{FromLeStream, ToLeStream};
 use log::debug;
 
-pub use self::try_from_naive_time_error::TryFromNaiveTimeError;
 pub use self::try_into_naive_time_error::TryIntoNaiveTimeError;
 
-mod try_from_naive_time_error;
 mod try_into_naive_time_error;
 
-const NANOS_PER_HUNDREDTHS: u32 = 10_000_000;
-const MILLIS_PER_HUNDREDTH: u32 = 10;
+const NANOS_PER_HUNDREDTH: i32 = 10_000_000;
 const NON_VALUE: u8 = 0xff;
 const MAX_HOUR: u8 = 23;
 const MAX_MINUTE: u8 = 59;
@@ -142,48 +139,29 @@ impl FromLeStream for TimeOfDay {
     }
 }
 
-impl TryFrom<NaiveTime> for TimeOfDay {
-    type Error = TryFromNaiveTimeError;
-
-    fn try_from(value: NaiveTime) -> Result<Self, Self::Error> {
-        let Ok(hour) = value.hour().try_into() else {
-            return Err(TryFromNaiveTimeError::InvalidHour(value.hour()));
-        };
-
-        let Ok(minute) = value.minute().try_into() else {
-            return Err(TryFromNaiveTimeError::InvalidMinute(value.minute()));
-        };
-
-        let Ok(second) = value.second().try_into() else {
-            return Err(TryFromNaiveTimeError::InvalidSecond(value.second()));
-        };
-
-        let count = value.nanosecond() / NANOS_PER_HUNDREDTHS;
-        let hundredths = u8::try_from(count)
-            .ok()
-            .filter(|&hundredths| hundredths <= MAX_HUNDREDTHS)
-            .ok_or(TryFromNaiveTimeError::InvalidHundredths(count))?;
-
-        let nanos = value.nanosecond() % NANOS_PER_HUNDREDTHS;
-
-        if nanos != 0 {
-            debug!("Warning: NaiveTime has non-zero nanoseconds part: {nanos}");
+impl From<Time> for TimeOfDay {
+    /// Converts a civil time, truncating fractional seconds to hundredths.
+    fn from(value: Time) -> Self {
+        let nanoseconds = value.subsec_nanosecond();
+        let remainder = nanoseconds % NANOS_PER_HUNDREDTH;
+        if remainder != 0 {
+            debug!("Discarding {remainder} nanoseconds from civil time");
         }
 
-        // NaiveTime guarantees valid ranges of all fields.
-        Ok(Self {
-            hour,
-            minute,
-            second,
-            hundredths,
-        })
+        Self {
+            hour: value.hour().cast_unsigned(),
+            minute: value.minute().cast_unsigned(),
+            second: value.second().cast_unsigned(),
+            hundredths: u8::try_from(nanoseconds / NANOS_PER_HUNDREDTH)
+                .expect("Jiff civil time has fewer than 100 hundredths"),
+        }
     }
 }
 
-impl TryFrom<TimeOfDay> for NaiveTime {
+impl TryFrom<TimeOfDay> for Time {
     type Error = TryIntoNaiveTimeError;
 
-    /// Converts a complete ZCL time. Unused fields cannot represent a `NaiveTime`.
+    /// Converts a complete ZCL time to a civil time.
     ///
     /// # Errors
     /// Returns an error containing the original fields if any field is unused or out of range.
@@ -198,13 +176,13 @@ impl TryFrom<TimeOfDay> for NaiveTime {
         if hundredths > MAX_HUNDREDTHS {
             return Err(invalid());
         }
-        Self::from_hms_milli_opt(
-            u32::from(hour),
-            u32::from(minute),
-            u32::from(second),
-            u32::from(hundredths) * MILLIS_PER_HUNDREDTH,
+        Self::new(
+            hour.cast_signed(),
+            minute.cast_signed(),
+            second.cast_signed(),
+            i32::from(hundredths) * NANOS_PER_HUNDREDTH,
         )
-        .ok_or_else(invalid)
+        .map_err(|_| invalid())
     }
 }
 
@@ -248,32 +226,19 @@ mod tests {
     }
 
     #[test]
-    fn chrono_leap_second_cannot_produce_an_out_of_range_zcl_time() {
-        const NANOS_IN_SECOND: u32 = 1_000_000_000;
-        let leap_second = NaiveTime::from_hms_nano_opt(23, 59, 59, NANOS_IN_SECOND).unwrap();
-        assert_eq!(
-            TimeOfDay::try_from(leap_second),
-            Err(TryFromNaiveTimeError::InvalidHundredths(100))
-        );
-    }
-
-    #[test]
-    fn try_into_naive_time() {
+    fn try_into_civil_time() {
         let time_of_day = TimeOfDay {
             hour: 12,
             minute: 34,
             second: 56,
             hundredths: 78,
         };
-        let naive_time: NaiveTime = time_of_day.try_into().unwrap();
-        assert_eq!(
-            naive_time,
-            NaiveTime::from_hms_milli_opt(12, 34, 56, 780).unwrap()
-        );
+        let civil_time: Time = time_of_day.try_into().unwrap();
+        assert_eq!(civil_time, Time::constant(12, 34, 56, 780_000_000));
     }
 
     #[test]
-    fn chrono_conversion_rejects_unused_fields_without_changing_their_bytes() {
+    fn civil_time_conversion_rejects_unused_fields_without_changing_their_bytes() {
         const PARTIAL: [[u8; 4]; 5] = [
             [NON_VALUE, 34, 56, 78],
             [12, NON_VALUE, 56, 78],
@@ -286,23 +251,27 @@ mod tests {
             assert!(value.to_le_stream().eq(wire));
             let [hour, minute, second, hundredths] = wire;
             assert_eq!(
-                NaiveTime::try_from(value),
+                Time::try_from(value),
                 Err(TryIntoNaiveTimeError::new(hour, minute, second, hundredths))
             );
         }
-        assert_eq!(
-            NaiveTime::try_from(TimeOfDay::default()).unwrap(),
-            NaiveTime::MIN,
-        );
+        assert_eq!(Time::try_from(TimeOfDay::default()).unwrap(), Time::MIN,);
     }
 
     #[test]
-    fn from_naive_time() {
-        let naive_time = NaiveTime::from_hms_milli_opt(12, 34, 56, 780).unwrap();
-        let time_of_day: TimeOfDay = naive_time.try_into().unwrap();
+    fn from_civil_time_truncates_to_hundredths() {
+        let civil_time = Time::constant(12, 34, 56, 789_999_999);
+        let time_of_day = TimeOfDay::from(civil_time);
         assert_eq!(time_of_day.hour(), Some(12));
         assert_eq!(time_of_day.minute(), Some(34));
         assert_eq!(time_of_day.second(), Some(56));
         assert_eq!(time_of_day.hundredths(), Some(78));
+    }
+
+    #[test]
+    fn jiff_parses_leap_seconds_as_second_59() {
+        let civil_time: Time = "23:59:60".parse().unwrap();
+        let time_of_day = TimeOfDay::from(civil_time);
+        assert!(time_of_day.to_le_stream().eq([23, 59, 59, 0]));
     }
 }

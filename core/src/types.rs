@@ -15,8 +15,7 @@ pub use self::composite::{Array, Bag, LongOctStr, LongString, OctStr, Set, Strin
 pub use self::configuration_bitmask::ConfigurationBitmask;
 pub use self::discrete::{
     Bool, Data8, Data16, Data24, Data32, Data40, Data48, Data56, Data64, Date, TimeOfDay,
-    TryFromNaiveDateError, TryFromNaiveTimeError, TryIntoNaiveDateError, TryIntoNaiveTimeError,
-    UtcTime,
+    TryFromNaiveDateError, TryIntoNaiveDateError, TryIntoNaiveTimeError, UtcTime,
 };
 pub use self::null::{NoData, Unknown};
 use crate::{IeeeAddress, TypeId};
@@ -412,7 +411,7 @@ impl Type {
     ///
     /// Calendar thresholds can carry change bytes outside the range of calendar values.
     #[must_use]
-    pub const fn is_valid_attribute_value(&self) -> bool {
+    pub fn is_valid_attribute_value(&self) -> bool {
         match self {
             Self::Unknown => false,
             Self::Date(date) => date.validate_value().is_ok(),

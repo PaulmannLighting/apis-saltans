@@ -1,6 +1,6 @@
 use thiserror::Error;
 
-/// An error that can occur when converting a [`NaiveDate`](chrono::NaiveDate) to a [`Date`](super::Date).
+/// An error converting a [`jiff::civil::Date`] to a Zigbee [`Date`](super::Date).
 #[derive(Clone, Copy, Debug, Eq, Error, Hash, PartialEq)]
 pub enum TryFromNaiveDateError {
     /// The year is out of range.

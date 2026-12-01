@@ -375,7 +375,7 @@ fn scene_table_reads_transition_fraction_after_extensions() {
     assert_eq!(entry.extension_field_sets(), [ON]);
     assert_eq!(
         entry.transition_time100ms(),
-        Some(chrono::Duration::milliseconds(500)),
+        Some(core::time::Duration::from_millis(500)),
     );
     assert!(entry.to_le_stream().eq(wire));
 }
@@ -592,7 +592,7 @@ fn scene_transition_fraction_rejects_values_above_nine() {
     let valid = SceneTable::from_le_stream(PREFIX.into_iter().chain([9])).unwrap();
     assert_eq!(
         valid.transition_time100ms(),
-        Some(chrono::Duration::milliseconds(900))
+        Some(core::time::Duration::from_millis(900))
     );
     assert!(valid.to_le_stream().eq(PREFIX.into_iter().chain([9])));
     assert!(SceneTable::from_le_stream(PREFIX.into_iter().chain([10])).is_none());

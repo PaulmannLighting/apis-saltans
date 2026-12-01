@@ -13,11 +13,11 @@ exclude = [".gitignore"]
 
 [dependencies]
 bitflags.workspace = true
-chrono.workspace = true
 const_env.workspace = true
 cfg_eval = { workspace = true, optional = true }
 heapless.workspace = true
 intx.workspace = true
+jiff.workspace = true
 le-stream = { workspace = true, features = ["derive", "heapless", "intx", "macaddr"] }
 log.workspace = true
 macaddr.workspace = true
@@ -30,7 +30,7 @@ thiserror.workspace = true
 
 [features]
 alloc = ["serde?/alloc"]
-serde = ["dep:serde", "dep:serde_with", "dep:cfg_eval", "serde/derive", "chrono/serde", "heapless/serde", "macaddr/serde"]
+serde = ["dep:serde", "dep:serde_with", "dep:cfg_eval", "serde/derive", "heapless/serde", "macaddr/serde"]
 
 [lints]
 workspace = true

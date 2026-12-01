@@ -13,7 +13,7 @@ use zb_core::types::Type;
 pub(super) struct AttributeValue(Type);
 
 impl AttributeValue {
-    pub(super) const fn new(value: Type) -> Self {
+    pub(super) fn new(value: Type) -> Self {
         assert!(
             value.is_valid_attribute_value(),
             "invalid ZCL attribute value"

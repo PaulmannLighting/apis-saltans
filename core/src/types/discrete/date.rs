@@ -1,4 +1,4 @@
-use chrono::{Datelike, NaiveDate, Weekday};
+use jiff::civil::{self, Weekday};
 use le_stream::{FromLeStream, ToLeStream};
 
 pub use self::try_from_naive_date_error::TryFromNaiveDateError;
@@ -13,8 +13,6 @@ const MONTHS_IN_YEAR: u8 = 12;
 const MAX_DAYS_IN_MONTH: u8 = 31;
 const DAYS_IN_WEEK: u8 = 7;
 const LEAP_YEAR: u16 = 2000;
-const MONDAY_1900: NaiveDate =
-    NaiveDate::from_ymd_opt(YEAR_OFFSET as i32, 1, 1).expect("1900-01-01 is a Monday");
 
 /// Represents a date with year, month, day of the month, and day of the week.
 #[cfg_attr(
@@ -57,7 +55,7 @@ impl Date {
         serde::Deserialize::deserialize(deserializer).map(DateFields::into_value)
     }
 
-    pub(in crate::types) const fn validate_value(self) -> Result<(), &'static str> {
+    pub(in crate::types) fn validate_value(self) -> Result<(), &'static str> {
         if !matches!(self.month, NON_VALUE | 1..=MONTHS_IN_YEAR)
             || !matches!(self.day_of_month, NON_VALUE | 1..=MAX_DAYS_IN_MONTH)
             || !matches!(self.day_of_week, NON_VALUE | 1..=DAYS_IN_WEEK)
@@ -66,29 +64,23 @@ impl Date {
         }
         if self.month != NON_VALUE && self.day_of_month != NON_VALUE {
             // February 29 is possible when no specific year is known.
-            let year = if self.year == NON_VALUE {
-                LEAP_YEAR
-            } else {
-                YEAR_OFFSET + self.year as u16
-            };
-            let Some(date) =
-                NaiveDate::from_ymd_opt(year as i32, self.month as u32, self.day_of_month as u32)
-            else {
-                return Err("invalid ZCL calendar date");
-            };
-            if self.year != NON_VALUE && !self.matches_weekday(date) {
+            let year = self.year();
+            let date = civil::Date::new(
+                year.unwrap_or(LEAP_YEAR).cast_signed(),
+                self.month.cast_signed(),
+                self.day_of_month.cast_signed(),
+            )
+            .map_err(|_| "invalid ZCL calendar date")?;
+            if year.is_some() && !self.matches_weekday(date) {
                 return Err("ZCL weekday does not match the calendar date");
             }
         }
         Ok(())
     }
 
-    const fn matches_weekday(self, date: NaiveDate) -> bool {
-        if self.day_of_week == NON_VALUE {
-            return true;
-        }
-        let days_from_monday = date.signed_duration_since(MONDAY_1900).num_days();
-        days_from_monday.rem_euclid(DAYS_IN_WEEK as i64) + 1 == self.day_of_week as i64
+    fn matches_weekday(self, date: civil::Date) -> bool {
+        self.day_of_week == NON_VALUE
+            || self.day_of_week == date.weekday().to_monday_one_offset().cast_unsigned()
     }
 
     /// Return the year.
@@ -135,13 +127,13 @@ impl Date {
     #[must_use]
     pub const fn weekday(self) -> Option<Weekday> {
         match self.day_of_week {
-            1 => Some(Weekday::Mon),
-            2 => Some(Weekday::Tue),
-            3 => Some(Weekday::Wed),
-            4 => Some(Weekday::Thu),
-            5 => Some(Weekday::Fri),
-            6 => Some(Weekday::Sat),
-            7 => Some(Weekday::Sun),
+            1 => Some(Weekday::Monday),
+            2 => Some(Weekday::Tuesday),
+            3 => Some(Weekday::Wednesday),
+            4 => Some(Weekday::Thursday),
+            5 => Some(Weekday::Friday),
+            6 => Some(Weekday::Saturday),
+            7 => Some(Weekday::Sunday),
             _ => None,
         }
     }
@@ -191,7 +183,7 @@ impl FromLeStream for Date {
     }
 }
 
-impl TryFrom<Date> for NaiveDate {
+impl TryFrom<Date> for civil::Date {
     type Error = TryIntoNaiveDateError;
 
     fn try_from(value: Date) -> Result<Self, Self::Error> {
@@ -207,61 +199,47 @@ impl TryFrom<Date> for NaiveDate {
             return Err(TryIntoNaiveDateError::NoDayOfMonth);
         };
 
-        Self::from_ymd_opt(year.into(), month.into(), day_of_month.into())
-            .filter(|&date| value.matches_weekday(date))
-            .ok_or(TryIntoNaiveDateError::InvalidDate {
-                year,
-                month,
-                day_of_month,
-            })
+        let invalid = TryIntoNaiveDateError::InvalidDate {
+            year,
+            month,
+            day_of_month,
+        };
+        let date = Self::new(
+            year.cast_signed(),
+            month.cast_signed(),
+            day_of_month.cast_signed(),
+        )
+        .map_err(|_| invalid)?;
+        if !value.matches_weekday(date) {
+            return Err(invalid);
+        }
+        Ok(date)
     }
 }
 
-impl TryFrom<NaiveDate> for Date {
+impl TryFrom<civil::Date> for Date {
     type Error = TryFromNaiveDateError;
 
-    #[expect(clippy::unwrap_in_result)]
-    fn try_from(value: NaiveDate) -> Result<Self, Self::Error> {
-        let Some(year) = value.year().checked_sub(i32::from(YEAR_OFFSET)) else {
-            return Err(TryFromNaiveDateError::YearOverflow(value.year()));
-        };
-
-        let Ok(year) = year.try_into() else {
-            return Err(TryFromNaiveDateError::YearOverflow(value.year()));
-        };
+    fn try_from(value: civil::Date) -> Result<Self, Self::Error> {
+        let civil_year = i32::from(value.year());
+        let year = u8::try_from(civil_year - i32::from(YEAR_OFFSET))
+            .map_err(|_| TryFromNaiveDateError::YearOverflow(civil_year))?;
 
         if year == NON_VALUE {
             return Err(TryFromNaiveDateError::YearOffsetIsNonValue);
         }
 
-        // NaiveDate guarantees valid month, day, and weekday values.
-        // Furthermore, neither of those values can be 0xff, i.e. the non-value.
-        let month = value
-            .month()
-            .try_into()
-            .expect("NaiveDate guarantees a valid month.");
-        let day_of_month = value
-            .day()
-            .try_into()
-            .expect("NaiveDate guarantees a valid day.");
-        let day_of_week = value
-            .weekday()
-            .number_from_monday()
-            .try_into()
-            .expect("NaiveDate guarantees a valid day of week.");
         Ok(Self {
             year,
-            month,
-            day_of_month,
-            day_of_week,
+            month: value.month().cast_unsigned(),
+            day_of_month: value.day().cast_unsigned(),
+            day_of_week: value.weekday().to_monday_one_offset().cast_unsigned(),
         })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use chrono::NaiveDate;
-
     use super::*;
 
     #[test]
@@ -314,7 +292,7 @@ mod tests {
             panic!("expected a Date threshold");
         };
         assert!(date.to_le_stream().eq(CONTRADICTORY));
-        assert!(NaiveDate::try_from(date).is_err());
+        assert!(civil::Date::try_from(date).is_err());
     }
 
     #[cfg(feature = "serde")]
@@ -344,7 +322,7 @@ mod tests {
 
         let date =
             Date::deserialize(MapDeserializer::<_, Error>::new(COMPLETE.into_iter())).unwrap();
-        assert_eq!(date.weekday(), Some(Weekday::Thu));
+        assert_eq!(date.day_of_week(), Some(4));
         let contradictory =
             COMPLETE.map(|(field, value)| (field, if field == "day_of_week" { 5 } else { value }));
         assert!(
@@ -353,62 +331,62 @@ mod tests {
     }
 
     #[test]
-    fn into_naive_date() {
+    fn into_civil_date() {
         let date = Date {
             year: (2023 - YEAR_OFFSET).try_into().expect("Year is valid."),
             month: 3,
             day_of_month: 14,
             day_of_week: 2,
         };
-        let naive_date: NaiveDate = date.try_into().unwrap();
-        assert_eq!(naive_date, NaiveDate::from_ymd_opt(2023, 3, 14).unwrap());
+        let civil_date: civil::Date = date.try_into().unwrap();
+        assert_eq!(civil_date, civil::date(2023, 3, 14));
     }
 
     #[test]
-    fn into_naive_date_no_year() {
+    fn into_civil_date_no_year() {
         let date = Date {
             year: 0xff,
             month: 3,
             day_of_month: 14,
             day_of_week: 2,
         };
-        let result = NaiveDate::try_from(date);
+        let result = civil::Date::try_from(date);
         assert_eq!(result, Err(TryIntoNaiveDateError::NoYear));
     }
 
     #[test]
-    fn into_naive_date_no_month() {
+    fn into_civil_date_no_month() {
         let date = Date {
             year: (2023 - YEAR_OFFSET).try_into().expect("Year is valid."),
             month: 0xff,
             day_of_month: 14,
             day_of_week: 2,
         };
-        let result = NaiveDate::try_from(date);
+        let result = civil::Date::try_from(date);
         assert_eq!(result, Err(TryIntoNaiveDateError::NoMonth));
     }
 
     #[test]
-    fn into_naive_date_no_day_of_month() {
+    fn into_civil_date_no_day_of_month() {
         let date = Date {
             year: (2023 - YEAR_OFFSET).try_into().expect("Year is valid."),
             month: 3,
             day_of_month: 0xff,
             day_of_week: 2,
         };
-        let result = NaiveDate::try_from(date);
+        let result = civil::Date::try_from(date);
         assert_eq!(result, Err(TryIntoNaiveDateError::NoDayOfMonth));
     }
 
     #[test]
-    fn into_naive_date_invalid_month() {
+    fn into_civil_date_invalid_month() {
         let date = Date {
             year: (2023 - YEAR_OFFSET).try_into().expect("Year is valid."),
             month: 13,
             day_of_month: 14,
             day_of_week: 2,
         };
-        let result = NaiveDate::try_from(date);
+        let result = civil::Date::try_from(date);
         assert_eq!(
             result,
             Err(TryIntoNaiveDateError::InvalidDate {
@@ -420,14 +398,14 @@ mod tests {
     }
 
     #[test]
-    fn into_naive_date_invalid_day_of_month() {
+    fn into_civil_date_invalid_day_of_month() {
         let date = Date {
             year: (2023 - YEAR_OFFSET).try_into().expect("Year is valid."),
             month: 3,
             day_of_month: 32,
             day_of_week: 2,
         };
-        let result = NaiveDate::try_from(date);
+        let result = civil::Date::try_from(date);
         assert_eq!(
             result,
             Err(TryIntoNaiveDateError::InvalidDate {
@@ -439,27 +417,49 @@ mod tests {
     }
 
     #[test]
-    fn try_from_naive_date() {
-        let naive_date = NaiveDate::from_ymd_opt(2023, 3, 14).unwrap();
-        let date = Date::try_from(naive_date).unwrap();
+    fn try_from_civil_date() {
+        let date = Date::try_from(civil::date(2023, 3, 14)).unwrap();
         assert_eq!(date.year(), Some(2023));
         assert_eq!(date.month(), Some(3));
         assert_eq!(date.day_of_month(), Some(14));
         assert_eq!(date.day_of_week(), Some(2));
-        assert_eq!(date.weekday(), Some(Weekday::Tue));
+        assert_eq!(date.weekday(), Some(Weekday::Tuesday));
     }
 
     #[test]
-    fn try_from_naive_date_year_overflow() {
-        let naive_date = NaiveDate::from_ymd_opt(2156, 3, 14).unwrap();
-        let result = Date::try_from(naive_date);
+    fn try_from_civil_date_year_overflow() {
+        let result = Date::try_from(civil::date(2156, 3, 14));
         assert_eq!(result, Err(TryFromNaiveDateError::YearOverflow(2156)));
     }
 
     #[test]
-    fn try_from_naive_date_year_no_value() {
-        let naive_date = NaiveDate::from_ymd_opt(2155, 3, 14).unwrap();
-        let result = Date::try_from(naive_date);
+    fn try_from_civil_date_year_no_value() {
+        let result = Date::try_from(civil::date(2155, 3, 14));
         assert_eq!(result, Err(TryFromNaiveDateError::YearOffsetIsNonValue));
+    }
+
+    #[test]
+    fn wire_calendar_matches_jiff_over_the_zigbee_year_range() {
+        for year in 0..NON_VALUE {
+            for month in 1..=MONTHS_IN_YEAR {
+                for day in 1..=MAX_DAYS_IN_MONTH {
+                    let civil_date = civil::Date::new(
+                        (YEAR_OFFSET + u16::from(year)).cast_signed(),
+                        month.cast_signed(),
+                        day.cast_signed(),
+                    );
+                    let weekday = civil_date.as_ref().map_or(NON_VALUE, |date| {
+                        date.weekday().to_monday_one_offset().cast_unsigned()
+                    });
+                    let wire = [year, month, day, weekday];
+                    let zigbee_date = Date::from_le_stream_exact(wire.into_iter());
+                    assert_eq!(zigbee_date.is_ok(), civil_date.is_ok(), "{wire:?}");
+                    if let Ok(date) = zigbee_date {
+                        assert!(date.to_le_stream().eq(wire));
+                        assert_eq!(civil::Date::try_from(date).unwrap(), civil_date.unwrap());
+                    }
+                }
+            }
+        }
     }
 }

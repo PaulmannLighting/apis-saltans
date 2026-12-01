@@ -14,10 +14,10 @@ exclude = [".gitignore", "TODO.md"]
 [dependencies]
 bitflags.workspace = true
 bytes.workspace = true
-chrono = { workspace = true, features = ["alloc", "core-error"] }
 const_env.workspace = true
 either.workspace = true
 heapless.workspace = true
+jiff.workspace = true
 le-stream = { workspace = true, features = ["alloc", "bytes", "derive", "heapless", "intx"] }
 libm.workspace = true
 num_enum.workspace = true
@@ -34,7 +34,7 @@ serde_json = { version = "1", default-features = false, features = ["alloc"] }
 [features]
 default = []
 relaxed-view-scene = []
-serde = ["dep:serde", "bytes/serde", "chrono/serde", "heapless/serde", "zb-core/serde"]
+serde = ["dep:serde", "bytes/serde", "heapless/serde", "zb-core/serde"]
 
 [lints]
 workspace = true

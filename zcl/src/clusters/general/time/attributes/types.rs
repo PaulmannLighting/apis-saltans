@@ -123,4 +123,38 @@ mod tests {
             [0, 3, 0, 0x23, 2, 0, 60, 0, 3, 0, 0, 0]
         );
     }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn zigbee_calendar_and_time_values_preserve_their_serde_fields_and_wire_bytes() {
+        use le_stream::FromLeStream;
+        use zb_core::types::{Date, TimeOfDay, UtcTime};
+
+        fn check<T>(wire: [u8; 4], json: &str)
+        where
+            T: core::fmt::Debug
+                + PartialEq
+                + FromLeStream
+                + ToLeStream
+                + serde::Serialize
+                + serde::de::DeserializeOwned,
+        {
+            let value = T::from_le_stream_exact(wire.into_iter()).unwrap();
+            assert_eq!(serde_json::to_string(&value).unwrap(), json);
+            let decoded = serde_json::from_str::<T>(json).unwrap();
+            assert_eq!(decoded, value);
+            assert!(decoded.to_le_stream().eq(wire));
+        }
+
+        check::<Date>(
+            [255, 2, 29, 255],
+            r#"{"year":255,"month":2,"day_of_month":29,"day_of_week":255}"#,
+        );
+        check::<TimeOfDay>(
+            [12, 34, 56, 78],
+            r#"{"hour":12,"minute":34,"second":56,"hundredths":78}"#,
+        );
+        check::<UtcTime>([0x78, 0x56, 0x34, 0x12], "305419896");
+        check::<UtcTime>([0xff; 4], "4294967295");
+    }
 }

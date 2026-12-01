@@ -1,6 +1,6 @@
 use thiserror::Error;
 
-/// Error while creating a `TimeOfDay` instance.
+/// An error converting a Zigbee [`TimeOfDay`](super::TimeOfDay) to a [`jiff::civil::Time`].
 #[derive(Clone, Copy, Debug, Eq, Error, Hash, PartialEq)]
 #[error("Invalid time: {hour}:{minute}:{second}.{hundredths}")]
 pub struct TryIntoNaiveTimeError {
@@ -11,7 +11,7 @@ pub struct TryIntoNaiveTimeError {
 }
 
 impl TryIntoNaiveTimeError {
-    /// Create a new `IntoNaiveTimeError`.
+    /// Records the original Zigbee fields.
     pub(crate) const fn new(hour: u8, minute: u8, second: u8, hundredths: u8) -> Self {
         Self {
             hour,

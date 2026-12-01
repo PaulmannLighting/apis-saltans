@@ -409,7 +409,7 @@ result. Empty payloads and incomplete records are rejected.
 
 ZCL is `no_std` and requires a global allocator. It enables allocation in APS,
 Core, and le-stream. The optional `serde` feature enables serialization support.
-Target dependencies disable standard-library defaults, including Chrono and either.
+Target dependencies disable standard-library defaults, including Jiff and either.
 
 `storage` defines boxed record lists, shared byte payloads, and owned vectors.
 Command macros use `Owned<T>` to box payloads, and attribute parsing errors can
@@ -421,8 +421,10 @@ The OTA codec validates the byte-sized block length and the selector codec
 validates the four-bit index count. Protocol-sized collections such as group
 and scene lists retain their fixed wire bounds.
 
-Basic date-code parsing uses Chrono and formats the four-digit year, month, and
-day directly. Chrono's `core-error` keeps parse errors usable as error sources.
+Basic date codes store a Jiff civil date and a bounded manufacturer suffix.
+ZCL formats the compact wire value and the hyphenated Serde date from those fields.
+The compatible Serde reader accepts both the tagged and legacy flat representation.
+Scene transition getters convert their protocol fields to `core::time::Duration`.
 Illuminance conversions use `libm` for floating-point math.
 
 Scene commands share an extension codec that writes one length-delimited field

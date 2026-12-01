@@ -10,11 +10,23 @@ pub enum ParseError {
 
     /// The date within the string is invalid.
     #[error("{0}")]
-    InvalidDate(#[from] chrono::ParseError),
+    InvalidDate(#[from] InvalidCalendarDate),
 
     /// The custom part of the date code is too long.
     #[error("Custom part of date code is too long.")]
     CustomPartTooLong,
+}
+
+/// The Gregorian fields of an impossible manufacture date.
+#[derive(Clone, Copy, Debug, Eq, Error, Hash, PartialEq)]
+#[error("invalid manufacture date: {year:04}-{month:02}-{day:02}")]
+pub struct InvalidCalendarDate {
+    /// The year.
+    pub year: u16,
+    /// The month.
+    pub month: u8,
+    /// The day of the month.
+    pub day: u8,
 }
 
 impl From<CapacityError> for ParseError {
@@ -28,16 +40,9 @@ mod tests {
 
     use core::error::Error as _;
 
-    use chrono::NaiveDate;
-
-    use super::ParseError;
-
     #[test]
-    fn converted_chrono_error_is_retained_as_source() {
-        let source =
-            NaiveDate::parse_from_str("invalid", "%Y-%m-%d").expect_err("the input is not a date");
-        let error = ParseError::from(source);
-
+    fn invalid_calendar_date_is_retained_as_source() {
+        let error = "19000229".parse::<super::super::DateCode>().unwrap_err();
         assert!(error.source().is_some());
     }
 }

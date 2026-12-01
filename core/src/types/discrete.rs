@@ -10,7 +10,7 @@ pub use self::data48::Data48;
 pub use self::data56::Data56;
 pub use self::data64::Data64;
 pub use self::date::{Date, TryFromNaiveDateError, TryIntoNaiveDateError};
-pub use self::time_of_day::{TimeOfDay, TryFromNaiveTimeError, TryIntoNaiveTimeError};
+pub use self::time_of_day::{TimeOfDay, TryIntoNaiveTimeError};
 pub use self::utc_time::UtcTime;
 
 mod bool;

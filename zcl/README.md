@@ -353,8 +353,11 @@ Scene constructors accept the legacy short string in const contexts. Use
   `DateCode::deserialize_compatible`. These helpers also read tagged JSON and
   can be used as a Serde field's `deserialize_with` function.
 
-Chrono preserves date parse error sources through its `core-error` feature.
-Basic date codes format their four-digit year, month, and day directly.
+Use `DateCode::from_ymd` and `DateCode::date_components` to work with Gregorian date fields.
+Use `DateCode::new` and `DateCode::date` to work with Jiff civil dates. Date codes use `YYYYMMDD`
+with an optional suffix on the wire and `YYYY-MM-DD` for the date in JSON.
+The date parse error supplies invalid calendar fields as its error source.
+Scene table transition getters return `core::time::Duration`.
 Illuminance conversions use `libm` for logarithms, powers, and rounding.
 
 CI checks bare-metal compilation on `thumbv7em-none-eabi` and runs isolated tests

@@ -203,7 +203,7 @@ Key dependencies:
 - `num_enum` for primitive conversions on fieldless integer-representation enums
 - `repr-discriminant` for discriminants on payload-carrying enums
 - `strum` for round-trippable text representations of fieldless enums
-- `chrono` for Zigbee date and time conversion
+- `jiff` for calendar validation and civil date, civil time, weekday, and timestamp conversions
 - `bitflags` for protocol flag and capability fields
 
 ## Related Crates In This Workspace
@@ -240,8 +240,13 @@ status namespace for interpretation.
 
 ## Embedded targets
 
-Core declares `no_std`, uses fixed-capacity `heapless` collections, and disables unnecessary
-Chrono and Serde defaults and `le-stream/alloc`. Host unit tests may use `alloc`.
+Core declares `no_std` and uses fixed-capacity `heapless` collections by default. It disables
+Jiff and Serde defaults and leaves `le-stream/alloc` to downstream crates.
+
+Convert Zigbee `Date`, `TimeOfDay`, and `UtcTime` with Jiff's `civil::Date`, `civil::Time`,
+`Timestamp`, and `SignedDuration`. Jiff also supplies the type returned by `Date::weekday()`.
+The Zigbee codecs encode their protocol fields directly. Jiff's time parser normalizes leap
+seconds to second 59.
 
 ZCL arrays, structures, sets, and bags expose their validated encoded payload through
 `as_bytes()`. Construct them from one complete payload using `try_from(&[u8])`.
@@ -256,6 +261,6 @@ Core supports bare-metal targets with and without Serde. `le-stream` 10.2.1 disa
 default features, so `IeeeAddress` retains its derived byte-stream implementations without pulling
 in `std`.
 
-CI tests core in isolation, checks both configurations on `thumbv7em-none-eabi`, and rejects
+CI tests Core in isolation, checks each feature combination on `thumbv7em-none-eabi`, and rejects
 `std` or `alloc` features on target dependencies. A full workspace build can hide missing
 feature declarations through Cargo feature unification and does not establish bare-metal support.

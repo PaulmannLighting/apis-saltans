@@ -175,16 +175,28 @@ flowchart LR
     APS --> Hardware
 ```
 
+## Calendar values
+
+Core uses Jiff to validate Gregorian dates and check weekday consistency for attribute values.
+The Date and Time of Day codecs allow independent unspecified fields. Reporting thresholds retain
+their raw fields because they encode changes. UTC Time stores whole seconds since the Zigbee epoch,
+with all bits set reserved as the non-value. Serde encodes the Zigbee fields directly.
+
+```mermaid
+flowchart LR
+    Zigbee[Zigbee bytes] <--> Values[Date, TimeOfDay, UtcTime]
+    Serde[Serde fields] <--> Values
+    Values <--> Jiff[Jiff date validation and time conversions]
+```
+
 ## No-std and allocation boundary
 
-Core disables Chrono, Serde, and its direct macaddr dependency's defaults, and does not enable
+Core disables Jiff, Serde, and its direct macaddr dependency's defaults, and does not enable
 `le-stream/alloc`. `IeeeAddress` derives its byte-stream traits through `le-stream/macaddr`.
 Since `le-stream` 10.2.1, that integration also disables macaddr's defaults, allowing core to
 build on bare-metal targets without `std` or `alloc`.
 
-Workspace defaults for Chrono and Serde are minimal. Higher-level crates explicitly opt back into
-the defaults they previously inherited. ZCL and ZDP explicitly enable `le-stream/alloc` for
-their own heap-backed command payloads instead of relying on core to enable it. CI tests core in
-isolation with and without Serde and verifies both configurations on a bare-metal target.
+ZCL and ZDP explicitly enable `le-stream/alloc` for their own heap-backed command payloads.
+CI tests Core in isolation on a bare-metal target with and without Serde.
 A dependency-feature check rejects `std` and `alloc` on target dependencies while excluding
 host procedural macros. Test-only formatting and collections can use the host allocator.

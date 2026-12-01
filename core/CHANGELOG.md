@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Breaking changes
+
+- `Date`, `TimeOfDay`, `UtcTime`, and `Date::weekday()` use Jiff types.
+  Convert a Jiff `civil::Time` with `TimeOfDay::from`.
+  Convert an instant with `jiff::Timestamp` and an elapsed duration with `jiff::SignedDuration`.
+- Call `Type::is_valid_attribute_value` at runtime. Date validation uses Jiff's fallible constructor.
+
 ## 0.12.0
 
 ### Breaking changes

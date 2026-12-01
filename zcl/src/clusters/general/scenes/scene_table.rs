@@ -1,7 +1,7 @@
 use core::iter::from_fn;
 use core::str::Utf8Error;
+use core::time::Duration;
 
-use chrono::Duration;
 use le_stream::{FromLeStream, ToLeStream};
 use zb_core::constants::DECI_SECONDS_PER_MILLISECOND;
 use zb_core::types::{String, Uint8, Uint16};
@@ -140,11 +140,11 @@ impl SceneTable {
         self.scene_name.as_bytes()
     }
 
-    /// Returns the transition time.
+    /// Returns the whole-second transition time if present.
     #[must_use]
     pub fn transition_time(&self) -> Option<Duration> {
         Option::<u16>::from(self.transition_time)
-            .map(|seconds| Duration::seconds(i64::from(seconds)))
+            .map(|seconds| Duration::from_secs(u64::from(seconds)))
     }
 
     /// Returns the extension field sets.
@@ -153,11 +153,11 @@ impl SceneTable {
         self.extension_field_sets.as_slice()
     }
 
-    /// Returns the transition time in 100ms units.
+    /// Returns the fractional transition time encoded in 100 ms units.
     #[must_use]
     pub fn transition_time100ms(&self) -> Option<Duration> {
         let milliseconds = u64::from(self.transition_time100ms.0) * DECI_SECONDS_PER_MILLISECOND;
-        i64::try_from(milliseconds).ok().map(Duration::milliseconds)
+        Some(Duration::from_millis(milliseconds))
     }
     fn read_with_names<I>(mut bytes: I, names: NameValidation<'_>) -> Option<Self>
     where
