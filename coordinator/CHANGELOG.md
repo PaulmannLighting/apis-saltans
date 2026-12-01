@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.29.0
+
+### Migration
+
+- Use Core `0.13`, APS `0.15`, ZDP `0.15`, ZCL `0.22`, and HW `0.22` for types passed
+  to the coordinator APIs.
+
 ## 0.28.0
 
 ### Added

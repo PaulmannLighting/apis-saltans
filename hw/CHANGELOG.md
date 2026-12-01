@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.22.0
+
+### Breaking changes
+
+- Use Core `0.13`, APS `0.15`, and ZDP `0.15` types in driver and coordinator APIs.
+
 ## 0.21.0
 
 ### Driver integration

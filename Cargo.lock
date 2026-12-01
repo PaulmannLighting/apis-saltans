@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "apis-saltans-aps"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "apis-saltans-core",
  "bitflags",
@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "apis-saltans-coordinator"
-version = "0.28.0"
+version = "0.29.0"
 dependencies = [
  "apis-saltans-aps",
  "apis-saltans-core",
@@ -40,7 +40,7 @@ dependencies = [
 
 [[package]]
 name = "apis-saltans-core"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "bitflags",
  "cfg_eval",
@@ -61,7 +61,7 @@ dependencies = [
 
 [[package]]
 name = "apis-saltans-hw"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "apis-saltans-aps",
  "apis-saltans-core",
@@ -75,7 +75,7 @@ dependencies = [
 
 [[package]]
 name = "apis-saltans-zcl"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "apis-saltans-aps",
  "apis-saltans-core",
@@ -97,7 +97,7 @@ dependencies = [
 
 [[package]]
 name = "apis-saltans-zdp"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "apis-saltans-aps",
  "apis-saltans-core",

@@ -2,43 +2,43 @@
 # cargo-vet imports lock
 
 [[publisher.apis-saltans-aps]]
-version = "0.13.1"
-when = "2026-11-24"
+version = "0.14.0"
+when = "2026-11-28"
 user-id = 290593
 user-login = "neumann-paulmann"
 user-name = "Richard Neumann"
 
 [[publisher.apis-saltans-coordinator]]
-version = "0.26.0"
-when = "2026-11-28"
+version = "0.28.0"
+when = "2026-11-29"
 user-id = 290593
 user-login = "neumann-paulmann"
 user-name = "Richard Neumann"
 
 [[publisher.apis-saltans-core]]
-version = "0.11.5"
-when = "2026-11-24"
-user-id = 290593
-user-login = "neumann-paulmann"
-user-name = "Richard Neumann"
-
-[[publisher.apis-saltans-hw]]
-version = "0.20.0"
-when = "2026-11-24"
-user-id = 290593
-user-login = "neumann-paulmann"
-user-name = "Richard Neumann"
-
-[[publisher.apis-saltans-zcl]]
-version = "0.19.0"
+version = "0.12.0"
 when = "2026-11-28"
 user-id = 290593
 user-login = "neumann-paulmann"
 user-name = "Richard Neumann"
 
+[[publisher.apis-saltans-hw]]
+version = "0.21.0"
+when = "2026-11-28"
+user-id = 290593
+user-login = "neumann-paulmann"
+user-name = "Richard Neumann"
+
+[[publisher.apis-saltans-zcl]]
+version = "0.21.0"
+when = "2026-11-29"
+user-id = 290593
+user-login = "neumann-paulmann"
+user-name = "Richard Neumann"
+
 [[publisher.apis-saltans-zdp]]
-version = "0.13.2"
-when = "2026-11-24"
+version = "0.14.0"
+when = "2026-11-28"
 user-id = 290593
 user-login = "neumann-paulmann"
 user-name = "Richard Neumann"

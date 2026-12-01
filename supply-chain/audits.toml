@@ -49,6 +49,12 @@ criteria = "safe-to-deploy"
 delta = "0.13.1 -> 0.14.0"
 notes = "AI-assisted delta audit against the checksum-verified 0.13.1 archive. The sole runtime change accepts Core's newly assigned Green Power endpoint as an individual endpoint and preserves broadcast rejection. Reviewed the updated public Core dependency bound."
 
+[[audits.apis-saltans-aps]]
+who = "Codex AI"
+criteria = "safe-to-deploy"
+delta = "0.14.0 -> 0.15.0"
+notes = "AI-assisted delta audit against the checksum-verified 0.14.0 archive. Compared Rust sources and the build script. The changes select Core 0.13.0 and update release metadata. No runtime source changes."
+
 [[audits.apis-saltans-coordinator]]
 who = "Codex AI"
 criteria = "safe-to-deploy"
@@ -139,6 +145,12 @@ criteria = "safe-to-deploy"
 delta = "0.27.0 -> 0.28.0"
 notes = "AI-assisted delta audit against the checksum-verified 0.27.0 archive. The manifest requires ZCL 0.21.0 and forwards its opt-in relaxed View Scene feature. Coordinator runtime source is identical. Reviewed the regression test that sends a raw APS indication with the actual request sequence and verifies successful completion through the existing actors. The changes add no unsafe code or ambient capabilities."
 
+[[audits.apis-saltans-coordinator]]
+who = "Codex AI"
+criteria = "safe-to-deploy"
+delta = "0.28.0 -> 0.29.0"
+notes = "AI-assisted delta audit against the checksum-verified 0.28.0 archive. Compared Rust sources and manifest features. The changes select the new versions of Core, APS, ZDP, ZCL, and HW and update release metadata. No runtime source changes."
+
 [[audits.apis-saltans-core]]
 who = "Codex AI"
 criteria = "safe-to-deploy"
@@ -187,6 +199,12 @@ criteria = "safe-to-deploy"
 delta = "0.11.5 -> 0.12.0"
 notes = "AI-assisted delta audit against the checksum-verified 0.11.5 archive. Reviewed endpoint and scalar datatype changes, string length and non-value handling, collection depth and exact-length checks, and canonical Set comparison and duplicate rejection in both storage modes. Reviewed calendar validation and TLV envelope lengths, encapsulation, and manufacturer payloads. The new direct const_env dependency was already audited in the workspace. No new unsafe code or ambient capabilities were introduced."
 
+[[audits.apis-saltans-core]]
+who = "Codex AI"
+criteria = "safe-to-deploy"
+delta = "0.12.0 -> 0.13.0"
+notes = "AI-assisted delta audit against the checksum-verified 0.12.0 archive. Reviewed the Jiff dependency with default features disabled, calendar and weekday validation including partial fields and reporting thresholds, and checked time and UTC conversions preserving precision limits, Zigbee epoch, and reserved values. OctStr still returns an empty mutable slice for its non-value. No new unsafe code or ambient capabilities were introduced."
+
 [[audits.apis-saltans-hw]]
 who = "Codex AI"
 criteria = "safe-to-deploy"
@@ -228,6 +246,12 @@ who = "Codex AI"
 criteria = "safe-to-deploy"
 delta = "0.20.0 -> 0.21.0"
 notes = "AI-assisted delta audit against the checksum-verified 0.20.0 archive. Reviewed APS reservation phases and ownership, early and late confirmations, queue cancellation and network scope checks, and the address snapshot and Network Update backend contracts. The new operations dispatch through the existing driver actor, with MAC authorization and execution delegated to the backend. No new unsafe code or ambient capabilities were introduced."
+
+[[audits.apis-saltans-hw]]
+who = "Codex AI"
+criteria = "safe-to-deploy"
+delta = "0.21.0 -> 0.22.0"
+notes = "AI-assisted delta audit against the checksum-verified 0.21.0 archive. Compared Rust sources and driver and coordinator feature declarations. The changes select Core 0.13.0, APS 0.15.0, and ZDP 0.15.0 and update release metadata. No runtime source changes."
 
 [[audits.apis-saltans-macros]]
 who = "Codex AI"
@@ -307,6 +331,12 @@ criteria = "safe-to-deploy"
 delta = "0.20.0 -> 0.21.0"
 notes = "AI-assisted delta audit against the checksum-verified 0.20.0 archive. Reviewed the bounded field-set read, fused end-of-input handling, and recovery limited to successful standard View Scene replies with a terminal Color Control length of 13 and exactly 9 supplied bytes. The decoder preserves the validated prefix, rejects duplicate field sets, and fills only the two absent values with unknown sentinels. Reviewed strict-path tests, consistent re-encoding, and the lint allowance for intentionally empty attribute enums. Dependency requirements are unchanged. No new unsafe code or ambient capabilities were introduced."
 
+[[audits.apis-saltans-zcl]]
+who = "Codex AI"
+criteria = "safe-to-deploy"
+delta = "0.21.0 -> 0.22.0"
+notes = "AI-assisted delta audit against the checksum-verified 0.21.0 archive. Reviewed bounded DateCode field parsing with checked UTF-8 boundaries, the year and calendar checks, legacy flat and tagged Serde, and reserved string values. Scene transitions widen their existing unsigned fields into core durations. Attribute constructors retain validation at runtime. The manifest uses Jiff without default features and selects the updated Core and APS crates. No new unsafe code or ambient capabilities were introduced."
+
 [[audits.apis-saltans-zdp]]
 who = "Codex AI"
 criteria = "safe-to-deploy"
@@ -348,6 +378,12 @@ who = "Codex AI"
 criteria = "safe-to-deploy"
 delta = "0.13.2 -> 0.14.0"
 notes = "AI-assisted delta audit against the checksum-verified 0.13.2 archive. Reviewed command-scoped TLV validation, duplicate and unknown tag handling, required key update selectors, request-aware address pages, descriptor and table lengths, and Network Update scan and mask validation. The allocator-backed codecs replace bounded storage and its build script. No new unsafe code or ambient capabilities were introduced."
+
+[[audits.apis-saltans-zdp]]
+who = "Codex AI"
+criteria = "safe-to-deploy"
+delta = "0.14.0 -> 0.15.0"
+notes = "AI-assisted delta audit against the checksum-verified 0.14.0 archive. Compared Rust sources and manifest features. The changes select Core 0.13.0 and APS 0.15.0 and update release metadata. No runtime source changes."
 
 [[audits.autocfg]]
 who = "Codex AI"

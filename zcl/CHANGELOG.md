@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.22.0
 
 ### Breaking changes
 
@@ -10,6 +10,7 @@
 - Construct attribute reports and Write Attributes records at runtime. Their constructors
   validate calendar attributes through Jiff.
 - Scene table transition getters return `Option<core::time::Duration>`.
+- Use Core `0.13` and APS `0.15` types in ZCL APIs.
 
 ## 0.21.0
 

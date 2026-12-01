@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.0
+
+### Breaking changes
+
+- Use Core `0.13` and APS `0.15` types in ZDP APIs.
+
 ## 0.14.0
 
 ### Breaking changes
