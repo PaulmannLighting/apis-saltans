@@ -1,15 +1,18 @@
 # apis-saltans
 
+`apis-saltans` is a collection of Rust crates for building Zigbee smart home applications.
+It provides protocol building blocks, a coordinator API for managing devices, and a hardware
+abstraction layer for connecting to Zigbee hardware.
+
 ![logo](logo.png)
 
-A Rust library implementing a smart home protocol of dancing insects.
-
-## Work in progress
+## Implementation status
 
 This workspace implements parts of the Zigbee Core specification (document `05-3474-23`, revision
 23.2) and the Zigbee Cluster Library specification (document `07-5123-08`, revision 8).
 
-This library is a work in progress and is not yet ready for production use.
+Testing on real Zigbee hardware has verified that devices can be paired and onboarded, endpoints
+can be bound, and lights can be controlled. Some features still await hardware testing.
 
 ## Usage
 
