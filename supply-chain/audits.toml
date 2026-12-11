@@ -151,6 +151,12 @@ criteria = "safe-to-deploy"
 delta = "0.28.0 -> 0.29.0"
 notes = "AI-assisted delta audit against the checksum-verified 0.28.0 archive. Compared Rust sources and manifest features. The changes select the new versions of Core, APS, ZDP, ZCL, and HW and update release metadata. No runtime source changes."
 
+[[audits.apis-saltans-coordinator]]
+who = "Codex AI"
+criteria = "safe-to-deploy"
+delta = "0.29.0 -> 0.30.0"
+notes = "AI-assisted delta audit of the locally packaged crate against the checksum-verified 0.29.0 archive. Traced IEEE and endpoint routing, strict running-version and header compatibility checks, and per-offer application policy through discovery, Specific File, asynchronous block reads, paced page sends, and Upgrade End. ZCL and APS carry the accepted grant to hardware admission. Withdrawal cancels pending work, retains terminal failures, and suppresses superseded successes. Replacement owns a separate task set and failure channel. Reviewed protocol and driver regression tests, image range handling, cancellation of abandoned reads, and manifest and lockfile changes. The only dependency change is the audited hardware 0.22.1 update. No new build scripts, unsafe code, or external data access."
+
 [[audits.apis-saltans-core]]
 who = "Codex AI"
 criteria = "safe-to-deploy"
@@ -252,6 +258,12 @@ who = "Codex AI"
 criteria = "safe-to-deploy"
 delta = "0.21.0 -> 0.22.0"
 notes = "AI-assisted delta audit against the checksum-verified 0.21.0 archive. Compared Rust sources and driver and coordinator feature declarations. The changes select Core 0.13.0, APS 0.15.0, and ZDP 0.15.0 and update release metadata. No runtime source changes."
+
+[[audits.apis-saltans-hw]]
+who = "Codex AI"
+criteria = "safe-to-deploy"
+delta = "0.22.0 -> 0.22.1"
+notes = "AI-assisted delta audit of the locally packaged crate against the checksum-verified 0.22.0 archive. Reviewed the optional ApsAdmission trait, its ownership by one reserved counter, and the driver admission and drop paths. The check runs outside the session mutex. Denial or an unwinding callback rejects the frame while the reservation is still queued, allowing its drop to release the counter. Session and ZDP checks still apply to permitted frames. No new dependencies, build scripts, unsafe code, or driver I/O were introduced."
 
 [[audits.apis-saltans-macros]]
 who = "Codex AI"
