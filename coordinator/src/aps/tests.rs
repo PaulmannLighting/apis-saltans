@@ -41,7 +41,7 @@ const TEST_TIMEOUT: Duration = Duration::from_millis(100);
 #[derive(Debug)]
 struct DelayedDriver {
     acceptance: Option<Receiver<()>>,
-    started: Option<tokio::sync::oneshot::Sender<()>>,
+    started: Option<tokio::sync::oneshot::Sender<DataRequest<Bytes>>>,
 }
 
 impl Driver for DelayedDriver {
@@ -97,11 +97,11 @@ impl Driver for DelayedDriver {
 
     async fn transmit(
         &mut self,
-        _request: DataRequest<Bytes>,
+        request: DataRequest<Bytes>,
         _counter: u8,
     ) -> Result<(), HardwareError> {
         if let Some(started) = self.started.take() {
-            started.send(()).unwrap();
+            started.send(request).unwrap();
         }
         self.acceptance
             .take()
@@ -110,6 +110,29 @@ impl Driver for DelayedDriver {
             .expect("test controls backend acceptance");
         Ok(())
     }
+}
+
+/// A driver actor whose first transmitted frame is observable and immediately accepted.
+pub(crate) fn recording_driver() -> (
+    zb_hw::NcpHandle,
+    impl Future<Output = ()>,
+    Receiver<DataRequest<Bytes>>,
+) {
+    let (release, acceptance) = tokio::sync::oneshot::channel();
+    release.send(()).unwrap();
+    let (started, frame) = tokio::sync::oneshot::channel();
+    let (ncp, actor) = DelayedDriver {
+        acceptance: Some(acceptance),
+        started: Some(started),
+    }
+    .into_actor(NCP_CHANNEL_SIZE);
+    (
+        ncp,
+        async move {
+            drop(actor.await);
+        },
+        frame,
+    )
 }
 
 fn unsupported<T>(operation: Operation) -> Result<T, HardwareError> {
@@ -185,6 +208,7 @@ fn waits_for_backend_acceptance_for_unacknowledged_transmission() {
                 request,
                 response,
                 scope,
+                admission: None,
             } = receiver.recv().await.expect("message must be available")
             else {
                 panic!("expected APS transmit message");
@@ -609,6 +633,7 @@ fn revoked_aps_reply_skips_driver_and_releases_counter() {
         assert!(actor.handle_actor_message(Message::Transmit {
             request: acknowledged_reply(),
             scope: Some(scope.clone()),
+            admission: None,
             response,
         }));
         let stale_reply = result.await.unwrap().unwrap();
@@ -644,6 +669,7 @@ fn revoked_aps_reply_skips_driver_and_releases_counter() {
         assert!(actor.handle_actor_message(Message::Transmit {
             request: acknowledged_reply(),
             scope: Some(ZdpOperationScope::default()),
+            admission: None,
             response,
         }));
         let fresh_reply = result.await.unwrap().unwrap();

@@ -568,6 +568,7 @@ fn server_request_response(
             let ApsMessage::Transmit {
                 request,
                 scope: reply_scope,
+                admission: None,
                 response,
             } = message
             else {

@@ -1,7 +1,10 @@
+use std::sync::Arc;
+
 use bytes::Bytes;
 use tokio::sync::mpsc::Sender as MpscSender;
 use tokio::sync::oneshot::Sender;
 use zb_aps::apsde::DataRequest;
+use zb_hw::ApsAdmission;
 use zb_zcl::{Cluster, Frame, UnsequencedFrame};
 
 use super::{ResponseExpectation, Subscription, SubscriptionMessage};
@@ -68,6 +71,8 @@ pub enum Message {
     Reply {
         /// Sequence number copied from the request, or advanced for a page response stream.
         sequence_number: u8,
+        /// Optional live authorization evaluated at driver admission.
+        admission: Option<Arc<dyn ApsAdmission>>,
         /// APS request containing the outgoing ZCL reply.
         request: DataRequest<UnsequencedFrame<Bytes>>,
         /// Channel used to return the deferred APS transmission result.

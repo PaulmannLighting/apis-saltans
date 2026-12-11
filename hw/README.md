@@ -61,6 +61,10 @@ counter to the driver actor, then waits for the backend to accept it:
 ncp.transmit(request, counter).await?;
 ```
 
+Managed coordinators can attach an `ApsAdmission` check with `ApsReservation::with_admission`.
+The hardware actor evaluates it when it takes the frame for transmission. Denial releases the
+queued counter and returns `Error::ApsAdmissionDenied`.
+
 For frames requesting an APS acknowledgement, backends later publish
 `Event::Apsde(ApsdeEvent::DataConfirm { counter, confirmation })`. The event carries the same
 counter that was supplied alongside the request, while the `DataConfirm` retains the APS

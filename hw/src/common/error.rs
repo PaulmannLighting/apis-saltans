@@ -176,6 +176,10 @@ pub enum Error {
     #[error("APS reservation belongs to a different NCP")]
     InvalidApsReservation,
 
+    /// The reserved frame's live admission check rejected it before driver transmission.
+    #[error("APS transmission admission denied")]
+    ApsAdmissionDenied,
+
     /// A delegated ZDP operation's network scope has ended.
     #[error("Delegated ZDP operation cancelled")]
     ZdpOperationCancelled,

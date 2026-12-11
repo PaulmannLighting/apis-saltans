@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.30.0
+
+- Require a compatible Query Next Image from the scheduled endpoint before serving blocks,
+  pages, destination-specific files, or a successful Upgrade End. Clients must report a running
+  version strictly older than the offer and satisfy any hardware range in its header.
+- Add `OtaImage::with_query_policy` for live per-offer authorization. Each firmware packet
+  and successful Upgrade End reply carry the accepted query through the ZCL and APS queues
+  for a final check at driver admission. In-flight replies can now return
+  `OtaUpdateError::AuthorizationRevoked`.
+
 ## 0.29.0
 
 ### Migration

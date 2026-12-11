@@ -241,21 +241,31 @@ future resolves a receiver owned by a weak forwarding task, which sends a genera
 `Cancel` message through the destination transfer's ordinary inbox. Discovery,
 block-inactivity, and total-transfer timer tasks use the same inbox. Replacements abort the
 previous generation's lifecycle tasks and start new deadlines; generation checks make already
-queued stale messages harmless. Discovery ends only after a compatible query or valid data
-request, block activity resets its deadline, and the total-transfer deadline never resets.
+queued stale messages harmless. An accepted Query Next Image ends discovery. Valid transfer activity resets the
+inactivity deadline, and the total-transfer deadline never resets.
 
 `transfer::Lifecycle` owns generation numbering, cancellation, and all deadline tasks; dropping it
-aborts those tasks. `transfer::Operations` owns the reply `JoinSet` and generation attribution,
-including aborted tasks whose completions have not yet been collected. The destination transfer
+aborts those tasks. Each offer owns a separate `transfer::Operations` with its reply tasks and
+a bounded channel for admission failures. Replacement drops both together. The destination transfer
 retains the current offer and completion sender and delegates lifecycle and operation bookkeeping
 to these components.
 
-Typed query and upgrade-end replies and global default responses share a prepared-request
-helper that spawns a generation-tagged operation. It reports transmission failures before
+The destination task owns acceptance for the current offer and shares a grant with operations.
+The grant retains the accepted Next Image evidence and the reader for that offer. A rejected
+query, changed evidence, or offer replacement drops the previous acceptance and stops its pending
+operations. Dropping a pending payload request wakes the reader task so it can abandon the read.
+Block and page operations reserve capacity in the ZCL inbox after reading the payload. They
+evaluate the live policy and synchronize queue submission with grant invalidation. The same
+grant travels through ZCL and APS on the counter reservation. The hardware actor evaluates it
+at driver admission. A policy denial signals the offer directly so cancellation of a task waiting
+for APS cannot hide the failure. The successful Upgrade End reply uses the same path.
+
+Typed query replies and global default responses share a prepared-request
+helper that spawns an operation for the current offer. It reports transmission failures before
 applying any terminal update result. Image Page operations reuse the validated request range's
 offset for both their initial position and page boundary calculation. Block and page requests
-supply named `RequestedRange` fields to shared range validation. Operation completion handling
-retires task bookkeeping and filters stale generations before exposing a normalized `OperationOutcome`.
+supply named `RequestedRange` fields to shared range validation. Withdrawing acceptance aborts pending tasks and retains their completed failures. Each task carries
+the acceptance generation, so a stale success cannot complete a later acceptance.
 An empty operation set stays pending. `Transfer::next_event` polls queued messages before operation
 completions, preserving replacement priority. A single `ControlFlow`-based event handler decides
 whether the update continues or completes; all lifecycle messages follow this same path. Request

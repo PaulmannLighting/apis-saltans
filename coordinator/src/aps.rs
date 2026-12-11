@@ -1,6 +1,7 @@
 //! Actor for transmitting APS data frames.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -12,7 +13,9 @@ use zb_aps::TxOptions;
 use zb_aps::apsde::{
     ConfirmStatus, DataRequest, IndividualEndpoint, RequestDestination, RequestParameters,
 };
-use zb_hw::{ApsReservation, ApsSession, NcpHandle, TransmissionError, ZdpOperationScope};
+use zb_hw::{
+    ApsAdmission, ApsReservation, ApsSession, NcpHandle, TransmissionError, ZdpOperationScope,
+};
 
 pub use self::message::Message;
 pub use self::metadata::Metadata;
@@ -87,14 +90,15 @@ impl Aps {
         &self,
         request: DataRequest<Bytes>,
     ) -> Result<TransmissionResponse, crate::Error> {
-        self.transmit_with_scope(request, None).await
+        self.transmit_with_admission(request, None, None).await
     }
 
-    /// Queue a reply whose driver admission is bound to the incoming ZDP request's network.
-    pub(crate) async fn transmit_with_scope(
+    /// Queue a frame with its optional network scope and live admission check.
+    pub(crate) async fn transmit_with_admission(
         &self,
         request: DataRequest<Bytes>,
         scope: Option<ZdpOperationScope>,
+        admission: Option<Arc<dyn ApsAdmission>>,
     ) -> Result<TransmissionResponse, crate::Error> {
         let (response, result) = channel();
 
@@ -102,6 +106,7 @@ impl Aps {
             .send(Message::Transmit {
                 request,
                 scope,
+                admission,
                 response,
             })
             .await
@@ -496,9 +501,10 @@ impl Transceiver {
             Message::Transmit {
                 request,
                 scope,
+                admission,
                 response,
             } => {
-                self.transmit(request, scope, response);
+                self.transmit(request, scope, admission, response);
             }
             Message::SubmissionFinished { token, result } => {
                 if self.state.finish_submission(token, result) {
@@ -549,6 +555,7 @@ impl Transceiver {
         &mut self,
         request: DataRequest<Bytes>,
         scope: Option<ZdpOperationScope>,
+        admission: Option<Arc<dyn ApsAdmission>>,
         response: OneshotSender<Result<TransmissionResponse, crate::Error>>,
     ) {
         let acknowledged = acknowledged(&request);
@@ -569,6 +576,10 @@ impl Transceiver {
         }
 
         self.state.store_submission(token, acknowledged, completion);
+        let reservation = match admission {
+            Some(check) => reservation.with_admission(check),
+            None => reservation,
+        };
         self.spawn_transmission(request, token, scope, reservation);
     }
 
@@ -632,4 +643,4 @@ impl Drop for Transceiver {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -1,9 +1,10 @@
 //! Validated Zigbee OTA upgrade image files.
 
 use std::fmt::{self, Debug, Formatter};
+use std::sync::Arc;
 
 use zb_core::IeeeAddress;
-use zb_zcl::ota_upgrade::ImageId;
+use zb_zcl::ota_upgrade::{ImageId, QueryNextImageRequest};
 
 pub use self::error::ParseImageError;
 pub use self::field_control::FieldControl;
@@ -22,10 +23,13 @@ mod transfer;
 #[cfg(test)]
 mod tests;
 
+type QueryPolicy = Arc<dyn Fn(&QueryNextImageRequest) -> bool + Send + Sync>;
+
 /// A validated Zigbee OTA image backed by an owned asynchronous seekable reader.
 pub struct Image {
     header: Header,
     source: Box<dyn ImageSource>,
+    query_policy: Option<QueryPolicy>,
 }
 
 impl Debug for Image {
@@ -39,7 +43,25 @@ impl Debug for Image {
 
 impl Image {
     const fn new(header: Header, source: Box<dyn ImageSource>) -> Self {
-        Self { header, source }
+        Self {
+            header,
+            source,
+            query_policy: None,
+        }
+    }
+
+    /// Apply a per-offer eligibility rule at discovery, for each data packet, and at completion.
+    ///
+    /// The rule runs synchronously on the OTA exchange and should use current,
+    /// readily available facts. The coordinator always evaluates identity, hardware,
+    /// and strictly newer version requirements as well.
+    #[must_use]
+    pub fn with_query_policy<Policy>(mut self, policy: Policy) -> Self
+    where
+        Policy: Fn(&QueryNextImageRequest) -> bool + Send + Sync + 'static,
+    {
+        self.query_policy = Some(Arc::new(policy));
+        self
     }
 
     /// Return the parsed OTA image header.
@@ -103,7 +125,11 @@ impl Image {
     }
 
     pub(super) fn into_transfer(self) -> ImageTransfer {
-        let Self { header, source } = self;
-        ImageTransfer::spawn(header, source)
+        let Self {
+            header,
+            source,
+            query_policy,
+        } = self;
+        ImageTransfer::spawn(header, source, query_policy)
     }
 }

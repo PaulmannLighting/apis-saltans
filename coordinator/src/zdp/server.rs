@@ -591,7 +591,7 @@ impl Server {
         );
         let transmission = self
             .aps
-            .transmit_with_scope(request, self.ncp.zdp_operation_scope().cloned())
+            .transmit_with_admission(request, self.ncp.zdp_operation_scope().cloned(), None)
             .await?;
         track_reply_completion(transmission, self.inbox.clone());
         Ok(())

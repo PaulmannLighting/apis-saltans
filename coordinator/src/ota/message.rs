@@ -92,6 +92,10 @@ pub enum UpdateError {
     #[error("the OTA client requires another image")]
     RequireMoreImage,
 
+    /// The offer lost authorization while a reply was in progress.
+    #[error("the OTA offer lost authorization")]
+    AuthorizationRevoked,
+
     /// Reading image data failed.
     #[error("reading OTA image data failed")]
     ImageTransfer,

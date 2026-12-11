@@ -1,5 +1,6 @@
 use std::num::NonZeroUsize;
 use std::ops::Range;
+use std::sync::Arc;
 use std::time::Duration;
 
 use log::warn;
@@ -11,11 +12,11 @@ use zb_zcl::ota_upgrade::{
     ImageBlock, ImageBlockResponse, ImageBlockResponsePayload, ImagePageRequest,
 };
 
-use super::image::ImageTransfer;
+use super::authorization::Grant;
 use super::state::RequestContext;
 use super::transfer::read_image_range;
 use super::zcl::Message;
-use super::{OTA_PROFILE, UpdateError, UpdateResult, reply_zcl, request};
+use super::{OTA_PROFILE, UpdateError, UpdateResult, request};
 
 const SEQUENCE_STEP: u8 = 1;
 
@@ -61,7 +62,7 @@ impl PageProgress {
 /// Sends paced Image Block responses for one validated page request.
 pub(super) struct PageTransfer {
     zcl: Sender<Message>,
-    image: ImageTransfer,
+    grant: Arc<Grant>,
     context: RequestContext,
     progress: PageProgress,
 }
@@ -70,13 +71,13 @@ impl PageTransfer {
     /// Retain the request's addressing and validated page progress.
     pub(super) const fn new(
         zcl: Sender<Message>,
-        image: ImageTransfer,
+        grant: Arc<Grant>,
         context: RequestContext,
         progress: PageProgress,
     ) -> Self {
         Self {
             zcl,
-            image,
+            grant,
             context,
             progress,
         }
@@ -92,7 +93,7 @@ impl PageTransfer {
             sleep(self.progress.spacing).await;
             self.context.sequence_number = self.context.sequence_number.wrapping_add(SEQUENCE_STEP);
             let range = self.progress.block_range();
-            block_data = read_image_range(&self.image, range.start, range.len())
+            block_data = read_image_range(&self.grant.image, range.start, range.len())
                 .await
                 .map_err(|status| {
                     warn!("Failed to read OTA page data: {status}");
@@ -105,7 +106,7 @@ impl PageTransfer {
     async fn send_block(&self, data: Box<[u8]>) -> UpdateResult {
         let file_offset = u32::try_from(self.progress.block_range().start)
             .expect("validated OTA image offset fits u32");
-        let block = ImageBlock::try_new(self.image.id(), file_offset, data)
+        let block = ImageBlock::try_new(self.grant.image.id(), file_offset, data)
             .expect("requested OTA blocks never exceed the client's u8 maximum data size");
         let response = ImageBlockResponse::new(ImageBlockResponsePayload::Success(block));
         let request = request(
@@ -116,8 +117,8 @@ impl PageTransfer {
             response,
         )
         .with_tx_options(TxOptions::empty());
-        reply_zcl(&self.zcl, self.context.sequence_number, request)
+        self.grant
+            .reply(&self.zcl, self.context.sequence_number, request)
             .await
-            .ok_or(UpdateError::Transmission)
     }
 }

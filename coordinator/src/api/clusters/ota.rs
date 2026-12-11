@@ -16,6 +16,10 @@ pub trait Ota {
     /// resolves the source of every subsequent OTA request through the NCP and rejects the request
     /// if the resolved IEEE address differs.
     ///
+    /// The client must report a compatible running image in a Next Image query before receiving
+    /// firmware. Use [`Image::with_query_policy`] to check current application eligibility on
+    /// discovery, transfer, and successful completion.
+    ///
     /// A later call for the same endpoint replaces the previously offered image. The returned
     /// future remains pending while the OTA exchange runs and resolves after the client reports
     /// success or the server observes a terminal update failure. Dropping the future cancels the

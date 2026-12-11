@@ -75,7 +75,9 @@ reply fails without a driver call, so APS can release its counter. If the driver
 called, its acceptance result still determines how APS tracks that counter.
 
 Managed coordinators claim an exclusive APS session on their NCP handle. The boxed managed
-submit message carries the reservation and optional ZDP network scope. The driver actor records
+submit message carries the reservation and optional ZDP network scope. A reservation can carry
+a synchronous admission check. The hardware actor evaluates application code outside the APS
+session lock. Denial leaves the counter queued for release when the reservation drops. The driver actor records
 backend acceptance even if the coordinator has stopped. An accepted acknowledged counter stays
 reserved on that NCP until its confirmation is observed. A later coordinator can consume a
 retired session's confirmation and release the counter. Callers using the raw counter API

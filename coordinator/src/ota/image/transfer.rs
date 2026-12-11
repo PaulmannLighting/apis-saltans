@@ -1,20 +1,24 @@
+use std::future::poll_fn;
 use std::io;
 use std::io::{Error, ErrorKind};
+use std::pin::pin;
+use std::task::Poll;
 
 use tokio::sync::mpsc::Receiver;
 use tokio::sync::{mpsc, oneshot};
 use zb_core::IeeeAddress;
-use zb_zcl::ota_upgrade::ImageId;
+use zb_zcl::ota_upgrade::{ImageId, QueryNextImageRequest};
 
-use super::Header;
 use super::source::{ImageSource, ReadRange};
+use super::{Header, QueryPolicy};
 
 const TRANSFER_CHANNEL_SIZE: usize = 8;
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct ImageTransfer {
     header: Header,
     requests: mpsc::Sender<ReadRequest>,
+    query_policy: Option<QueryPolicy>,
 }
 
 struct ImageTransferTask {
@@ -29,12 +33,20 @@ struct ReadRequest {
 }
 
 impl ImageTransfer {
-    pub(super) fn spawn(header: Header, source: Box<dyn ImageSource>) -> Self {
+    pub(super) fn spawn(
+        header: Header,
+        source: Box<dyn ImageSource>,
+        query_policy: Option<QueryPolicy>,
+    ) -> Self {
         let (requests, inbound) = mpsc::channel(TRANSFER_CHANNEL_SIZE);
         drop(crate::runtime::spawn(
             ImageTransferTask { source, inbound }.run(),
         ));
-        Self { header, requests }
+        Self {
+            header,
+            requests,
+            query_policy,
+        }
     }
 
     pub const fn id(&self) -> ImageId {
@@ -57,8 +69,17 @@ impl ImageTransfer {
         self.header.total_image_size()
     }
 
-    pub fn supports_hardware(&self, hardware_version: Option<u16>) -> bool {
-        self.header.supports_hardware(hardware_version)
+    pub fn permits_query(&self, query: &QueryNextImageRequest) -> bool {
+        let offered = self.id();
+        let current = query.image();
+        offered.manufacturer_code() == current.manufacturer_code()
+            && offered.image_type() == current.image_type()
+            && offered.file_version() > current.file_version()
+            && self.header.supports_hardware(query.hardware_version())
+            && self
+                .query_policy
+                .as_ref()
+                .is_none_or(|policy| policy(query))
     }
 
     pub async fn read_range(&self, offset: usize, length: usize) -> io::Result<Box<[u8]>> {
@@ -95,9 +116,19 @@ impl ImageTransfer {
 
 impl ImageTransferTask {
     async fn run(mut self) {
-        while let Some(request) = self.inbound.recv().await {
-            let result = self.source.read_range(request.offset, request.length).await;
-            drop(request.response.send(result));
+        while let Some(mut request) = self.inbound.recv().await {
+            let mut read = pin!(self.source.read_range(request.offset, request.length));
+            // An invalidated operation may have been the last owner of a blocked payload read.
+            let result = poll_fn(|context| {
+                if request.response.poll_closed(context).is_ready() {
+                    return Poll::Ready(None);
+                }
+                read.as_mut().poll(context).map(Some)
+            })
+            .await;
+            if let Some(result) = result {
+                drop(request.response.send(result));
+            }
         }
     }
 }

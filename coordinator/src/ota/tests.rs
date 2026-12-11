@@ -1,5 +1,7 @@
 use std::io::Cursor;
 use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
@@ -34,6 +36,9 @@ use super::{
 use crate::zcl::SubscriptionMessage;
 use crate::{Error, Ota, zcl};
 
+mod driver_admission;
+mod pending_read;
+
 const TEST_TIMEOUT: Duration = Duration::from_secs(1);
 const TEST_LIFECYCLE_TIMEOUT: Duration = Duration::from_millis(100);
 const LONG_LIFECYCLE_TIMEOUT: Duration = Duration::from_mins(1);
@@ -52,6 +57,10 @@ const TEST_APS_COUNTER: u8 = 1;
 const TEST_IMAGE_DATA: &[u8] = &[0xa5; 16];
 const PAGE_MAXIMUM_DATA_SIZE: u8 = 6;
 const PAGE_SIZE: u16 = 14;
+const PACED_SPACING_MS: u16 = 5;
+const MIN_HARDWARE: u16 = 10;
+const MAX_HARDWARE: u16 = 20;
+const OLDER_VERSION: u32 = FILE_VERSION - 1;
 const PAGE_RESPONSE_SPACING: u16 = 0;
 const SINGLE_UPDATE_LIMIT: usize = 1;
 const TEST_UPDATE_LIMIT: usize = TEST_CHANNEL_SIZE;
@@ -373,6 +382,8 @@ fn replaces_an_update_in_the_existing_destination_task() {
         let previous_completion = schedule(&ota_sender, test_image().await).await;
         receive_zcl(&mut zcl_receiver).await;
 
+        accept_query(&ota_sender, &mut zcl_receiver).await;
+
         let replacement_completion = schedule(&ota_sender, test_image().await).await;
         receive_zcl(&mut zcl_receiver).await;
 
@@ -380,6 +391,7 @@ fn replaces_an_update_in_the_existing_destination_task() {
             previous_completion.await,
             Ok(Err(UpdateError::Superseded))
         ));
+        assert_data_denied(&ota_sender, &mut zcl_receiver).await;
         drop(replacement_completion);
     });
 }
@@ -398,6 +410,7 @@ fn replacement_survives_an_aborted_in_flight_transmission() {
         receive_zcl(&mut zcl_receiver).await;
         assert!(matches!(previous.await, Ok(Err(UpdateError::Superseded))));
         drop(transmission);
+        accept_query(&ota_sender, &mut zcl_receiver).await;
 
         ota_sender
             .send(incoming(
@@ -618,6 +631,7 @@ fn rejects_invalid_image_block_ranges() {
         let image_size = u32::try_from(image.len()).expect("test image length fits u32");
         let _completion = schedule(&ota_sender, image).await;
         receive_zcl(&mut zcl_receiver).await;
+        accept_query(&ota_sender, &mut zcl_receiver).await;
 
         for (offset, size) in [
             (IMAGE_START, EMPTY_BLOCK),
@@ -649,6 +663,7 @@ fn clips_image_blocks_at_the_end_of_the_image() {
         let image_id = image.id();
         let _completion = schedule(&ota_sender, image).await;
         receive_zcl(&mut zcl_receiver).await;
+        accept_query(&ota_sender, &mut zcl_receiver).await;
         let offset = u32::try_from(BASE_HEADER_LENGTH).expect("header length fits u32");
         ota_sender
             .send(incoming(
@@ -674,7 +689,7 @@ fn serves_a_destination_restricted_image_to_its_pinned_identity() {
         let (zcl_sender, mut zcl_receiver) = tokio::sync::mpsc::channel(TEST_CHANNEL_SIZE);
         let (ota_sender, server) = Server::test_new(zcl_sender, TEST_UPDATE_LIMIT);
         tokio::spawn(server.run());
-        let image = test_image_for(Some(TEST_IEEE_ADDRESS)).await;
+        let image = test_image_for(Some(TEST_IEEE_ADDRESS), None).await;
         let image_id = image.id();
         let _completion = schedule(&ota_sender, image).await;
         receive_zcl(&mut zcl_receiver).await;
@@ -689,6 +704,19 @@ fn serves_a_destination_restricted_image_to_its_pinned_identity() {
 
         let (sequence_number, bytes) = reply_bytes(receive_zcl(&mut zcl_receiver).await);
         assert_eq!(sequence_number, TEST_SEQUENCE_NUMBER);
+        let response = QuerySpecificFileResponse::from_le_stream(bytes.into_iter())
+            .expect("valid Query Specific File Response");
+        assert_eq!(response.response(), QueryResponse::NotAuthorized);
+
+        accept_query(&ota_sender, &mut zcl_receiver).await;
+        ota_sender
+            .send(incoming(
+                TEST_SEQUENCE_NUMBER,
+                QuerySpecificFileRequest::new(TEST_IEEE_ADDRESS, image_id, STACK_VERSION),
+            ))
+            .await
+            .expect("OTA server is running");
+        let (_, bytes) = reply_bytes(receive_zcl(&mut zcl_receiver).await);
         let response = QuerySpecificFileResponse::from_le_stream(bytes.into_iter())
             .expect("valid Query Specific File Response");
         assert!(matches!(response.response(), QueryResponse::Success { .. }));
@@ -854,6 +882,7 @@ fn image_pages_clip_blocks_and_wrap_transaction_sequences() {
             let image_id = image.id();
             let _completion = schedule(&ota_sender, image).await;
             receive_zcl(&mut zcl_receiver).await;
+            accept_query(&ota_sender, &mut zcl_receiver).await;
 
             ota_sender
                 .send(incoming(
@@ -897,21 +926,311 @@ fn image_pages_clip_blocks_and_wrap_transaction_sequences() {
     }
 }
 
-async fn test_image() -> Image {
-    test_image_for(None).await
+#[test]
+fn rejects_blocks_and_pages_when_the_client_reports_equal_or_newer_firmware() {
+    run_test(async {
+        let (zcl_sender, mut zcl_receiver) = tokio::sync::mpsc::channel(TEST_CHANNEL_SIZE);
+        let (sender, server) = Server::test_new(zcl_sender, TEST_UPDATE_LIMIT);
+        tokio::spawn(server.run());
+        let _completion = schedule(&sender, test_image().await).await;
+        receive_zcl(&mut zcl_receiver).await;
+
+        assert_data_denied(&sender, &mut zcl_receiver).await;
+        for version in [FILE_VERSION, FILE_VERSION + 1] {
+            accept_query(&sender, &mut zcl_receiver).await;
+            assert_eq!(
+                query(
+                    &sender,
+                    &mut zcl_receiver,
+                    ImageId::new(MANUFACTURER_CODE, IMAGE_TYPE, version),
+                    None
+                )
+                .await,
+                QueryResponse::NoImageAvailable
+            );
+            assert_data_denied(&sender, &mut zcl_receiver).await;
+        }
+    });
 }
 
-async fn test_image_for(destination: Option<IeeeAddress>) -> Image {
+#[test]
+fn discovery_checks_reported_identity_header_hardware_and_application_policy() {
+    run_test(async {
+        let (zcl, mut receiver) = tokio::sync::mpsc::channel(TEST_CHANNEL_SIZE);
+        let (sender, server) = Server::test_new(zcl, TEST_UPDATE_LIMIT);
+        tokio::spawn(server.run());
+        let current = ImageId::new(MANUFACTURER_CODE, IMAGE_TYPE, OLDER_VERSION);
+        let image = test_image_for(None, Some((MIN_HARDWARE, MAX_HARDWARE)))
+            .await
+            .with_query_policy(|query| {
+                query.image().file_version() == OLDER_VERSION
+                    && query.hardware_version() != Some(MAX_HARDWARE)
+            });
+        let _completion = schedule(&sender, image).await;
+        receive_zcl(&mut receiver).await;
+        for (identity, hardware) in [
+            (current, None),
+            (current, Some(MIN_HARDWARE - 1)),
+            (current, Some(MAX_HARDWARE + 1)),
+            (current, Some(MAX_HARDWARE)),
+            (
+                ImageId::new(MANUFACTURER_CODE, IMAGE_TYPE, OLDER_VERSION - 1),
+                Some(MIN_HARDWARE),
+            ),
+            (
+                ImageId::new(MANUFACTURER_CODE + 1, IMAGE_TYPE, OLDER_VERSION),
+                Some(MIN_HARDWARE),
+            ),
+            (
+                ImageId::new(MANUFACTURER_CODE, IMAGE_TYPE + 1, OLDER_VERSION),
+                Some(MIN_HARDWARE),
+            ),
+        ] {
+            assert!(matches!(
+                query(&sender, &mut receiver, current, Some(MIN_HARDWARE)).await,
+                QueryResponse::Success { .. }
+            ));
+            assert_eq!(
+                query(&sender, &mut receiver, identity, hardware).await,
+                QueryResponse::NoImageAvailable
+            );
+            assert_data_denied(&sender, &mut receiver).await;
+        }
+    });
+}
+
+#[test]
+fn discovery_requires_the_scheduled_endpoint_pair() {
+    run_test(async {
+        let (zcl, mut receiver) = tokio::sync::mpsc::channel(TEST_CHANNEL_SIZE);
+        let (sender, server) = Server::test_new(zcl, TEST_UPDATE_LIMIT);
+        tokio::spawn(server.run());
+        let _completion = schedule(&sender, test_image().await).await;
+        receive_zcl(&mut receiver).await;
+        let other_endpoint =
+            IndividualEndpoint::new(Endpoint::Application(Application::MAX)).unwrap();
+        let other_source = Source::Network {
+            address: test_destination().address(),
+            endpoint: other_endpoint,
+        };
+        for (source, endpoint) in [
+            (other_source, test_source_endpoint()),
+            (test_source(), other_endpoint),
+        ] {
+            if source == test_source() {
+                accept_query(&sender, &mut receiver).await;
+            }
+            let current = ImageId::new(MANUFACTURER_CODE, IMAGE_TYPE, OLDER_VERSION);
+            let Message::Received { indication } = incoming(
+                TEST_SEQUENCE_NUMBER,
+                QueryNextImageRequest::new(current, None),
+            ) else {
+                unreachable!()
+            };
+            let (mut metadata, frame) = indication.into_parts();
+            metadata.source = source;
+            metadata.destination = ReceivedDestination::Network {
+                address: NetworkAddress::new(LOCAL_NWK_ADDRESS).unwrap(),
+                endpoint,
+            };
+            sender
+                .send(Message::Received {
+                    indication: DataIndication::new(metadata, frame),
+                })
+                .await
+                .unwrap();
+            let ObservedZcl::Reply { request, .. } = receive_zcl(&mut receiver).await else {
+                panic!("expected query reply")
+            };
+            let (_, bytes) = request.into_asdu().into_parts();
+            assert_eq!(
+                QueryNextImageResponse::from_le_stream(bytes.into_iter())
+                    .unwrap()
+                    .response(),
+                QueryResponse::NotAuthorized
+            );
+            assert_data_denied(&sender, &mut receiver).await;
+        }
+    });
+}
+
+#[test]
+fn stops_paced_page_when_the_query_policy_is_withdrawn() {
+    run_test(async {
+        let (zcl_sender, mut zcl_receiver) = tokio::sync::mpsc::channel(TEST_CHANNEL_SIZE);
+        let (sender, server) = Server::test_new(zcl_sender, TEST_UPDATE_LIMIT);
+        tokio::spawn(server.run());
+        let allowed = Arc::new(AtomicBool::new(true));
+        let policy = Arc::clone(&allowed);
+        let image = test_image()
+            .await
+            .with_query_policy(move |_| policy.load(Ordering::Acquire));
+        let completion = schedule(&sender, image).await;
+        receive_zcl(&mut zcl_receiver).await;
+        accept_query(&sender, &mut zcl_receiver).await;
+
+        let offered = ImageId::new(MANUFACTURER_CODE, IMAGE_TYPE, FILE_VERSION);
+        sender
+            .send(incoming(
+                TEST_SEQUENCE_NUMBER,
+                ImagePageRequest::new(
+                    offered,
+                    u32::try_from(BASE_HEADER_LENGTH).unwrap(),
+                    PAGE_MAXIMUM_DATA_SIZE,
+                    PAGE_SIZE,
+                    PACED_SPACING_MS,
+                    None,
+                ),
+            ))
+            .await
+            .unwrap();
+        let reply = receive_raw_zcl(&mut zcl_receiver).await;
+        allowed.store(false, Ordering::Release);
+        let (_, tx_options, bytes) = reply_parts(observe_zcl(reply));
+        assert!(tx_options.is_empty());
+        let first = ImageBlockResponse::from_le_stream(bytes.into_iter()).unwrap();
+        let ImageBlockResponsePayload::Success(block) = first.payload() else {
+            panic!("expected first page block")
+        };
+        assert_eq!(
+            block.image_data(),
+            &TEST_IMAGE_DATA[..usize::from(PAGE_MAXIMUM_DATA_SIZE)]
+        );
+        assert_eq!(
+            block.file_offset(),
+            u32::try_from(BASE_HEADER_LENGTH).unwrap()
+        );
+        assert_eq!(
+            timeout(TEST_TIMEOUT, completion).await.unwrap().unwrap(),
+            Err(UpdateError::AuthorizationRevoked)
+        );
+        assert!(matches!(
+            receive_raw_zcl(&mut zcl_receiver).await,
+            zcl::Message::Unsubscribe { .. }
+        ));
+        assert_data_denied(&sender, &mut zcl_receiver).await;
+    });
+}
+
+#[test]
+fn successful_upgrade_end_requires_authorization_through_transport_confirmation() {
+    run_test(async {
+        let (zcl, mut receiver) = tokio::sync::mpsc::channel(TEST_CHANNEL_SIZE);
+        let (sender, server) = Server::test_new(zcl, TEST_UPDATE_LIMIT);
+        tokio::spawn(server.run());
+        let allowed = Arc::new(AtomicBool::new(true));
+        let policy = Arc::clone(&allowed);
+        let image = test_image()
+            .await
+            .with_query_policy(move |_| policy.load(Ordering::Acquire));
+        let complete = UpgradeComplete::new(image.id());
+        let completion = schedule(&sender, image).await;
+        receive_zcl(&mut receiver).await;
+        accept_query(&sender, &mut receiver).await;
+        sender
+            .send(incoming(TEST_SEQUENCE_NUMBER, complete))
+            .await
+            .unwrap();
+        let reply = receive_raw_zcl(&mut receiver).await;
+        allowed.store(false, Ordering::Release);
+        let (_, bytes) = reply_bytes(observe_zcl(reply));
+        assert!(UpgradeEndResponse::from_le_stream(bytes.into_iter()).is_some());
+        assert_eq!(
+            timeout(TEST_TIMEOUT, completion).await.unwrap().unwrap(),
+            Err(UpdateError::AuthorizationRevoked)
+        );
+    });
+}
+
+async fn query(
+    sender: &tokio::sync::mpsc::Sender<Message>,
+    receiver: &mut tokio::sync::mpsc::Receiver<zcl::Message>,
+    identity: ImageId,
+    hardware: Option<u16>,
+) -> QueryResponse {
+    sender
+        .send(incoming(
+            TEST_SEQUENCE_NUMBER,
+            QueryNextImageRequest::new(identity, hardware),
+        ))
+        .await
+        .unwrap();
+    let (_, bytes) = reply_bytes(receive_zcl(receiver).await);
+    QueryNextImageResponse::from_le_stream(bytes.into_iter())
+        .unwrap()
+        .response()
+}
+
+async fn accept_query(
+    sender: &tokio::sync::mpsc::Sender<Message>,
+    receiver: &mut tokio::sync::mpsc::Receiver<zcl::Message>,
+) {
+    assert!(matches!(
+        query(
+            sender,
+            receiver,
+            ImageId::new(MANUFACTURER_CODE, IMAGE_TYPE, OLDER_VERSION),
+            None
+        )
+        .await,
+        QueryResponse::Success { .. }
+    ));
+}
+
+async fn assert_data_denied(
+    sender: &tokio::sync::mpsc::Sender<Message>,
+    receiver: &mut tokio::sync::mpsc::Receiver<zcl::Message>,
+) {
+    let offered = ImageId::new(MANUFACTURER_CODE, IMAGE_TYPE, FILE_VERSION);
+    let block = ImageBlockRequest::new(offered, IMAGE_START, PAGE_MAXIMUM_DATA_SIZE, None, None);
+    let page = ImagePageRequest::new(
+        offered,
+        IMAGE_START,
+        PAGE_MAXIMUM_DATA_SIZE,
+        PAGE_SIZE,
+        PAGE_RESPONSE_SPACING,
+        None,
+    );
+    for (request, command_id) in [
+        (incoming(TEST_SEQUENCE_NUMBER, block), ImageBlockRequest::ID),
+        (incoming(TEST_SEQUENCE_NUMBER, page), ImagePageRequest::ID),
+        (
+            incoming(TEST_SEQUENCE_NUMBER, UpgradeComplete::new(offered)),
+            UpgradeComplete::ID,
+        ),
+    ] {
+        sender.send(request).await.unwrap();
+        let (_, bytes) = reply_bytes(receive_zcl(receiver).await);
+        let response = DefaultResponse::from_le_stream(bytes.into_iter()).unwrap();
+        assert_eq!(response.command_id(), command_id);
+        assert_eq!(response.status(), u8::from(Status::NotAuthorized));
+    }
+}
+
+pub(super) async fn test_image() -> Image {
+    test_image_for(None, None).await
+}
+
+async fn test_image_for(destination: Option<IeeeAddress>, hardware: Option<(u16, u16)>) -> Image {
+    Cursor::new(test_image_bytes(destination, hardware))
+        .parse()
+        .await
+        .expect("valid test image")
+}
+
+fn test_image_bytes(destination: Option<IeeeAddress>, hardware: Option<(u16, u16)>) -> Bytes {
     let optional_header_length = destination.map_or(0, |_| UPGRADE_FILE_DESTINATION_LENGTH);
-    let header_length = BASE_HEADER_LENGTH + optional_header_length;
+    let header_length =
+        BASE_HEADER_LENGTH + optional_header_length + hardware.map_or(0, |_| size_of::<[u16; 2]>());
     let total_length = header_length + TEST_IMAGE_DATA.len();
     let mut bytes = BytesMut::with_capacity(total_length);
     bytes.put_u32_le(OTA_FILE_IDENTIFIER);
     bytes.put_u16_le(SUPPORTED_HEADER_VERSION);
     bytes.put_u16_le(u16::try_from(header_length).expect("test header length fits u16"));
-    let field_control = destination.map_or(FieldControl::empty(), |_| {
+    let mut field_control = destination.map_or(FieldControl::empty(), |_| {
         FieldControl::UPGRADE_FILE_DESTINATION
     });
+    field_control.set(FieldControl::HARDWARE_VERSIONS, hardware.is_some());
     bytes.put_u16_le(field_control.bits());
     bytes.put_u16_le(MANUFACTURER_CODE);
     bytes.put_u16_le(IMAGE_TYPE);
@@ -920,14 +1239,15 @@ async fn test_image_for(destination: Option<IeeeAddress>) -> Image {
     bytes.extend_from_slice(&[0; HEADER_STRING_LENGTH]);
     bytes.put_u32_le(u32::try_from(total_length).expect("test image length fits u32"));
     bytes.extend(destination.to_le_stream());
+    if let Some((min, max)) = hardware {
+        bytes.put_u16_le(min);
+        bytes.put_u16_le(max);
+    }
     bytes.extend_from_slice(TEST_IMAGE_DATA);
-    Cursor::new(bytes.freeze())
-        .parse()
-        .await
-        .expect("valid test image")
+    bytes.freeze()
 }
 
-fn test_address() -> FullAddress {
+pub(super) fn test_address() -> FullAddress {
     FullAddress::new(TEST_IEEE_ADDRESS, test_short_id())
 }
 
@@ -957,11 +1277,11 @@ fn second_test_destination() -> NetworkDestination {
     )
 }
 
-const fn test_source_endpoint() -> IndividualEndpoint {
+pub(super) const fn test_source_endpoint() -> IndividualEndpoint {
     IndividualEndpoint::new(ENDPOINT).expect("test endpoint is individual")
 }
 
-const fn test_target_endpoint() -> IndividualEndpoint {
+pub(super) const fn test_target_endpoint() -> IndividualEndpoint {
     IndividualEndpoint::new(ENDPOINT).expect("test endpoint is individual")
 }
 
@@ -1119,6 +1439,7 @@ fn observe_zcl(message: zcl::Message) -> ObservedZcl {
             ObservedZcl::Transmit { request }
         }
         zcl::Message::Reply {
+            admission: _,
             sequence_number,
             request,
             response,

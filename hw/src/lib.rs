@@ -62,7 +62,7 @@ pub use self::common::{
     ZdpOperationScope,
 };
 #[cfg(feature = "coordinator")]
-pub use self::common::{ApsReservation, ApsSession, ApsSessionGuard};
+pub use self::common::{ApsAdmission, ApsReservation, ApsSession, ApsSessionGuard};
 #[cfg(feature = "driver")]
 #[cfg_attr(docsrs, doc(cfg(feature = "driver")))]
 pub use self::reexports::{aps, core, zdp};

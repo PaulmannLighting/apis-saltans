@@ -29,6 +29,7 @@ use crate::aps::TransmissionResponse;
 use crate::zcl::{Subscription, SubscriptionFilter, SubscriptionReceiver};
 use crate::{Error, zcl};
 
+mod authorization;
 mod image;
 mod message;
 mod page_transfer;
@@ -112,6 +113,7 @@ async fn reply_zcl(
     let (response, result) = oneshot::channel();
     if let Err(error) = zcl
         .send(zcl::Message::Reply {
+            admission: None,
             sequence_number,
             request,
             response,
@@ -121,7 +123,7 @@ async fn reply_zcl(
         warn!("Failed to queue OTA reply: {error}");
         return None;
     }
-    receive_transmission_result(result).await
+    receive_transmission_result(result).await.ok()
 }
 
 async fn send_zcl(zcl: &Sender<zcl::Message>, request: Request) -> Option<()> {
@@ -130,29 +132,30 @@ async fn send_zcl(zcl: &Sender<zcl::Message>, request: Request) -> Option<()> {
         warn!("Failed to queue OTA command: {error}");
         return None;
     }
-    receive_transmission_result(result).await
+    receive_transmission_result(result).await.ok()
 }
 
 async fn receive_transmission_result(
     response: Receiver<Result<TransmissionResponse, Error>>,
-) -> Option<()> {
+) -> UpdateResult {
     let transmission = match response.await {
         Ok(Ok(transmission)) => transmission,
         Ok(Err(error)) => {
             warn!("Failed to queue OTA transmission: {error}");
-            return None;
+            return Err(UpdateError::Transmission);
         }
         Err(error) => {
             warn!("Failed to receive OTA transmission result: {error}");
-            return None;
+            return Err(UpdateError::Transmission);
         }
     };
 
     match transmission.await {
-        Ok(()) => Some(()),
+        Ok(()) => Ok(()),
+        Err(zb_hw::Error::ApsAdmissionDenied) => Err(UpdateError::AuthorizationRevoked),
         Err(error) => {
             warn!("OTA transmission failed: {error}");
-            None
+            Err(UpdateError::Transmission)
         }
     }
 }

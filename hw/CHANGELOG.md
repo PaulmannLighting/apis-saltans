@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.22.1
+
+- Add an optional live admission check to managed APS reservations. A denied frame releases
+  its counter and returns `Error::ApsAdmissionDenied` before the driver receives it.
+
 ## 0.22.0
 
 ### Breaking changes

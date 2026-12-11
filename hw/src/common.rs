@@ -7,7 +7,7 @@ pub use self::address_discovery::{
     AssociatedDevice,
 };
 #[cfg(feature = "coordinator")]
-pub use self::aps_session::{ApsReservation, ApsSession, ApsSessionGuard};
+pub use self::aps_session::{ApsAdmission, ApsReservation, ApsSession, ApsSessionGuard};
 pub use self::backup::{
     BackupCapabilities, BackupCoverage, BackupError, BackupExtension, BackupSource, DeviceBackup,
     LinkKeyState, NETWORK_BACKUP_VERSION, NETWORK_KEY_LENGTH, NetworkBackup, NetworkKey,

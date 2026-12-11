@@ -1,11 +1,14 @@
 //! Transceiver to send and receive ZCL messages.
 
+use std::sync::Arc;
+
 use bytes::Bytes;
 use le_stream::ToLeStream;
 use log::{debug, trace, warn};
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::mpsc::{Receiver, Sender, WeakSender};
 use zb_aps::apsde::DataRequest;
+use zb_hw::ApsAdmission;
 use zb_zcl::{Cluster, Frame, UnsequencedFrame};
 
 pub use self::correlation::ResponseExpectation;
@@ -104,12 +107,16 @@ impl Transceiver {
                     });
             }
             Message::Reply {
+                admission,
                 sequence_number,
                 request,
                 response,
             } => {
                 response
-                    .send(self.transmit_with_sequence(request, sequence_number).await)
+                    .send(
+                        self.transmit_with_sequence(request, sequence_number, admission)
+                            .await,
+                    )
                     .unwrap_or_else(|error| {
                         debug!("Failed to return ZCL reply transmission result: {error:?}");
                     });
@@ -212,9 +219,14 @@ impl Transceiver {
         &self,
         request: DataRequest<UnsequencedFrame<Bytes>>,
         sequence_number: u8,
+        admission: Option<Arc<dyn ApsAdmission>>,
     ) -> Result<TransmissionResponse, Error> {
         self.aps
-            .transmit(Self::encode_request(request, sequence_number))
+            .transmit_with_admission(
+                Self::encode_request(request, sequence_number),
+                None,
+                admission,
+            )
             .await
     }
 }

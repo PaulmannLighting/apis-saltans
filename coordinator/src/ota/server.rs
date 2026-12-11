@@ -4,6 +4,7 @@ use bytes::Bytes;
 use le_stream::ToLeStream;
 use log::{debug, warn};
 use tokio::sync::mpsc::{Receiver, Sender, WeakSender};
+use tokio::sync::oneshot;
 use tokio::task::{AbortHandle, Id, JoinError, JoinHandle};
 use zb_aps::apsde::{
     DataIndication, IndividualEndpoint, NetworkDestination, ReceivedDestination, Source,
@@ -34,6 +35,7 @@ use crate::{CoordinatorConfig, ReceivedIndication};
 #[derive(Debug)]
 struct ActiveTransfer {
     target: FullAddress,
+    source_endpoint: IndividualEndpoint,
     messages: Sender<TransferMessage>,
     task: AbortHandle,
     task_id: Id,
@@ -294,11 +296,13 @@ impl Server {
 
         if let Some(messages) = existing_transfer {
             let target = offer.target;
+            let source_endpoint = offer.source_endpoint;
             let replacement = TransferMessage::Replace(Box::new(offer));
             match messages.send(replacement).await {
                 Ok(()) => {
                     if let Some(transfer) = self.transfers.get_mut(&destination) {
                         transfer.target = target;
+                        transfer.source_endpoint = source_endpoint;
                     }
                     return;
                 }
@@ -362,6 +366,7 @@ impl Server {
     fn start_transfer(&mut self, offer: Offer) {
         let destination = network_destination(offer.target.short_id(), offer.target_endpoint);
         let target = offer.target;
+        let source_endpoint = offer.source_endpoint;
         let (messages, inbound) = tokio::sync::mpsc::channel(self.inbox_capacity);
         let transfer = Transfer::new(self.zcl.clone(), messages.downgrade(), offer, inbound);
         let task = spawn(transfer.run());
@@ -376,6 +381,7 @@ impl Server {
             destination,
             ActiveTransfer {
                 target,
+                source_endpoint,
                 messages,
                 task: abort,
                 task_id,
@@ -401,7 +407,7 @@ impl Server {
             return;
         }
 
-        let Some(messages) = self.authorized_transfer(source, context.destination).await else {
+        let Some(messages) = self.authorized_transfer(source, context).await else {
             self.reject_unauthorized(context, command).await;
             return;
         };
@@ -420,30 +426,46 @@ impl Server {
     async fn authorized_transfer(
         &self,
         source: Device,
-        destination: NetworkDestination,
+        context: RequestContext,
     ) -> Option<Sender<TransferMessage>> {
-        let (messages, target) = self
-            .transfers
-            .get(&destination)
-            .map(|transfer| (transfer.messages.clone(), transfer.target))?;
-        let resolved_address = match self.addresses.resolve(source).await {
-            Ok(address) => address,
+        let transfer = self.transfers.get(&context.destination)?;
+        if transfer.source_endpoint == context.source_endpoint
+            && self.matches_target(source, transfer.target).await
+        {
+            return Some(transfer.messages.clone());
+        }
+
+        // A paced page may still be sending to this network address. Stop that work before
+        // replying to a request whose endpoint or IEEE identity no longer matches the offer.
+        let (withdrawn, result) = oneshot::channel();
+        if transfer
+            .messages
+            .send(TransferMessage::WithdrawAcceptance { withdrawn })
+            .await
+            .is_ok()
+        {
+            let _result = result.await;
+        }
+        None
+    }
+
+    async fn matches_target(&self, source: Device, target: FullAddress) -> bool {
+        match self.addresses.resolve(source).await {
+            Ok(address) if address == target.ieee_address() => true,
+            Ok(address) => {
+                warn!(
+                    "Rejecting OTA request from {source}: resolved IEEE address {address} does not match scheduled target {}",
+                    target.ieee_address()
+                );
+                false
+            }
             Err(error) => {
                 warn!(
                     "Failed to resolve the IEEE address for OTA request source {source}: {error}"
                 );
-                return None;
+                false
             }
-        };
-        if resolved_address != target.ieee_address() {
-            warn!(
-                "Rejecting OTA request from {source}: resolved IEEE address {resolved_address} \
-                 does not match scheduled target {}",
-                target.ieee_address()
-            );
-            return None;
         }
-        Some(messages)
     }
 
     /// Remove a completed task if it is still the registered task for its destination.

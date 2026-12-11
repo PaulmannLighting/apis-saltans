@@ -1,7 +1,9 @@
+use std::sync::Arc;
+
 use bytes::Bytes;
 use tokio::sync::oneshot::Sender;
 use zb_aps::apsde::{ConfirmStatus, DataRequest};
-use zb_hw::ZdpOperationScope;
+use zb_hw::{ApsAdmission, ZdpOperationScope};
 
 use super::{TransmissionResponse, TransmissionToken};
 use crate::Error;
@@ -13,6 +15,8 @@ pub enum Message {
     Transmit {
         /// APS data-service request to submit.
         request: DataRequest<Bytes>,
+        /// Optional live authorization evaluated at driver admission.
+        admission: Option<Arc<dyn ApsAdmission>>,
         /// Network lifetime of a reply to a delegated ZDP request.
         scope: Option<ZdpOperationScope>,
         /// Channel used to return the deferred APS completion.

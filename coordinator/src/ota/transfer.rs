@@ -1,6 +1,7 @@
 use std::future::poll_fn;
 use std::mem::replace;
 use std::ops::ControlFlow;
+use std::sync::Arc;
 use std::task::Poll;
 
 use le_stream::ToLeStream;
@@ -21,6 +22,7 @@ use zb_zcl::{Command, Directed, Scope, Scoped, Status, UnsequencedFrame, Unseque
 
 use self::lifecycle::Lifecycle;
 use self::operations::{OperationOutcome, Operations};
+use super::authorization::{Acceptance, Grant};
 use super::image::ImageTransfer;
 use super::page_transfer::{PageProgress, PageTransfer};
 use super::state::RequestContext;
@@ -33,10 +35,16 @@ use super::{
 mod lifecycle;
 mod operations;
 
+#[cfg(test)]
+mod tests;
+
 /// Command routed from the OTA server to one destination transfer task.
 pub(super) enum TransferMessage {
     /// Replace the image offered by the existing destination task.
     Replace(Box<Offer>),
+
+    /// Invalidate outstanding replies before the server rejects an unverified source.
+    WithdrawAcceptance { withdrawn: oneshot::Sender<()> },
 
     /// Cancel an update whose caller dropped or explicitly cancelled its future.
     Cancel {
@@ -98,6 +106,7 @@ pub(super) struct Transfer {
     messages: Receiver<TransferMessage>,
     operations: Operations,
     lifecycle: Lifecycle,
+    accepted_query: Option<Acceptance>,
 }
 
 /// Lifecycle deadline enforced for an OTA update.
@@ -163,6 +172,7 @@ impl Transfer {
             messages,
             operations: Operations::default(),
             lifecycle: Lifecycle::new(sender, timeouts, cancellation),
+            accepted_query: None,
         }
     }
 
@@ -176,10 +186,12 @@ impl Transfer {
                 break result;
             }
         };
+        self.accepted_query = None;
         self.lifecycle.abort();
-        self.operations.abort();
+        let destination = self.destination();
+        drop(self.operations);
         TransferExit {
-            destination: self.destination(),
+            destination,
             completion: self.completion,
             result,
         }
@@ -194,7 +206,7 @@ impl Transfer {
                 );
             }
             self.operations
-                .poll_finished(context, self.lifecycle.generation())
+                .poll_finished(context)
                 .map(TransferEvent::Operation)
         })
         .await
@@ -205,6 +217,11 @@ impl Transfer {
         match event {
             TransferEvent::Message(message) => self.handle_message(message),
             TransferEvent::InboxClosed => ControlFlow::Break(Err(UpdateError::TransferTask)),
+            TransferEvent::Operation(OperationOutcome::Complete(Ok(())))
+                if self.authorized_query().is_none() =>
+            {
+                ControlFlow::Break(Err(UpdateError::AuthorizationRevoked))
+            }
             TransferEvent::Operation(OperationOutcome::Complete(result)) => {
                 ControlFlow::Break(result)
             }
@@ -216,6 +233,10 @@ impl Transfer {
     fn handle_message(&mut self, message: TransferMessage) -> ControlFlow<UpdateResult> {
         match message {
             TransferMessage::Replace(replacement) => self.replace(*replacement),
+            TransferMessage::WithdrawAcceptance { withdrawn } => {
+                self.withdraw_acceptance();
+                let _result = withdrawn.send(());
+            }
             TransferMessage::HardwareUnavailable => {
                 return ControlFlow::Break(Err(UpdateError::HardwareEventStreamClosed));
             }
@@ -279,7 +300,8 @@ impl Transfer {
             cancellation,
             completion,
         } = offer;
-        self.operations.abort();
+        self.accepted_query = None;
+        self.operations = Operations::default();
         let previous = replace(&mut self.completion, completion);
         let _result = previous.send(Err(UpdateError::Superseded));
         self.target = target;
@@ -322,19 +344,29 @@ impl Transfer {
         context: RequestContext,
         request: &QueryNextImageRequest,
     ) -> bool {
-        let offered = self.image.id();
-        let current = request.image();
-        let response = if self.image.upgrade_file_destination().is_some()
-            || offered.manufacturer_code() != current.manufacturer_code()
-            || offered.image_type() != current.image_type()
-            || offered.file_version() == current.file_version()
-            || !self.image.supports_hardware(request.hardware_version())
-        {
-            QueryResponse::NoImageAvailable
-        } else {
+        let accepted = self
+            .image
+            .upgrade_file_destination()
+            .is_none_or(|address| address == self.target.ieee_address())
+            && self.image.permits_query(request);
+        let response = if accepted {
+            if self
+                .accepted_query
+                .as_ref()
+                .is_none_or(|acceptance| !acceptance.0.matches(request))
+            {
+                self.withdraw_acceptance();
+                self.accepted_query = Some(Acceptance::new(
+                    self.image.clone(),
+                    request.clone(),
+                    self.operations.failure_reporter(),
+                ));
+            }
             query_success(&self.image)
+        } else {
+            self.withdraw_acceptance();
+            QueryResponse::NoImageAvailable
         };
-        let accepted = matches!(response, QueryResponse::Success { .. });
         self.spawn_reply(context, QueryNextImageResponse::new(response), None);
         accepted
     }
@@ -348,7 +380,7 @@ impl Transfer {
         let request_address = request.request_node_address();
         let authorized = self.target.ieee_address() == request_address
             && self.image.upgrade_file_destination() == Some(request_address);
-        let response = if !authorized {
+        let response = if !authorized || self.authorized_query().is_none() {
             QueryResponse::NotAuthorized
         } else if self.image.id() != request.image()
             || self.image.zigbee_stack_version() != request.zigbee_stack_version()
@@ -362,8 +394,35 @@ impl Transfer {
         accepted
     }
 
+    /// Return the current grant only while its accepted evidence still satisfies policy.
+    fn authorized_query(&mut self) -> Option<Arc<Grant>> {
+        let grant = &self.accepted_query.as_ref()?.0;
+        if grant.is_valid() {
+            Some(Arc::clone(grant))
+        } else {
+            self.withdraw_acceptance();
+            None
+        }
+    }
+
+    /// Stop pending replies while preserving terminal failures for this offer.
+    fn withdraw_acceptance(&mut self) {
+        if self.accepted_query.take().is_some() {
+            self.operations.withdraw();
+        }
+    }
+
     /// Start a generation-owned operation that reads and returns one requested image block.
     fn image_block(&mut self, context: RequestContext, request: ImageBlockRequest) -> bool {
+        let Some(grant) = self.authorized_query() else {
+            self.spawn_default_response(
+                context,
+                <ImageBlockRequest as Command>::ID,
+                Status::NotAuthorized,
+                None,
+            );
+            return false;
+        };
         let range = match requested_range(
             self.target,
             &self.image,
@@ -387,9 +446,8 @@ impl Transfer {
             }
         };
         let zcl = self.zcl.clone();
-        let image = self.image.clone();
         self.spawn_operation(async move {
-            image_block_operation(&zcl, &image, context, request, range).await
+            image_block_operation(&zcl, &grant, context, request, range).await
         });
         true
     }
@@ -397,6 +455,10 @@ impl Transfer {
     /// Start a paced image-page operation owned by this destination task.
     fn image_page(&mut self, context: RequestContext, request: ImagePageRequest) -> bool {
         let request_command_id = <ImagePageRequest as Command>::ID;
+        let Some(grant) = self.authorized_query() else {
+            self.spawn_default_response(context, request_command_id, Status::NotAuthorized, None);
+            return false;
+        };
         if request.page_size() == 0 {
             self.spawn_default_response(
                 context,
@@ -425,17 +487,16 @@ impl Transfer {
             }
         };
         let zcl = self.zcl.clone();
-        let image = self.image.clone();
         self.spawn_operation(async move {
-            image_page_operation(zcl, image, context, request, range).await
+            image_page_operation(zcl, grant, context, request, range).await
         });
         true
     }
 
     /// Complete or acknowledge an upgrade attempt according to the client status.
-    fn upgrade_end(&mut self, context: RequestContext, request: UpgradeEndRequest) {
+    fn upgrade_end(&mut self, context: RequestContext, end: UpgradeEndRequest) {
         let request_command_id = <UpgradeEndRequest as Command>::ID;
-        if self.image.id() != request.image() {
+        if self.image.id() != end.image() {
             self.spawn_default_response(
                 context,
                 request_command_id,
@@ -445,14 +506,35 @@ impl Transfer {
             return;
         }
 
-        let error = match request {
-            UpgradeEndRequest::Complete(request) => {
+        let error = match end {
+            UpgradeEndRequest::Complete(complete) => {
+                let Some(grant) = self.authorized_query() else {
+                    self.spawn_default_response(
+                        context,
+                        request_command_id,
+                        Status::NotAuthorized,
+                        None,
+                    );
+                    return;
+                };
                 let response = UpgradeEndResponse::new(
-                    request.image(),
+                    complete.image(),
                     CURRENT_TIME_IMMEDIATE,
                     UPGRADE_TIME_IMMEDIATE,
                 );
-                self.spawn_reply(context, response, Some(Ok(())));
+                let request = request(
+                    context.destination.into(),
+                    context.source_endpoint,
+                    OTA_PROFILE,
+                    Cluster::OtaUpgrade.as_u16(),
+                    response,
+                );
+                let zcl = self.zcl.clone();
+                self.spawn_operation(async move {
+                    OperationOutcome::Complete(
+                        grant.reply(&zcl, context.sequence_number, request).await,
+                    )
+                });
                 return;
             }
             UpgradeEndRequest::Incomplete(request) => match request.reason() {
@@ -493,8 +575,7 @@ impl Transfer {
     where
         T: Future<Output = OperationOutcome> + Send + 'static,
     {
-        self.operations
-            .spawn(self.lifecycle.generation(), operation);
+        self.operations.spawn(operation);
     }
 
     /// Spawn a global default-response operation inside this destination transfer.
@@ -540,12 +621,12 @@ impl Deadline {
 
 async fn image_block_operation(
     zcl: &Sender<zcl::Message>,
-    image: &ImageTransfer,
+    grant: &Arc<Grant>,
     context: RequestContext,
     block_request: ImageBlockRequest,
     range: ImageRange,
 ) -> OperationOutcome {
-    let data = match read_image_range(image, range.offset, range.length).await {
+    let data = match read_image_range(&grant.image, range.offset, range.length).await {
         Ok(data) => data,
         Err(status) => {
             return transmit_request_error(
@@ -569,19 +650,19 @@ async fn image_block_operation(
         response,
     );
     operation_outcome(
-        transmit_reply(zcl, context.sequence_number, request).await,
+        grant.reply(zcl, context.sequence_number, request).await,
         None,
     )
 }
 
 async fn image_page_operation(
     zcl: Sender<zcl::Message>,
-    image: ImageTransfer,
+    grant: Arc<Grant>,
     context: RequestContext,
     page_request: ImagePageRequest,
     range: ImageRange,
 ) -> OperationOutcome {
-    let first_block = match read_image_range(&image, range.offset, range.length).await {
+    let first_block = match read_image_range(&grant.image, range.offset, range.length).await {
         Ok(data) => data,
         Err(status) => {
             return transmit_request_error(
@@ -594,9 +675,9 @@ async fn image_page_operation(
         }
     };
 
-    let progress = PageProgress::new(&page_request, image.len())
+    let progress = PageProgress::new(&page_request, grant.image.len())
         .expect("page dimensions were validated before starting the operation");
-    let operation = PageTransfer::new(zcl, image, context, progress);
+    let operation = PageTransfer::new(zcl, grant, context, progress);
     operation_outcome(operation.run(first_block).await, None)
 }
 

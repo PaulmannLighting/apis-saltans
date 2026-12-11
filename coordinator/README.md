@@ -213,11 +213,29 @@ and file metadata, streams blocks (including paced page responses), preserves or
 transaction numbers as required, and emits the appropriate command or default response. Scheduling
 another image for the same device endpoint replaces its current offer.
 
+The client must first send a Query Next Image from the scheduled endpoint to the selected local
+endpoint. Its manufacturer and image type must match, and its running file version must be
+strictly lower than the offered version. If the image header specifies a hardware range, the
+client must report a revision within that inclusive range. Query Specific File identifies a
+destination-specific binary and requires prior acceptance through Query Next Image. Block, page,
+and successful Upgrade End requests also require acceptance. A rejected discovery query clears
+acceptance, and a replacement offer requires fresh discovery even for the same binary.
+
+Use `image.with_query_policy(|query| ...)` before calling `update` or `update_with_timeouts` to
+apply additional restrictions. The synchronous callback receives the client's
+`QueryNextImageRequest`. Use `query.image()` and `query.hardware_version()` with current
+application state, such as a verified catalog entry for the scheduled device. Keep catalog
+verification in the application and make the callback quick enough to run for every firmware
+packet. The coordinator checks the policy after reading each block. The hardware actor checks
+it again just before admitting the frame to the driver, including each packet in a paced page
+and the successful Upgrade End reply. If the offer loses authorization at admission,
+the update returns `OtaUpdateError::AuthorizationRevoked`.
+
 The returned update future is also its cancellation handle. Dropping it cancels the offer;
 import `CancellableOtaUpdate` and call `cancel()` when explicit cancellation reads more clearly.
 `Ota::update` uses discovery and block-inactivity deadlines of 15 minutes and a total-transfer
 deadline of 24 hours. `Ota::update_with_timeouts` accepts an `OtaUpdateTimeouts` value when an
-application needs different limits. A compatible discovery query or valid block/page request ends
+application needs different limits. An accepted Query Next Image ends
 the discovery phase, and every subsequent valid transfer request resets the inactivity deadline.
 The total deadline never resets.
 

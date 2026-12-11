@@ -25,7 +25,7 @@ tokio = "1"
 tokio-util = "0.7"
 zb-aps = { package = "apis-saltans-aps", version = "0.15.0", path = "aps" }
 zb-core = { package = "apis-saltans-core", version = "0.13.0", path = "core" }
-zb-hw = { package = "apis-saltans-hw", version = "0.22.0", path = "hw" }
+zb-hw = { package = "apis-saltans-hw", version = "0.22.1", path = "hw" }
 zb-zcl = { package = "apis-saltans-zcl", version = "0.22.0", path = "zcl" }
 zb-zdp = { package = "apis-saltans-zdp", version = "0.15.0", path = "zdp" }
 

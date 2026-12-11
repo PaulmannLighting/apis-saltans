@@ -1,6 +1,9 @@
 //! APS counter ownership shared by successive coordinators on one NCP.
 
 use std::collections::BTreeMap;
+use std::fmt::Debug;
+#[cfg(feature = "driver")]
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::Error;
@@ -18,9 +21,19 @@ pub struct ApsSession {
     id: u64,
 }
 
+/// A live eligibility check for one managed APS submission.
+pub trait ApsAdmission
+where
+    Self: Debug + Send + Sync,
+{
+    /// Return whether the frame may enter the driver now. This synchronous check must be quick.
+    fn permits_transmission(&self) -> bool;
+}
+
 /// A counter reserved for one managed APS submission.
 #[derive(Debug)]
 pub struct ApsReservation {
+    admission: Option<Arc<dyn ApsAdmission>>,
     session: ApsSession,
     counter: u8,
     generation: u64,
@@ -147,6 +160,7 @@ impl ApsSession {
         );
         drop(state);
         Some(ApsReservation {
+            admission: None,
             session: self.clone(),
             counter,
             generation,
@@ -181,6 +195,13 @@ impl ApsSession {
 }
 
 impl ApsReservation {
+    /// Require a live eligibility check immediately before calling the driver.
+    #[must_use]
+    pub fn with_admission(mut self, admission: Arc<dyn ApsAdmission>) -> Self {
+        self.admission = Some(admission);
+        self
+    }
+
     #[cfg(feature = "driver")]
     pub(crate) const fn counter(&self) -> u8 {
         self.counter
@@ -188,6 +209,12 @@ impl ApsReservation {
 
     #[cfg(feature = "driver")]
     pub(crate) fn admit(&self, scope: Option<&ZdpOperationScope>) -> Result<(), Error> {
+        // Run application code outside the session lock. A panicking policy denies this frame.
+        if let Some(admission) = &self.admission
+            && !catch_unwind(AssertUnwindSafe(|| admission.permits_transmission())).unwrap_or(false)
+        {
+            return Err(Error::ApsAdmissionDenied);
+        }
         let mut state = self.session.sessions.lock();
         if scope.is_some_and(ZdpOperationScope::is_revoked) {
             return Err(Error::ZdpOperationCancelled);
