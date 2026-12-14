@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Breaking changes
+
+- Remove `relaxed-view-scene` from your dependency features. View Scene now always rejects
+  Color Control field sets that declare 13 bytes but supply only 9. A field set that declares
+  and supplies 9 bytes remains valid.
+
 ## 0.22.0
 
 ### Breaking changes

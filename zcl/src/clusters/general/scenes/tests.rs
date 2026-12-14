@@ -290,38 +290,23 @@ fn color_readback_preserves_full_range_values_and_temperature() {
 }
 
 #[test]
-fn view_scene_repairs_only_the_known_color_control_truncation() {
+fn scene_commands_require_the_declared_extension_length() {
     const VIEW_HEADER: [u8; 7] = [0x00, 0x34, 0x12, 0x07, 0x02, 0x00, 0x00];
-    const SHORT_FIELD_SET_SIZE: usize = 12;
+    const FIELD_SET_HEADER_SIZE: usize = 3;
     const SHORT_FIELD_SET_LENGTH: u8 = 9;
-    const REPAIRED_TEMPERATURE: SceneTableExtension =
-        SceneTableExtension::ColorTemperatureMireds(Uint16::MIN);
+    const SHORT_FIELD_SET_SIZE: usize = FIELD_SET_HEADER_SIZE + SHORT_FIELD_SET_LENGTH as usize;
+    const SHORT_FIELD_COUNT: usize = 6;
 
-    let short = &COLOR_FIELD_SET[..SHORT_FIELD_SET_SIZE];
-    let malformed = VIEW_HEADER.into_iter().chain(short.iter().copied());
-    let decoded = ViewSceneResponse::from_le_stream(malformed.clone());
-    if cfg!(feature = "relaxed-view-scene") {
-        let repaired = decoded.expect("known terminal Color Control truncation");
-        let mut expected_fields = COLOR_FIELDS;
-        expected_fields[COLOR_FIELDS.len() - 1] = REPAIRED_TEMPERATURE;
-        assert_eq!(
-            repaired.scene().unwrap().extension_field_sets(),
-            expected_fields
-        );
-        let fields = ExtensionFieldSets::try_from_iter(expected_fields).unwrap();
-        assert!(
-            repaired
-                .to_le_stream()
-                .eq(VIEW_HEADER.into_iter().chain(fields.to_le_stream()))
-        );
-    } else {
-        assert!(decoded.is_none());
+    for length in FIELD_SET_HEADER_SIZE..COLOR_FIELD_SET.len() {
+        let truncated = COLOR_FIELD_SET[..length].iter().copied();
+        let malformed = VIEW_HEADER.into_iter().chain(truncated.clone());
+        assert!(ViewSceneResponse::from_le_stream(malformed.clone()).is_none());
+        assert!(EnhancedViewSceneResponse::from_le_stream(malformed.clone()).is_none());
+        assert!(AddScene::from_le_stream(malformed.skip(1)).is_none());
+        assert!(ExtensionFieldSets::from_le_stream(truncated).is_none());
     }
 
-    assert!(EnhancedViewSceneResponse::from_le_stream(malformed.clone()).is_none());
-    assert!(AddScene::from_le_stream(malformed.skip(1)).is_none());
-    assert!(ExtensionFieldSets::from_le_stream(short.iter().copied()).is_none());
-
+    let short = &COLOR_FIELD_SET[..SHORT_FIELD_SET_SIZE];
     let mut correct_short = [0; SHORT_FIELD_SET_SIZE];
     correct_short.copy_from_slice(short);
     correct_short[2] = SHORT_FIELD_SET_LENGTH;
@@ -329,19 +314,9 @@ fn view_scene_repairs_only_the_known_color_control_truncation() {
         .expect("valid nine-byte field set");
     assert_eq!(
         valid.scene().unwrap().extension_field_sets(),
-        &COLOR_FIELDS[..COLOR_FIELDS.len() - 2],
+        &COLOR_FIELDS[..SHORT_FIELD_COUNT],
     );
 
-    for length in [
-        SHORT_FIELD_SET_SIZE - 1,
-        SHORT_FIELD_SET_SIZE + 1,
-        COLOR_FIELD_SET.len() - 1,
-    ] {
-        let wire = VIEW_HEADER
-            .into_iter()
-            .chain(COLOR_FIELD_SET[..length].iter().copied());
-        assert!(ViewSceneResponse::from_le_stream(wire).is_none());
-    }
     let other_cluster = [0x06, 0x00].into_iter().chain(short[2..].iter().copied());
     assert!(
         ViewSceneResponse::from_le_stream(VIEW_HEADER.into_iter().chain(other_cluster)).is_none()
@@ -349,7 +324,7 @@ fn view_scene_repairs_only_the_known_color_control_truncation() {
     let duplicate = VIEW_HEADER
         .into_iter()
         .chain(correct_short)
-        .chain(short.iter().copied());
+        .chain(correct_short);
     assert!(ViewSceneResponse::from_le_stream(duplicate).is_none());
 }
 

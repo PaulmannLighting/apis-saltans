@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Breaking changes
+
+- Remove `relaxed-view-scene` from your dependency features. The coordinator no longer
+  forwards this feature to ZCL. A truncated Color Control field set can no longer produce
+  a successful `Scenes::view_scene` response.
+
 ## 0.30.0
 
 - Require a compatible Query Next Image from the scheduled endpoint before serving blocks,
